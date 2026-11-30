@@ -30,6 +30,7 @@ import { kickDownloads } from '@/lib/useServerDownloads';
 import { deviceId } from '@/lib/device';
 import { ReaderEndLabel, ReaderEndRadar } from '@/components/ReaderEndRadar';
 import { ShuffleNext } from '@/components/ShuffleNext';
+import { ShuffleSkip } from '@/components/ShuffleSkip';
 import { setShuffleOn, shuffleOn } from '@/lib/shuffle';
 import { getOfflineChapter, getPageBlob, queueProgress, noteOfflineProgress, listSeriesDownloads, setOfflinePageJunk, setOfflineSpreadMarks,offlineAccountChanged } from '@/lib/downloads';
 import { applyMarks, markOf, saveMark, spreadOptions, withMark, type SpreadMark, type SpreadOption } from '@/lib/spreadMarks';
@@ -2817,6 +2818,16 @@ function ReaderInner() {
                     <rect x="2.5" y="6" width="19" height="12" rx="2" /><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10" />
                   </svg>
                 </button>
+              )}
+              {shuffle && activeSeriesId && (
+                <ShuffleSkip seriesId={activeSeriesId}
+                  onBefore={() => {
+                    // The page turned inside the last 600 ms has not been sent yet, and the next chapter's load would drop it.
+                    const p = pendingProgress.current;
+                    pendingProgress.current = null;
+                    if (p) sendProgressRef.current(p.chId, p.sId, p.page, false);
+                  }}
+                  onGo={(cid) => { urlSynced.current = null; router.replace(`/reader/?book=${encodeURIComponent(cid)}`); }} />
               )}
               <button onClick={() => setShowSettings(true)} data-reader-settings className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-black/45 text-white backdrop-blur">
                 <IcSliders width={20} height={20} />

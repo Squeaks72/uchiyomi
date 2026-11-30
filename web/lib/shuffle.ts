@@ -20,10 +20,14 @@ export function noteShuffled(seriesId: string): void {
   try { sessionStorage.setItem(SEEN_KEY, JSON.stringify([...shuffleSeen().filter((x) => x !== seriesId), seriesId].slice(-SEEN_MAX))); } catch { /* storage off: repeats are possible */ }
 }
 
-export async function fetchShuffle(): Promise<ShufflePick | null> {
+/** `within`: a series id, to pick another from its library (read or unread alike) rather than from everywhere. */
+export async function fetchShuffle(within?: string): Promise<ShufflePick | null> {
   const seen = shuffleSeen();
-  const q = seen.length ? `?exclude=${encodeURIComponent(seen.join(','))}` : '';
-  return (await api<{ pick: ShufflePick | null }>(`/api/shuffle${q}`)).pick;
+  const q = new URLSearchParams();
+  if (seen.length) q.set('exclude', seen.join(','));
+  if (within) q.set('within', within);
+  const s = q.toString();
+  return (await api<{ pick: ShufflePick | null }>(`/api/shuffle${s ? `?${s}` : ''}`)).pick;
 }
 
 const ON_KEY = 'yomi_shuffle_on';

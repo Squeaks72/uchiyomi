@@ -66,6 +66,20 @@ test('shuffle picks', { skip }, async (t) => {
       for (const b of ['s_sh_new_2', 's_sh_new_3', 's_sh_two_4']) await read(b, true);
       for (const p of await many('?exclude=s_sh_new,s_sh_two')) assert.deepEqual([p.seriesId, p.bookId, p.restart], ['s_sh_done', 's_sh_done_1', true]);
     });
+    await t.test('within: any other series of the same library, read or unread, never the one being read', async () => {
+      await q(`INSERT INTO libraries (id, name, path) VALUES ('lib_sh_a','Shuffle A','sh-a'), ('lib_sh_b','Shuffle B','sh-b') ON CONFLICT DO NOTHING`);
+      await series('s_sh_fresh', [1]);
+      await q(`UPDATE lib_series SET library_id = 'lib_sh_a' WHERE id IN ('s_sh_new','s_sh_done','s_sh_fresh')`);
+      await q(`UPDATE lib_series SET library_id = 'lib_sh_b' WHERE id = 's_sh_two'`);
+      const got = new Map<string, any>();
+      for (let i = 0; i < 60; i++) { const p = await pick('?within=s_sh_new'); got.set(p.seriesId, p); }
+      assert.deepEqual([...got.keys()].sort(), ['s_sh_done', 's_sh_fresh']);
+      assert.deepEqual([got.get('s_sh_done').bookId, got.get('s_sh_done').restart], ['s_sh_done_1', true]);
+      assert.equal(got.get('s_sh_fresh').restart, false);
+      assert.equal((await pick('?within=s_sh_new&exclude=s_sh_fresh')).seriesId, 's_sh_done', 'seen ones are passed over');
+      assert.equal(await pick('?within=s_sh_two'), null, 'alone in its library: nothing else to jump to');
+      assert.equal(await pick('?within=s_sh_priv'), null, "someone else's series names no library");
+    });
     await t.test('a deleted chapter is never offered, and an empty library answers null', async () => {
       await q('UPDATE lib_books SET pruned_at = now()');
       assert.equal(await pick(), null);
