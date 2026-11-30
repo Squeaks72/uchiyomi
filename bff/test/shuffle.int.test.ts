@@ -80,6 +80,11 @@ test('shuffle picks', { skip }, async (t) => {
       assert.equal(await pick('?within=s_sh_two'), null, 'alone in its library: nothing else to jump to');
       assert.equal(await pick('?within=s_sh_priv'), null, "someone else's series names no library");
     });
+    await t.test('library and without are firm filters, never relaxed', async () => {
+      for (let i = 0; i < 15; i++) assert.equal((await pick('?library=lib_sh_b&exclude=s_sh_two')).seriesId, 's_sh_two');
+      for (let i = 0; i < 30; i++) assert.notEqual((await pick('?without=lib_sh_b'))?.seriesId, 's_sh_two');
+      assert.equal(await pick('?library=lib_sh_b&without=lib_sh_b'), null);
+    });
     await t.test('a deleted chapter is never offered, and an empty library answers null', async () => {
       await q('UPDATE lib_books SET pruned_at = now()');
       assert.equal(await pick(), null);
