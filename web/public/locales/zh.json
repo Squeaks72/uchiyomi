@@ -2,7 +2,7 @@
   "_meta": {
     "language": "zh",
     "note": "Machine-assisted translation, reviewed for tone but not by a native speaker. Corrections are very welcome: edit this file and open a pull request. Keys are the English source strings, so a missing entry falls back to English.",
-    "strings": 6129
+    "strings": 6136
   },
   "1 check found something": "1 项检查发现问题",
   "1 member": "1 位成员",
@@ -6132,5 +6132,12 @@
   "1 chapter switched to another group's copy": "1 章已切换到其他组的副本",
   "{n} chapters switched to another group's copy": "{n} 章已切换到其他组的副本",
   "1 chapter left unchanged: another group's copy cannot be fetched now.": "1 章未更改：其他组的副本暂时无法获取。",
-  "{n} chapters left unchanged: another group's copy cannot be fetched now.": "{n} 章未更改：其他组的副本暂时无法获取。"
+  "{n} chapters left unchanged: another group's copy cannot be fetched now.": "{n} 章未更改：其他组的副本暂时无法获取。",
+  "Shuffle read": "随机阅读",
+  "Shuffle: next series": "随机：下一部作品",
+  "All read: starts again from the first chapter.": "已全部读完：将从第一话重新开始。",
+  "Starting in {n}": "{n} 秒后开始",
+  "Read now": "立即阅读",
+  "Another one": "换一部",
+  "Stop shuffling": "停止随机"
 }

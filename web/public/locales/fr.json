@@ -2,7 +2,7 @@
   "_meta": {
     "language": "fr",
     "note": "Machine-assisted translation, reviewed for tone but not by a native speaker. Corrections are very welcome: edit this file and open a pull request. Keys are the English source strings, so a missing entry falls back to English.",
-    "strings": 6129
+    "strings": 6136
   },
   "1 check found something": "1 vérification a trouvé quelque chose",
   "1 member": "1 membre",
@@ -6132,5 +6132,12 @@
   "1 chapter switched to another group's copy": "1 chapitre passé à la copie d'un autre groupe",
   "{n} chapters switched to another group's copy": "{n} chapitres passés à la copie d'un autre groupe",
   "1 chapter left unchanged: another group's copy cannot be fetched now.": "1 chapitre inchangé : la copie de l'autre groupe ne peut pas être récupérée pour l'instant.",
-  "{n} chapters left unchanged: another group's copy cannot be fetched now.": "{n} chapitres inchangés : la copie de l'autre groupe ne peut pas être récupérée pour l'instant."
+  "{n} chapters left unchanged: another group's copy cannot be fetched now.": "{n} chapitres inchangés : la copie de l'autre groupe ne peut pas être récupérée pour l'instant.",
+  "Shuffle read": "Lecture aléatoire",
+  "Shuffle: next series": "Aléatoire : série suivante",
+  "All read: starts again from the first chapter.": "Tout est lu : reprise au premier chapitre.",
+  "Starting in {n}": "Début dans {n}",
+  "Read now": "Lire maintenant",
+  "Another one": "Une autre",
+  "Stop shuffling": "Arrêter l’aléatoire"
 }

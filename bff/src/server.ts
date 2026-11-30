@@ -5,6 +5,7 @@ import './lib/desktop';
 import { uploadSeriesRoutes } from './routes/upload';
 import versionRoutes from './routes/versions';
 import requestRoutes from './routes/requests';
+import shuffleRoutes from './routes/shuffle';
 import readerEmailRoutes from './routes/readerEmail';
 import edgeMarkRoutes from './routes/edgeMarks';
 import { scheduleEdgeMarks } from './lib/edgeMarks';
@@ -322,6 +323,7 @@ async function main() {
   await app.register(sourceRoutes);
   await app.register(versionRoutes);
   await app.register(requestRoutes);
+  await app.register(shuffleRoutes);
   await app.register(readerEmailRoutes);
   await app.register(edgeMarkRoutes);
   // Translated pages (v0.85.0): answers "off" until an admin downloads the engine and turns it on. Hidden on desktop

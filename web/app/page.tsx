@@ -33,6 +33,7 @@ import { homeIdsOf, type ListRow } from '@/lib/lists';
 import { useListsAll } from '@/components/SaveListDialog';
 import { HOME_RAIL_KEYS, keepReadingCards, keepReadingLimit, shownRails, type HomeRailKey } from '@/lib/homeRails';
 import { HomeCustomize } from '@/components/HomeCustomize';
+import { ShuffleKey } from '@/components/ShuffleKey';
 import { FavoritesManage } from '@/components/FavoritesSheet';
 import { safeColor } from '@/lib/safeColor';
 
@@ -337,6 +338,7 @@ export default function HomePage() {
           {greeting(user?.displayName && user.displayName !== 'me' ? user.displayName : undefined)}
         </p>
         <div className="flex shrink-0 items-center gap-2">
+          <ShuffleKey />
           <HomeCustomize />
         </div>
       </div>

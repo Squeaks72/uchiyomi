@@ -115,6 +115,9 @@ export const IcBookmark = (p: P) => (
 export const IcSparkle = (p: P) => (
   <svg {...base(p)}><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3Z" /></svg>
 );
+export const IcShuffle = (p: P) => (
+  <svg {...base(p)}><path d="M3 7h4c4 0 6 10 10 10h4M3 17h4c1.5 0 2.6-1.2 3.6-2.8M13.4 9.8C14.4 8.2 15.5 7 17 7h4M18 4l3 3-3 3M18 14l3 3-3 3" /></svg>
+);
 export const IcBell = (p: P) => (
   <svg {...base(p)}><path d="M6 9a6 6 0 1 1 12 0c0 3.6 1.4 5.3 1.4 5.3H4.6S6 12.6 6 9Z" /><path d="M10.2 19a1.8 1.8 0 0 0 3.6 0" /></svg>
 );

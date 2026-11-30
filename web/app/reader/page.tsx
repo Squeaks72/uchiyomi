@@ -29,6 +29,8 @@ import { msgOf } from '@/components/ConfirmDialog';
 import { kickDownloads } from '@/lib/useServerDownloads';
 import { deviceId } from '@/lib/device';
 import { ReaderEndLabel, ReaderEndRadar } from '@/components/ReaderEndRadar';
+import { ShuffleNext } from '@/components/ShuffleNext';
+import { setShuffleOn, shuffleOn } from '@/lib/shuffle';
 import { getOfflineChapter, getPageBlob, queueProgress, noteOfflineProgress, listSeriesDownloads, setOfflinePageJunk, setOfflineSpreadMarks,offlineAccountChanged } from '@/lib/downloads';
 import { applyMarks, markOf, saveMark, spreadOptions, withMark, type SpreadMark, type SpreadOption } from '@/lib/spreadMarks';
 import { applyCover, clearCover } from '@/lib/theme';
@@ -182,6 +184,12 @@ function ReaderInner() {
   const wantPage = Math.max(0, Math.floor(Number(sp.get('page')) || 0));
   /** `?page=last`: opened by stepping BACK a chapter, so land where that chapter ends. Same authority as `?page=`. */
   const wantLast = sp.get('page') === 'last';
+  /** Shuffle reading (lib/shuffle.ts): at the end of a series the end card picks another. Leaving the reader ends it. */
+  const [shuffle, setShuffle] = useState(shuffleOn);
+  useEffect(() => {
+    if (shuffle) setShuffleOn(true);
+    return () => setShuffleOn(false);
+  }, [shuffle]);
   const router = useRouter();
 
   const [chapters, setChapters] = useState<Chapter[]>([]);
@@ -2508,6 +2516,10 @@ function ReaderInner() {
           ? <button onClick={() => router.push('/downloads/')} className="btn-accent text-sm">{tr('Offline')}</button>
           : <button onClick={() => router.push('/')} className="btn-accent text-sm">{tr('Home')}</button>}
       </div>
+      {shuffle && ended && !offlineEnd && (
+        <ShuffleNext seriesId={activeSeriesId} onStop={() => setShuffle(false)}
+          onGo={(cid) => { urlSynced.current = null; router.replace(`/reader/?book=${encodeURIComponent(cid)}`); }} />
+      )}
       {ended && !offlineEnd && <NextInStory seriesId={seriesId} />}
       {!offlineEnd && !!upNext?.content?.length && (
         <div className="mt-12 text-start">
