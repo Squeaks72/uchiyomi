@@ -20,10 +20,12 @@ export default async function shuffleRoutes(app: FastifyInstance) {
   /**
    * `exclude`: series ids to pass over (the ones just shuffled to), comma separated. Ignored when it would leave nothing.
    * `within`: a series id; pick from ITS library, finished series included, and never that series itself.
+   * `after`: a series just finished; never it. (The end card asks a few pages early, while that series still counts as unread.)
+   * `library`: only this library (the one chosen when the shuffle read started). Firm, like `without`.
    * `without`: never these libraries, comma separated (a device that hides some, kouchiyomi). Firm: unlike `exclude`, never relaxed.
    */
   app.get('/api/shuffle', async (req, reply) => {
-    const query = z.object({ exclude: z.string().max(8000).optional(), within: z.string().min(1).max(100).optional(),  without: z.string().max(4000).optional(), adult: z.string().optional() }).safeParse(req.query ?? {});
+    const query = z.object({ exclude: z.string().max(8000).optional(), within: z.string().min(1).max(100).optional(),  after: z.string().min(1).max(100).optional(), library: z.string().min(1).max(100).optional(), without: z.string().max(4000).optional(), adult: z.string().optional() }).safeParse(req.query ?? {});
     if (!query.success) return reply.code(400).send({ error: 'bad_request' });
     const uid = userIdOf(req);
     const ctx = await viewCtxFor(uid, roleOf(req), { hideAdult: hideAdult(req) });
@@ -51,10 +53,12 @@ export default async function shuffleRoutes(app: FastifyInstance) {
       const skipped = skip.length ? `AND NOT (s.id = ANY(${p.add(skip)}::text[]))` : '';
       const inside = within ? `AND s.library_id IS NOT DISTINCT FROM ${p.add(library)} AND s.id <> ${p.add(within)}` : '';
       const never = without.length ? `AND (s.library_id IS NULL OR NOT (s.library_id = ANY(${p.add(without)}::text[])))` : '';
+      const only = query.data.library ? `AND s.library_id = ${p.add(query.data.library)}` : '';
+      const done = query.data.after ? `AND s.id <> ${p.add(query.data.after)}` : '';
       return one<{ id: string; title: string }>(
         `SELECT s.id, COALESCE(o.title, s.title) AS title FROM lib_series s
            LEFT JOIN series_overrides o ON o.series_id = s.id
-          WHERE ${browsable('s', ctx, p)} ${skipped} ${inside} ${never}
+          WHERE ${browsable('s', ctx, p)} ${skipped} ${inside} ${only} ${done} ${never}
             AND EXISTS (SELECT 1 FROM lib_books b WHERE b.series_id = s.id AND b.pruned_at IS NULL AND NOT ${noticeBook('b.id')} ${unread}
                           AND ${uidP}::uuid IS NOT NULL)
           ORDER BY random() LIMIT 1`, p.values as any[]);

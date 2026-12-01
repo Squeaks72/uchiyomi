@@ -84,6 +84,18 @@ test('shuffle picks', { skip }, async (t) => {
       for (let i = 0; i < 30; i++) assert.notEqual((await pick('?without=lib_sh_b'))?.seriesId, 's_sh_two');
       assert.equal(await pick('?within=s_sh_new&without=lib_sh_a'), null);
     });
+    await t.test('a chosen library holds, even when only a repeat or a reread is left in it', async () => {
+      for (let i = 0; i < 15; i++) assert.equal((await pick('?library=lib_sh_b&exclude=s_sh_two')).seriesId, 's_sh_two');
+      for (let i = 0; i < 30; i++) assert.ok(['s_sh_new', 's_sh_done', 's_sh_fresh'].includes((await pick('?library=lib_sh_a')).seriesId));
+      assert.equal(await pick('?library=lib_sh_b&without=lib_sh_b'), null);
+      assert.equal(await pick('?library=no_such_library'), null);
+    });
+    await t.test('after: the series just finished is never the next one, even as the only unread', async () => {
+      await q('DELETE FROM read_progress WHERE user_id = $1', [me]);
+      for (const b of ['s_sh_done_1', 's_sh_done_2', 's_sh_two_4', 's_sh_fresh_1']) await read(b, true);
+      for (let i = 0; i < 20; i++) { const p = await pick('?after=s_sh_new&exclude=s_sh_new'); assert.notEqual(p.seriesId, 's_sh_new'); assert.equal(p.restart, true); }
+      assert.equal(await pick('?library=lib_sh_b&after=s_sh_two'), null, 'alone in the chosen library: nothing comes next');
+    });
     await t.test('a deleted chapter is never offered, and an empty library answers null', async () => {
       await q('UPDATE lib_books SET pruned_at = now()');
       assert.equal(await pick(), null);

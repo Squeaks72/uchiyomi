@@ -24,7 +24,7 @@ export function ShuffleNext({ seriesId, onGo, onStop }: { seriesId: string; onGo
     let alive = true;
     setPick(undefined); setFailed(false); setLeft(SHUFFLE_WAIT_S);
     if (seriesId) noteShuffled(seriesId);
-    fetchShuffle().then((p) => { if (alive) setPick(p); }).catch(() => { if (alive) setFailed(true); });
+    fetchShuffle({ after: seriesId }).then((p) => { if (alive) setPick(p); }).catch(() => { if (alive) setFailed(true); });
     return () => { alive = false; };
   }, [seriesId, again]);
 

@@ -15,7 +15,7 @@ export function ShuffleSkip({ seriesId, onBefore, onGo }: { seriesId: string; on
     setBusy(true);
     try {
       noteShuffled(seriesId);
-      const pick = await fetchShuffle(seriesId);
+      const pick = await fetchShuffle({ within: seriesId });
       if (!pick) { toast(tr('No other series in this library'), 'info'); return; }
       noteShuffled(pick.seriesId);
       onBefore();
