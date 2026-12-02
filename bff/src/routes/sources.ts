@@ -1989,17 +1989,22 @@ export async function addSeriesFromSource(opts: {
    * first chapter arrives. A row that was there before (revived above) is left as it is. If the first chapter
    * never lands the row is removed again below, so a refused download leaves no empty series behind.
    */
+  // ⚠️ Into the add's own scope -- its library, owner and privacy -- as keepForLater and the nothing-yet branch write it.
+  // It read `libraryIdFor(folder)` and no owner: an add into a chosen library its paths do not map minted a row in the
+  // default library and a second one in the chosen library (keepForLater's pin), whose unique (library_id, folder)
+  // then collided on any move; and a private add's row was minted shared until its scan. Reintroduce by going back to
+  // libraryIdFor: "a starter keeps their own card when it lands where they cannot browse" in downloadsView.int.test.ts
+  // finds two rows for its folder.
   let mintedId: string | undefined;
   if (!existing) {
-    const libs = await libraryRows();
     mintedId = (await q<{ id: string }>(
       `INSERT INTO lib_series (id, source, title, summary, author, status, genres, web, folder, books_count, library_id, scanned_at,
-                               auto_update, source_id, source_series_id, chapter_floor, lang)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,0,$10,now(),$11,$12,$13,$14,$15)
+                               auto_update, source_id, source_series_id, chapter_floor, lang, age_rating, owner_user_id, is_private)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,0,$10,now(),$11,$12,$13,$14,$15,$16,$17,$18)
        ON CONFLICT (library_id, folder) DO NOTHING
        RETURNING id`,
       [newSeriesId(), src.name, title, meta.summary || null, meta.author ?? null, meta.status ?? null, meta.genres ?? [], meta.url ?? null,
-       folder, libraryIdFor(folder, libs), autoUpdate !== false, source, sourceId, floor, stateLang],
+       folder, scope.libraryId, autoUpdate !== false, source, sourceId, floor, stateLang, addedAgeRating, scope.ownerUserId, scope.visibility === 'private'],
     ).catch(() => []))[0]?.id;
     if (mintedId && series?.coverUrl) {
       await q(`INSERT INTO series_art (series_id, cover, checked_at) VALUES ($1, $2, NULL)
