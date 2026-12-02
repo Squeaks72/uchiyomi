@@ -61,7 +61,9 @@ test('bump.mjs moves every pin to the new engine, and the pin test passes on the
     assert.equal(r.code, 0, r.out);
     assert.match(r.out, /Left to do by hand:/);
 
-    const pins = await run(['--import', 'tsx', '--test', 'test/enginePins.test.ts'], { cwd: join(REPO, 'bff'), env: { ENGINE_PINS_REPO: dir } });
+    // The spec reporter named: node picks TAP when stdout is not a terminal (node 22 under run-shards), where the count
+    // reads `# pass 8` and the premise below would fail on a passing run.
+    const pins = await run(['--import', 'tsx', '--test', '--test-reporter=spec', 'test/enginePins.test.ts'], { cwd: join(REPO, 'bff'), env: { ENGINE_PINS_REPO: dir } });
     assert.equal(pins.code, 0, `the pin test fails on the bumped copy:\n${pins.out}`);
     assert.match(pins.out, /ℹ pass 8/, 'PREMISE: every pin test ran on the copy');
 
