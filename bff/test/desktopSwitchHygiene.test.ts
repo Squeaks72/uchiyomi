@@ -54,6 +54,7 @@ const IS_DESKTOP_ALLOWED = new Set([
   'routes/auth.ts',
   'lib/auth.ts',
   // Builder L: paths, schedulers, backups, copy (append here).
+  'lib/jobClock.ts', // 2026-12-02: the stamped jobs' boot slots, a tenth as long on a PC that is on a few hours a day
   'lib/backup.ts', // the bundled pg_dump with the password in its env, and config.zip instead of tar
   'lib/libraryAdmin.ts', // realpath containment, case-only renames, on-disk spelling of typed paths
   'routes/sources.ts', // the add reuses the folder's stored/on-disk spelling on case-insensitive disks
@@ -208,13 +209,18 @@ test('every scheduler first run keeps its server literal inside firstRunFloor', 
     ['finish downloads', /setTimeout\(finishTick, firstRunFloor\(5 \* 60 \* 1000, 'finishDownloads'\)\)\.unref\(\);/],
     ['scout', /setTimeout\(scoutLoop, firstRunFloor\(10 \* 60 \* 1000, 'scout'\)\)\.unref\(\);/],
     ['backups', /setTimeout\(backupLoop, firstRunFloor\(15 \* 60 \* 1000, 'backups'\)\)\.unref\(\);/],
+    // 2026-12-02: held notifications' catch-up, and the version keeper and endorser moved off the boot cluster.
+    ['notification catch-up', /setTimeout\(tick, firstRunFloor\(5 \* 60 \* 1000, 'solverHealth'\)\)\.unref\(\);/],
+    ['version keeper', /scheduleVersionKeeper\(app\.log, firstRunFloor\(25 \* 60 \* 1000, 'scout'\)\)/],
+    ['endorser', /scheduleEndorser\(app\.log, firstRunFloor\(40 \* 60 \* 1000, 'backups'\)\)/],
   ];
   for (const [what, re] of sites) assert.match(s, re, `${what}: the first run lost its server literal or its firstRunFloor`);
   assert.equal(s.match(/firstRunFloor\(/g)?.length, sites.length - 1, 'a first-run site was added or removed; list it here');
-  // The watchdog: from its stamp on desktop, the fixed ten minutes on the server.
+  // The watchdog: from its stamp on desktop; on the server from its stored last run (lib/jobClock bootDelay), so a restart
+  // does not scrape every source again.
   // Reintroduce by dropping the else arm: the server's daily source check never starts.
-  assert.match(s, /if \(isDesktop\(\)\) \{\s*void \(async \(\) => \{\s*const row = await one<\{ last: Date \| null \}>\('SELECT max\(checked_at\) AS last FROM source_health'\)[\s\S]{0,300}?stampDelay\(\{ last, interval: DAY, floor: DESKTOP_FLOORS\.watchdog, now: Date\.now\(\) \}\)[\s\S]{0,60}?\} else setTimeout\(tick, 10 \* 60 \* 1000\)\.unref\(\);/,
-    'the watchdog first run is not desktop-stamp / server-ten-minutes');
+  assert.match(s, /if \(isDesktop\(\)\) \{\s*void \(async \(\) => \{\s*const row = await one<\{ last: Date \| null \}>\('SELECT max\(checked_at\) AS last FROM source_health'\)[\s\S]{0,300}?stampDelay\(\{ last, interval: DAY, floor: DESKTOP_FLOORS\.watchdog, now: Date\.now\(\) \}\)[\s\S]{0,60}?\} else \{\s*void bootDelay\('watchdog', DAY, 'SELECT max\(checked_at\) AS at FROM source_health'\)\.then\(\(d\) => \{[\s\S]{0,120}?setTimeout\(tick, d\)\.unref\(\);/,
+    'the watchdog first run is not desktop-stamp / server-stored-last-run (2026-12-02: no longer ten minutes after every boot)');
 });
 
 test('the backup catch-up is wired, and a desktop wake re-arms the backup', () => {
