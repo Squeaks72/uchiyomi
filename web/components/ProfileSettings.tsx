@@ -167,6 +167,17 @@ function NotificationsPane() {
     } catch { toast(tr('Could not save'), 'error'); }
   };
   const list = subs.data?.content ?? [];
+  // Follow's notices (2026-12-02, bff lib/follow.ts): following a series tells you about its new chapters unless this is
+  // off. Off unsubscribes every followed series (they stay followed: Updates and Home still show them); on subscribes them.
+  const follow = useQuery({ queryKey: ['follow-notify'], queryFn: () => api<{ on: boolean; devices: number; push: boolean }>('/api/follow/notify'), staleTime: 30_000 });
+  const saveFollowNotify = async (on: boolean) => {
+    qc.setQueryData(['follow-notify'], (old: { on: boolean } | undefined) => (old ? { ...old, on } : old));
+    try {
+      await api('/api/follow/notify', { method: 'PUT', json: { on } });
+      void qc.invalidateQueries({ queryKey: ['subscriptions'] });
+      void qc.invalidateQueries({ queryKey: ['subscription'] });
+    } catch (e) { void qc.invalidateQueries({ queryKey: ['follow-notify'] }); throw e; }
+  };
   return (
     <>
       {!isDesktop() && <DeviceSection only="push" />}
@@ -176,14 +187,17 @@ function NotificationsPane() {
         <SwitchRow id="notify-only-next" label={tr('Only tell me about my next chapter')}
           help={tr('A new chapter notifies you only when it is the one you would read next: you are caught up, with nothing older unread or half read. A chapter upgraded to a preferred group still tells you. Saved to your account.')}
           on={notifyOnlyNext} onChange={saveNotifyOnlyNext} />
-        <Row id="subscriptions" stacked label={list.length === 1 ? tr('Subscribed to 1 series') : tr('Subscribed to {n} series', { n: list.length })}
-          help={tr('You are told about every new chapter of these. Subscribe or unsubscribe with the bell on a series page.')}>
+        <SwitchRow id="follow-notify" label={tr('Notify me about series I follow')}
+          help={tr('New chapters of the series you follow reach your devices and your email digest. Off, they still show in Updates and on Home. Saved to your account.')}
+          on={follow.data?.on ?? true} disabled={!follow.data} onChange={saveFollowNotify} />
+        <Row id="subscriptions" stacked label={list.length === 1 ? tr('Notified about 1 series') : tr('Notified about {n} series', { n: list.length })}
+          help={tr('You are told about every new chapter of these. Follow or unfollow with the heart on a series page.')}>
           {list.length > 0 && (
             <ul className="mt-1 max-h-72 divide-y divide-ink-800/70 overflow-y-auto rounded-lg border border-ink-800" data-lenis-prevent data-subscription-list>
               {list.map((s) => (
                 <li key={s.id} className="flex items-center gap-2 px-3 py-2 text-sm">
                   <Link href={`/series/?id=${s.id}`} dir="auto" className="min-w-0 flex-1 truncate text-fog-100 hover:text-accent">{s.title}</Link>
-                  <button type="button" onClick={() => void unsubscribe(s.id)} className="btn-key shrink-0 text-xs" data-unsubscribe={s.id}>{tr('Unsubscribe')}</button>
+                  <button type="button" onClick={() => void unsubscribe(s.id)} className="btn-key shrink-0 text-xs" data-unsubscribe={s.id}>{tr('Stop notifying')}</button>
                 </li>
               ))}
             </ul>
@@ -365,7 +379,8 @@ function GeneralPane({ pointer }: { pointer: boolean }) {
 
       <MoreOptions id="general-more">
       <RowGroup title={tr('Browsing')}>
-        {/* Fork: the big banners on Home and Discover (lib/bannerPref.ts), off by default. */}
+        {/* Fork: the big banners on Home and Discover (lib/bannerPref.ts), off by default. The account's since 2026-12-02, the
+            same switch as Home → Customize's. */}
         <SwitchRow id="big-banners" label={tr('Big banners')}
           help={tr('Shows the large banner at the top of Home (the daily pick) and of Discover (trending now). Off by default.')}
           on={banners} onChange={setBanners} />

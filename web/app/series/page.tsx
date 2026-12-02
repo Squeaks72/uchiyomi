@@ -27,13 +27,12 @@ import { SeriesPrivacyControls } from '@/components/SeriesPrivacyControls';
 import { seedMeta, metaBody } from '@/lib/seriesMeta';
 import { GenreTagInput } from '@/components/GenreTagInput';
 import { useAuth, canDownload } from '@/lib/auth';
-import { IcChevronLeft, IcChevronRight, IcUser, IcDownload, IcCloudDownload, IcCheck, IcTrash, IcHourglass, IcGrid, IcRows, IcComment, IcRefresh, IcStar } from '@/components/icons';
+import { IcChevronLeft, IcChevronRight, IcUser, IcDownload, IcCloudDownload, IcCheck, IcTrash, IcHourglass, IcGrid, IcRows, IcComment, IcStar } from '@/components/icons';
 import { commentsLine, seriesTalkKey, talkWantedOf, type ChapterTalkCount } from '@/lib/comments';
 import { ChapterTalkSheet } from '@/components/ChapterTalk';
 import { AuthorLinks } from '@/components/AuthorLinks';
 import { t as tr } from '@/lib/i18n';
 import { seriesLikelyOngoing, seriesOngoing, statusText } from '@/lib/activity';
-import { applyFavorite } from '@/lib/favoriteCache';
 import { deletedText, selectedText, skippedBookmarkedText, skippedNotOursText } from '@/lib/counted';
 import { unlistedWarning } from '@/lib/sourceLeftovers';
 import { reasonText, type Said } from '@/lib/said';
@@ -97,9 +96,10 @@ import { radarText } from '@/lib/radar';
 import { catchUpText } from '@/lib/readingTime';
 import { offlineKeyShown, seriesActionGroups, type SeriesActionId } from '@/lib/seriesActions';
 import { RatingsPanel, useSeriesRating } from '@/components/RatingsPanel';
-import { ContinueBar, ContinueButton, ReadProgress, SubscribeButton, useOutOfView } from '@/components/ContinueBar';
+import { ContinueBar, ContinueButton, ReadProgress, useOutOfView } from '@/components/ContinueBar';
+import { FollowButton, FollowKey } from '@/components/Follow';
 import { useNativeSidebar } from '@/lib/nativeLayout';
-import { FavouriteKey, IcListAdd, MoreKey, SeriesKey, SeriesMoreSheet, moreMenuItems } from '@/components/SeriesKeys';
+import { IcListAdd, MoreKey, SeriesKey, SeriesMoreSheet, moreMenuItems } from '@/components/SeriesKeys';
 import { ProgressRing } from '@/components/ProgressRing';
 import { SeriesEditor, copyPath, type EditTab } from '@/components/SeriesEditor';
 import { RelatedRail } from '@/components/RelatedRail';
@@ -1098,7 +1098,9 @@ function SeriesInner() {
 
   // The same two queries lib/seriesPrefetch.ts asks for at the click that opens this page, so the page usually mounts on
   // them rather than on its placeholders.
-  const { data: series, refetch: refetchTitleArt } = useQuery({ ...seriesQuery(id), enabled: !!id });
+  const { data: series, refetch: refetchTitleArt, error: seriesError } = useQuery({ ...seriesQuery(id), enabled: !!id });
+  // Gone for this reader (2026-12-02): the server answers 404 for a series removed, merged away or out of their libraries.
+  const seriesFailed = (seriesError as { status?: number } | null)?.status === 404;
   // A computer's layout (lg and up): the banner hero with the title logo, the More menu. Under it the cover is the hero
   // and no logo is shown (v0.102.2), so a phone does not poll for one either.
   const wide = useWideViewport();
@@ -1208,13 +1210,6 @@ function SeriesInner() {
   const { stars, toggle: toggleStar } = useChapterStars(id);
   const notesCounts = moments && seriesNotes ? { moments: moments.content?.length ?? 0, notes: seriesNotes.content?.length ?? 0 } : null;
 
-  const [fav, setFav] = useState(false);
-  // How many times Favourite was turned on in this visit: each one pops the heart once (components/SeriesKeys.tsx).
-  const [favPops, setFavPops] = useState(0);
-  useEffect(() => {
-    if (series?.yomi) setFav(series.yomi.favorite);
-  }, [series]);
-  useEffect(() => { setFavPops(0); }, [id]);
   // The reader's own stars are read from the series' cached payload, which a rating changes optimistically
   // (components/RatingsPanel.tsx useSeriesRating): one copy, so the panel and a refetch never disagree. AniList's word
   // beside them is the panel's as well -- said once (v0.60.0), where v0.58.0 said both up to three times on the page.
@@ -1472,7 +1467,7 @@ function SeriesInner() {
         <p className="truncate text-sm text-fog-300">{tr('Ch. {n}', { n: nextNumber })}</p>
         <p className="text-[11px] text-fog-500">{tr('Not out yet')}</p>
       </div>
-      <SubscribeButton inline seriesId={id} />
+      <FollowButton inline seriesId={id} favorite={series?.yomi?.favorite} />
     </div>
   ) : null;
 
@@ -1586,23 +1581,6 @@ function SeriesInner() {
 
   // Filed into an 18+ library with Show 18+ off: the series is hidden from every listing now, so leave its page too.
   const back = () => (typeof window !== 'undefined' && window.history.length > 1 ? router.back() : router.push('/'));
-
-  const toggleFav = async () => {
-    const next = !fav;
-    setFav(next);
-    if (next) setFavPops((n) => n + 1);
-    try {
-      if (next) await api('/api/favorites', { json: { seriesId: id } });
-      else await api(`/api/favorites/${id}`, { method: 'DELETE' });
-      applyFavorite(qc, id, next);
-      qc.invalidateQueries({ queryKey: ['home'] });
-      qc.invalidateQueries({ queryKey: ['library'] });
-    } catch (error) {
-      // Put back, and say so: the heart that stayed lit over a refusal was the one feedback, and it lied.
-      setFav(!next);
-      toast(requestFailure(error) ?? (next ? tr('Could not add this series to favourites.') : tr('Could not remove this series from favourites.')), 'error');
-    }
-  };
 
   const saveGenres = async (genres: string[]) => {
     if (!series || !isAdmin) return;
@@ -2364,16 +2342,16 @@ function SeriesInner() {
           chapter "Start reading" and "Read again" open. */}
       <div ref={ctaRef}>
         {reading.kind === 'caughtup' && reading.book
-          ? <SubscribeButton seriesId={id} waitingFor={Math.floor(reading.book.number) + 1} />
+          ? <FollowButton seriesId={id} favorite={series?.yomi?.favorite} waitingFor={Math.floor(reading.book.number) + 1} />
           : <ContinueButton label={ctaText.label} disabled={!resumeBook} onOpen={openReader} />}
       </div>
       {ctaText.caption && <p data-continue-caption className="-mt-1 truncate text-center text-xs text-fog-500">{ctaText.caption}</p>}
       {readLine && <ReadProgress read={readCount.read} total={readCount.total} text={readLine} />}
       {outlook && <p data-series-outlook className="-mt-1 text-start text-[11px] leading-snug text-fog-500">{outlook}</p>}
-      {/* Four keys, or three where there is nothing to save offline. Equal widths, whatever their number. */}
+      {/* Four keys -- Follow, Offline, List, More -- or three where there is nothing to save offline. Equal widths, whatever
+          their number. Follow (components/Follow.tsx, 2026-12-02) is what Favourite and Subscribe were, as one key. */}
       <div data-series-keys className="mt-0.5 grid auto-cols-fr grid-flow-col gap-1.5">
-        <FavouriteKey on={fav} pops={favPops} onToggle={toggleFav} />
-        <SubscribeButton keyShape seriesId={id} />
+        <FollowKey seriesId={id} favorite={series?.yomi?.favorite} />
         {/* "Save all offline", not "Download all": this copies to THIS DEVICE; the server side is Fetch (☁). Never on
             Uchiyomi Desktop, where this device IS the server (lib/desktop.ts). The key's word is "Offline", its name the
             whole action. */}
@@ -2780,6 +2758,10 @@ function SeriesInner() {
   // Its art starts at the top of the window: the desktop top bar is see-through over it (lib/overArt.ts).
   useArtUnderChrome();
 
+  // 2026-12-02: a series that will not load -- removed, merged away, or in a library this account no longer sees -- says so,
+  // with the way back, instead of a page of skeletons that never fill. Offline is the offline copy's business, not this.
+  if (seriesFailed && !series && authStatus !== 'offline') return <SeriesGone onBack={back} />;
+
   // Room under the last rows while the bar is up: on a phone that is the bar (three rows of chips at
   // 390 px) plus the nav it now sits on, so pb-24 left the last two chapters unreachable. SelectBarRoom, at the end.
   return (
@@ -2836,13 +2818,7 @@ function SeriesInner() {
           {/* Hidden under 1024 px by CSS, and `logo={wide}` so a phone does not download the logo it never shows. */}
           <div className="flex items-center gap-3">
             <HeroTitle series={series ?? { id, name: title, metadata: {} }} title={title} logo={wide} />
-            {isAdmin && (
-              <button type="button" onClick={checkNow} disabled={checking} data-check-new-header aria-busy={checking || undefined}
-                title={tr('Check this series for new chapters')} aria-label={tr('Check this series for new chapters')}
-                className="pointer-events-auto grid h-9 w-9 shrink-0 place-items-center rounded-full bg-ink-800/70 text-fog-100 backdrop-blur hover:text-white disabled:opacity-60">
-                <IcRefresh width={18} height={18} className={checking ? 'animate-spin' : ''} />
-              </button>
-            )}
+            {/* An admin's Check for new chapters is More's alone (2026-12-02): it was here as well, on a computer only. */}
           </div>
           <div className="mt-2">{Meta}</div>
           {/* The block is pointer-events-none over the banner; the chips take their taps back. */}
@@ -3060,10 +3036,9 @@ function SeriesInner() {
       {/* After the select bar, which takes the same place and hides this one. */}
       <ContinueBar shown={barShown}>
         {reading.kind === 'caughtup' && reading.book
-          ? <SubscribeButton compact seriesId={id} waitingFor={Math.floor(reading.book.number) + 1} />
+          ? <FollowButton compact seriesId={id} favorite={series?.yomi?.favorite} waitingFor={Math.floor(reading.book.number) + 1} />
           : <ContinueButton compact label={ctaText.label} disabled={!resumeBook} onOpen={openReader} />}
-        <FavouriteKey compact on={fav} pops={favPops} onToggle={toggleFav} />
-        <SubscribeButton keyShape compact seriesId={id} />
+        <FollowKey compact seriesId={id} favorite={series?.yomi?.favorite} />
         <MoreKey compact onOpen={openMore} open={moreSheet} menu={false} />
       </ContinueBar>
       {more.element}
@@ -3170,6 +3145,19 @@ function SeriesInner() {
  * the last chapter half under the bar just as it is reached for. The fixed room stays until the bar is measured.
  * Its own component, so a bar that re-wraps re-renders this and not the page.
  */
+/** The page of a series that is no longer there for this reader (2026-12-02). */
+function SeriesGone({ onBack }: { onBack: () => void }) {
+  return (
+    <div role="status" data-series-gone className="flex min-h-screen-d flex-col items-center justify-center gap-3 px-6 text-center">
+      <p className="font-display text-xl font-semibold text-fog-100">{tr('No longer in your library')}</p>
+      <p className="max-w-sm text-sm text-fog-400">{tr('This series was removed or moved somewhere you can’t see. Its reading history is kept.')}</p>
+      <button type="button" onClick={onBack} className="btn-key mt-2">
+        <IcChevronLeft width={16} height={16} aria-hidden className="rtl:-scale-x-100" />{tr('Back')}
+      </button>
+    </div>
+  );
+}
+
 function SelectBarRoom() {
   const { toolbarHeight } = useLayers();
   return toolbarHeight

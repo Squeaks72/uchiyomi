@@ -32,7 +32,8 @@ test('favorite cache: updates every cached list and the id list', () => {
 
 import { readFileSync } from 'node:fs';
 test('favorite cache: every place that favourites a series patches the cache', () => {
-  for (const f of ['components/SeriesActions.tsx', 'components/DiscoverMenu.tsx', 'components/HeroCarousel.tsx', 'app/series/page.tsx']) {
+  // The series page's Follow is components/Follow.tsx since 2026-12-02.
+  for (const f of ['components/SeriesActions.tsx', 'components/DiscoverMenu.tsx', 'components/HeroCarousel.tsx', 'components/Follow.tsx']) {
     assert.match(readFileSync(new URL(`../${f}`, import.meta.url), 'utf8'), /applyFavorite\(qc, /, f);
   }
 });

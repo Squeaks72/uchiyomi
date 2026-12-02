@@ -368,9 +368,11 @@ test('the favourite button and the save notices are in the reader\'s words (v0.5
   // heart says whether it is on -- a state said twice ("In favourites", pressed) reads as two. Reintroduce
   // `label={fav ? 'Saved' : 'Favorite'}`: the key is English in every language, and this fails.
   const page = code(read('app/series/page.tsx'));
-  const keys = code(read('components/SeriesKeys.tsx'));
-  assert.match(keys, /<SeriesKey icon=\{heart\} label=\{tr\('Favourite'\)\}[^>]*attrs=\{\{ 'aria-pressed': on,/, 'the favourite key is not translated, or not a toggle');
-  assert.match(page, /<FavouriteKey on=\{fav\} pops=\{favPops\} onToggle=\{toggleFav\} \/>/, 'the page has no favourite key');
+  // 2026-12-02: the key is Follow (components/Follow.tsx), Favourite and Subscribe as one; it says its state in its word
+  // and in aria-pressed.
+  const follow = code(read('components/Follow.tsx'));
+  assert.match(follow, /label=\{f\.on \? tr\('Following'\) : tr\('Follow'\)\}[\s\S]{0,200}?attrs=\{\{ 'aria-pressed': f\.on,/, 'the follow key is not translated, or not a toggle');
+  assert.match(page, /<FollowKey seriesId=\{id\} favorite=\{series\?\.yomi\?\.favorite\} \/>/, 'the page has no follow key');
   assert.match(page, /tr\('Saved\. \{n\} readers had finished this chapter\.', \{ n: r\.affectedUsers \}\)/, 'the chapter save notice is not a counted pair');
   assert.doesNotMatch(page, /reader\(s\)/, 'a "(s)" plural is back');
   // Edit details' check key was the last bare English on the page (v0.52.0); it is components/SeriesEditor.tsx's
@@ -426,11 +428,12 @@ test('an admin fetches one chapter again, or deletes it from the server, from it
   assert.match(page, /onConfirm=\{\(\) => refetchBooks\(confirming\.books\)\}/);
 });
 
-test('the series page offers a Check for new chapters button to an admin, through the shared check hook', () => {
+test('the series page offers an admin Check for new chapters once, in More, through the shared check hook', () => {
+  // 2026-12-02: the round key over the banner (a computer's only) went; More's item is on every width.
   const src = readFileSync(new URL('../app/series/page.tsx', import.meta.url), 'utf8');
   assert.match(src, /useCheckNow\(id,/);
-  assert.match(src, /data-check-new/);
-  assert.match(src, /onClick=\{checkNow\}/);
+  assert.match(src, /case 'checkNew': void checkNow\(\); break;/);
+  assert.doesNotMatch(src, /data-check-new-header/, 'a second Check for new chapters key is back');
 });
 
 test('the saved-offline key on a chapter row toggles the device copy, and the menu offers it too', () => {

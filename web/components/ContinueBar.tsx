@@ -6,13 +6,7 @@ import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { useReduceEffects } from '@/lib/effects';
 import { useLayer } from '@/lib/layers';
 import { ProgressBar } from './ui';
-import { IcBell, IcCheck, IcPlay } from './icons';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { api } from '@/lib/api';
-import { t as tr } from '@/lib/i18n';
-import { useToast } from './Toast';
-import { ConfirmDialog } from './ConfirmDialog';
-import { SeriesKey } from './SeriesKeys';
+import { IcPlay } from './icons';
 
 /**
  * The one reading button: the accent key, lit by the series' cover colour (`.cta-glow`, app/globals.css; Reduce
@@ -93,77 +87,4 @@ export function ContinueBar({ shown, children }: { shown: boolean; children: Rea
   );
 }
 
-/** This account's subscription to a series (bff series_subscriptions): told about every new chapter, by push and the digest. */
-export function useSubscription(seriesId: string) {
-  const qc = useQueryClient();
-  const toast = useToast();
-  const key = ['subscription', seriesId];
-  const { data } = useQuery({ queryKey: key, queryFn: () => api<{ subscribed: boolean; devices: number }>(`/api/series/${encodeURIComponent(seriesId)}/subscription`), staleTime: 30_000, enabled: !!seriesId });
-  const [busy, setBusy] = useState(false);
-  const set = async (on: boolean) => {
-    setBusy(true);
-    try {
-      await api(`/api/series/${encodeURIComponent(seriesId)}/subscription`, { method: on ? 'PUT' : 'DELETE' });
-      qc.setQueryData(key, { subscribed: on, devices: data?.devices ?? 0 });
-      toast(!on ? tr('Unsubscribed')
-        : data && data.devices === 0 ? tr('Subscribed. Turn on notifications in your profile to be told about new chapters.')
-        : tr('Subscribed: you’ll hear about every new chapter'), on && data?.devices === 0 ? 'info' : 'success');
-    } catch { toast(tr('Could not save'), 'error'); } finally { setBusy(false); }
-  };
-  return { subscribed: !!data?.subscribed, ready: !!data, busy, set };
-}
-
-/**
- * Subscribe (2026-11-18), YouTube's way: told about every new chapter of the series, by the profile's notifications. Three shapes:
- *  - `key`: the series' key row, beside Favourite -- a bell, filled once subscribed;
- *  - the big button where the reading button was, once the reader is caught up on an ongoing series: "Subscribe", or "Subscribed ·
- *    waiting for Ch. N";
- *  - `inline`: the small key on the "not out yet" row.
- * Unsubscribing from the big button asks first; the bell key and the small key toggle at once (they say what they are).
- */
-export function SubscribeButton({ seriesId, waitingFor, compact, inline, keyShape }: {
-  seriesId: string;
-  /** The chapter not out yet, for "waiting for Ch. N". */
-  waitingFor?: number;
-  compact?: boolean;
-  inline?: boolean;
-  keyShape?: boolean;
-}) {
-  const sub = useSubscription(seriesId);
-  const [asking, setAsking] = useState(false);
-  const on = sub.subscribed;
-  if (keyShape) {
-    return (
-      <SeriesKey icon={<IcBell width={20} height={20} fill={on ? 'currentColor' : 'none'} aria-hidden />} label={on ? tr('Subscribed') : tr('Subscribe')}
-        onClick={() => void sub.set(!on)} compact={compact}
-        className={on ? 'border-accent/50 bg-accent/10 text-accent' : ''} attrs={{ 'aria-pressed': on, 'data-subscribe': on ? 'on' : 'off', disabled: sub.busy || !sub.ready }} />
-    );
-  }
-  if (inline) {
-    return (
-      <button type="button" onClick={() => void sub.set(!on)} disabled={sub.busy || !sub.ready} aria-pressed={on} data-subscribe-inline={on ? 'on' : 'off'}
-        className={`btn-key shrink-0 whitespace-nowrap ${on ? 'btn-key-accent' : ''}`}>
-        {on ? <IcCheck width={14} height={14} aria-hidden /> : <IcBell width={14} height={14} aria-hidden />}
-        {on ? tr('Subscribed') : tr('Subscribe')}
-      </button>
-    );
-  }
-  const size = compact ? 16 : 18;
-  return (
-    <>
-      <button type="button" onClick={() => (on ? setAsking(true) : void sub.set(true))} disabled={sub.busy || !sub.ready} aria-pressed={on} data-subscribe-big={on ? 'on' : 'off'}
-        className={`${on ? 'btn-ghost border border-accent/60 text-accent' : 'btn-accent cta-glow'} min-w-0 disabled:opacity-60 ${compact ? 'h-11 flex-1 px-4 py-0 text-sm' : 'w-full'}`}>
-        {on ? <IcCheck width={size} height={size} aria-hidden className="shrink-0" /> : <IcBell width={size} height={size} aria-hidden className="shrink-0" />}
-        <span className="min-w-0 truncate">
-          {on ? (waitingFor != null ? tr('Subscribed · waiting for Ch. {chapter}', { chapter: waitingFor }) : tr('Subscribed'))
-            : tr('Subscribe for new chapters')}
-        </span>
-      </button>
-      {asking && (
-        <ConfirmDialog title={tr('Unsubscribe?')} confirmLabel={tr('Unsubscribe')} busy={sub.busy}
-          body={<p>{tr('You won’t be notified about new chapters of this series any more.')}</p>}
-          onConfirm={async () => { await sub.set(false); setAsking(false); }} onClose={() => setAsking(false)} />
-      )}
-    </>
-  );
-}
+// Subscribe (2026-11-18) is Follow since 2026-12-02: components/Follow.tsx.

@@ -352,10 +352,8 @@ test("the series page's new motion and glow (v0.60.0) are the default look, and 
   assert.match(bar, /initial=\{reduced \? false : \{ opacity: 0, y: \d+ \}\}/, 'the Continue bar still slides in under Reduce effects');
   assert.match(bar, /exit=\{reduced \? undefined : \{ opacity: 0, y: \d+ \}\}/, 'the Continue bar still slides out under Reduce effects');
   assert.match(bar, /transition=\{reduced \? \{ duration: 0 \} : \{ duration: 0\.2\d/, 'the Continue bar still animates under Reduce effects');
-  const keys = code(read('components/SeriesKeys.tsx'));
-  assert.match(keys, both, 'SeriesKeys.tsx reads the motion settings conditionally, or only one of them');
-  assert.match(keys, /initial=\{reduced \|\| pops === 0 \? false : \{ scale: [\d.]+ \}\}/, 'the heart still pops under Reduce effects, or pops on arrival');
-  assert.match(keys, /transition=\{reduced \? \{ duration: 0 \} : \{ type: 'spring'/);
+  // The favourite heart's pop went with the heart key (2026-12-02): Follow (components/Follow.tsx) does not move.
+  assert.doesNotMatch(code(read('components/Follow.tsx')), /motion\./, 'the Follow key animates');
   const panel = code(read('components/RatingsPanel.tsx'));
   assert.match(panel, both, 'RatingsPanel.tsx reads the motion settings conditionally, or only one of them');
   assert.match(panel, /initial=\{reduced \? false : \{ scaleX: 0 \}\}/, 'the AniList meter still grows in under Reduce effects');

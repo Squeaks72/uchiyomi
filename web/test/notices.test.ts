@@ -577,11 +577,12 @@ test('every busy message says so: an ellipsis toast passes busy, and no finished
   }
   assert.ok(busy >= 18, `only ${busy} busy messages found -- the scan is broken`);
   assert.ok(calm >= 40, `only ${calm} other messages found -- the scan is broken`);
-  // The check for new chapters (the top bar's Refresh until the UI refresh, a key on Updates now) is translated, and its
-  // result takes the busy card's place.
+  // Updates' key (the top bar's Refresh until the UI refresh): a member's rescan is translated, and its result takes the
+  // busy card's place. An admin's asks the sources (2026-12-02) and says where the sweep's progress is.
   const nav = code(read('components/CheckForNew.tsx'));
-  assert.match(nav, /toast\(tr\('Checking for new chapters…'\), 'info', \{ busy: true, key: 'refresh' \}\);/, 'the check is untranslated or not busy');
-  assert.match(nav, /toast\(tr\('Library refreshed'\), 'success', \{ key: 'refresh' \}\);/, 'the result is untranslated or stacks under the busy card');
+  assert.match(nav, /toast\(tr\('Rescanning the library…'\), 'info', \{ busy: true, key: 'refresh' \}\);/, 'the rescan is untranslated or not busy');
+  assert.match(nav, /toast\(tr\('Library rescanned'\), 'success', \{ key: 'refresh' \}\);/, 'the result is untranslated or stacks under the busy card');
+  assert.match(nav, /api\('\/api\/updates\/check', \{ method: 'POST' \}\)/, 'an admin\'s check does not ask the sources');
 });
 
 test('a sheet on a page with the bottom nav clears it; only the reader\'s sheets run to the bottom edge', () => {

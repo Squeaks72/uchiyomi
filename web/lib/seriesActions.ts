@@ -75,15 +75,15 @@ export interface SeriesActionsInput {
 }
 
 /**
- * The notes door's words: how many saved pages, else how many notes, else "Add a note" -- it is never a door to an empty
- * page, since that page is where the series' first note is written. Neutral until the counts arrive: they are asked for
- * only when More opens (two requests every visit, for a line most visits never look at).
+ * The Moments door's words (2026-12-02): "Moments (n)" -- every saved page, starred chapter and note of this series
+ * together, since the Moments page shows all three -- else "Add a note" when there is none, since that page is where the
+ * series' first note is written. Plain "Moments" until the counts arrive: they are asked for only when More opens. It
+ * said "N saved pages" before, counting starred chapters as pages and leaving notes out whenever there was one.
  */
 export function notesLabel(counts: { moments: number; notes: number } | null | undefined): string {
-  if (!counts) return tr('Notes and saved pages');
-  if (counts.moments > 0) return counts.moments === 1 ? tr('1 saved page') : tr('{n} saved pages', { n: counts.moments });
-  if (counts.notes > 0) return counts.notes === 1 ? tr('1 note') : tr('{n} notes', { n: counts.notes });
-  return tr('Add a note');
+  if (!counts) return tr('Moments');
+  const n = counts.moments + counts.notes;
+  return n > 0 ? tr('Moments ({n})', { n }) : tr('Add a note');
 }
 
 /** More's groups for this viewer, each with its items in order; a group with nothing in it is left out. */

@@ -1,6 +1,6 @@
 'use client';
 // Updates as a bubble (2026-11-18, the owner: "it seems unnecessary to be an entire page"): the new chapters of the series this reader
-// follows, Check for new chapters and Mark all read, and what is expected this week -- in a panel that grows out of the bell and
+// follows, Check for new chapters and Clear, and what is expected this week -- in a panel that grows out of the bell and
 // shrinks back into it on a second press, outside click, Escape or navigation. One panel for the app (UpdatesHost, in AppShell); every
 // bell, the More sheet and the command palette open it. /updates/ is home with the panel open, for old links.
 import Link from 'next/link';
@@ -110,9 +110,11 @@ function UpdatesPanel() {
   const toast = useToast();
   const { data, isLoading, refetch } = useQuery({ queryKey: ['updates'], queryFn: () => api<{ content: UpdateItem[] }>('/api/updates') });
   const items = data?.content ?? [];
-  const markAll = async () => {
+  // "Clear" (2026-12-02), once "Mark all read": it never marked a chapter read. It empties this list -- each series' count
+  // starts again from now (POST /api/updates/seen) -- and the chapters stay unread in the series and in Keep reading.
+  const clear = async () => {
     await api('/api/updates/seen', { method: 'POST' });
-    toast(tr('All caught up'), 'success');
+    toast(tr('Cleared. The chapters are still unread.'), 'success');
     void qc.invalidateQueries({ queryKey: ['home'] });
     void refetch();
   };
@@ -122,7 +124,7 @@ function UpdatesPanel() {
         <h2 className="font-display text-lg font-semibold">{tr('Updates')}</h2>
         <div className="ms-auto flex items-center gap-2">
           <CheckForNew />
-          {items.length > 0 && <button type="button" onClick={() => void markAll()} className="btn-key"><IcCheck width={14} height={14} />{tr('Mark all read')}</button>}
+          {items.length > 0 && <button type="button" onClick={() => void clear()} data-updates-clear title={tr('Empty this list. The chapters stay unread.')} className="btn-key"><IcCheck width={14} height={14} />{tr('Clear')}</button>}
         </div>
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain" data-lenis-prevent>
@@ -130,7 +132,7 @@ function UpdatesPanel() {
           <div className="space-y-2 p-3">{Array.from({ length: 3 }).map((_, i) => <div key={i} className="skeleton h-16 rounded-xl" />)}</div>
         ) : items.length === 0 ? (
           <p className="px-4 py-6 text-center text-sm text-fog-400">
-            {tr('You’re all caught up')}<span className="mt-1 block text-xs text-fog-500">{tr('Favorite a series and its new chapters show up here.')}</span>
+            {tr('You’re all caught up')}<span className="mt-1 block text-xs text-fog-500">{tr('Follow a series and its new chapters show up here.')}</span>
           </p>
         ) : (
           <ul className="divide-y divide-ink-800/70">
