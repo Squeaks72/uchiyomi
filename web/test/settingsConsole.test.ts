@@ -396,18 +396,19 @@ test('read-chapter cleanup still asks first and carries the day count', () => {
   assert.match(section, /cur === stored && typeof data\.cleanup_read_due === 'number' \? data\.cleanup_read_due : null/, 'the due figure is shown against a day count the server has not counted at');
 });
 
-test('scanlators keep one Save', () => {
-  // The lists are edited in several steps and must land as one write, so this is the ONE explicit Save on
-  // the tab -- and it is quiet until something changed. Reintroduce by adding a second `btn-accent` to the
-  // section, or by dropping `disabled={!dirty}`.
+test('scanlators save as edited, like every row: one write a moment after the last change, none lost on close', () => {
+  // 2026-12-02: the one explicit Save of these pages sat beside switches that saved on their own. The lists still land as
+  // ONE write (debounced), closing the editor sends what waits, and no Save button is left anywhere on the tab.
+  // Reintroduce the Save button: "a Save button is back" fails; drop the flush on close: "closing drops a change" fails.
   const src = code(read('components/AdminSettings.tsx'));
   const section = src.slice(src.indexOf('function ScanlatorsSection('));
   assert.ok(section.length > 0, 'no ScanlatorsSection');
-  assert.equal((section.match(/btn-accent/g) ?? []).length, 1, 'the scanlators section has more than one accent button');
-  assert.match(section, /disabled=\{!dirty\}/, 'the Save is not dirty-tracked');
-  assert.match(section, /\{tr\('Save scanlator defaults'\)\}/, 'the Save is not the scanlator one');
-  // And it is the only explicit Save on the whole tab: every other row saves itself.
-  assert.equal((src.match(/btn-accent/g) ?? []).length, 1, 'Admin → Settings has more than one accent Save button');
+  assert.doesNotMatch(section, /btn-accent|tr\('Save scanlator defaults'\)/, 'a Save button is back');
+  assert.match(section, /timer\.current = setTimeout\(flush, SAVE_AFTER_MS\);/, 'the lists are not saved as edited');
+  assert.match(section, /save\(\{ scanlatorPrefs: \{ priority: p\.priority, blocked: p\.blocked, patienceDays: p\.patienceDays \} \}\)/, 'the three are not one write');
+  assert.match(section, /const close = \(\) => \{ flush\(\); editor\.close\(\); \};/, 'closing drops a change');
+  assert.match(section, /<EditorSheet title=\{tr\('Scanlation groups'\)\} open=\{editor\.open\} onClose=\{close\}/);
+  assert.equal((src.match(/btn-accent/g) ?? []).length, 0, 'Admin → Settings has an accent Save button again');
   assert.doesNotMatch(src, /tr\('Save name'\)|tr\('Save interval'\)|tr\('Save'\)/, 'a per-field Save button is back');
 });
 
@@ -649,14 +650,14 @@ test('Admin → Settings notes are readable and its group inputs are named', () 
   const house = src.slice(src.indexOf('function HousekeepingSection('), src.indexOf('const NO_PREFS'));
   assert.ok(house.length > 0, 'no HousekeepingSection');
   assert.doesNotMatch(house, /text-fog-600/, 'a housekeeping note is below AA');
-  assert.match(house, /text-\[11px\] leading-relaxed text-fog-400">\s*\{cur === 0/, 'the line that says what the number means is not fog-400');
-  assert.match(house, /<p className="mt-1 max-w-prose text-\[11px\] leading-relaxed text-fog-500">\s*\{tr\('Only chapters Uchiyomi downloaded itself/, 'the line that says what is spared is not fog-500');
+  assert.match(house, /text-xs leading-relaxed text-fog-400">\s*\{cur === 0/, 'the line that says what the number means is not fog-400');
+  assert.match(house, /<p className="mt-1 max-w-prose text-xs leading-relaxed text-fog-500">\s*\{tr\('Only chapters Uchiyomi downloaded itself/, 'the line that says what is spared is not fog-500');
   const chips = src.slice(src.indexOf('function GroupChips('), src.indexOf('function ScanlatorsSection('));
   assert.ok(chips.length > 0, 'no GroupChips');
   assert.match(chips, /<input\s*value=\{draft\}\s*aria-label=\{label\}/, 'the group input has no accessible name');
   assert.doesNotMatch(src, /text-\[10px\]/, 'text under 11 px is back on Admin → Settings');
   // Sentence case since v0.86.0: no CSS capitals in the settings (they read as shouting in German and do nothing in Arabic).
-  assert.match(chips, /text-\[11px\] font-semibold text-fog-500">\{tr\('Known groups'\)\}/, 'the Known groups heading is not 11 px fog-500');
+  assert.match(chips, /text-xs font-semibold text-fog-500">\{tr\('Known groups'\)\}/, 'the Known groups heading is not 12 px fog-500');
   assert.doesNotMatch(src, /\buppercase\b/, 'a CSS-capitals eyebrow is back in Admin → Settings');
   assert.equal((src.match(/text-fog-600/g) ?? []).length, 1, 'fog-600 is used for more than the one decorative count');
 });

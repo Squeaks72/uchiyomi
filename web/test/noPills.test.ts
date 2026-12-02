@@ -349,7 +349,7 @@ test('the admin console\'s status badges are marks and its actions keys: the sli
   assert.match(health, /<StatusMark \{\.\.\.mark\} size="xs" \/>/, 'the Health slice has no mark');
   assert.match(health, /className="btn-key"/, 'Re-check is not a key');
   assert.doesNotMatch(health, /HEALTH_LABEL|HEALTH_TONE/, 'the Health capsules are back');
-  assert.match(tasks, /className="btn-key /, 'Run now is not a key');
+  assert.match(tasks, /className={`btn-key /, 'Run now is not a key');
   assert.match(attention, /<StatusMark tone=\{m\.tone\} title=\{m\.label\} \/>/, 'the Needs attention slice has no mark');
   const keys = (src: string) => (src.match(/className=\{?[`"]btn-key\b/g) || []).length;
   // Update address under a Test that found the move is SourceEvidence's (#115).
@@ -382,9 +382,10 @@ test('the admin console\'s status badges are marks and its actions keys: the sli
   for (const [name, src, filled] of [['the panel', sources, 'Replace'], ['the sheet', sheet, 'Replace'], ['the Replace dialog', code(read('components/ReplaceDialog.tsx')), 'Start']] as const) {
     assert.equal((src.match(/btn-key-primary/g) ?? []).length, 1, `${name} has a filled key besides ${filled}`);
   }
-  // Add a site's Add is a key, the accent's fill kept for Replace, Start and Connect; Import a list is a row's link.
+  // Add a site's Add is a key, the accent's fill kept for Replace, Start and Connect. Import a list left Add sources
+  // (2026-12-02): it adds series, and the Library header has it.
   assert.match(sources, /<button type="submit" [^>]*className=\{`btn-key \$\{busyKey\(adding\)\}`\} data-sources-add-site-go>/, "Add a site's Add is not a key");
-  assert.match(sources, /<LinkRow href="\/admin\/import\/" label=\{tr\('Import a list'\)\}/, 'Import a list is not a row of Add sources');
+  assert.doesNotMatch(sources, /href="\/admin\/import\/"/, 'Import a list is a row of Add sources again');
   // The series sheet's Make main, and the yes of its question: keys beside the row's chip.
   const make = ext('Sources sheet: Make main and its question');
   assert.match(make, /className="btn-key shrink-0" data-make-main=\{s\.sourceId\}>/, 'Make main is not a key');

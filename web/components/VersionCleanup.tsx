@@ -1,7 +1,7 @@
 'use client';
-// Admin → Settings → Disk space: the unendorsed copies kept beside chapters (bff lib/bookVersionsRead.ts, routes/versions.ts), server-wide.
+// Admin → Settings → Disk space: the extra copies (not the main copy) kept beside chapters (bff lib/bookVersionsRead.ts, routes/versions.ts), server-wide.
 // Lists how many each series holds and their size, and deletes them -- all of them, or one series' -- sparing the colored edition and
-// the copies somebody reads unless told otherwise. The endorsed file is never touched. A cleaned series stops keeping every copy, or
+// the copies somebody reads unless told otherwise. The main copy ("endorsed" in the code) is never touched. A cleaned series stops keeping every copy, or
 // the version keeper would fetch them all again.
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -46,7 +46,7 @@ export function VersionCleanupRow() {
 
   return (
     <Row id="version-cleanup" label={tr('Kept versions')} stacked keepHelp
-      help={tr('Copies of chapters kept beside the endorsed one, from other sources. Deleting them never touches the endorsed file, and a series cleaned here stops keeping every copy.')}>
+      help={tr('Copies of chapters kept beside the main copy, from other sources. Deleting them never touches the main copy, and a series cleaned here stops keeping every copy.')}>
       <div data-version-cleanup>
         <p className="text-sm text-fog-200">
           {!data ? tr('Counting…') : data.copies === 0 ? tr('No extra copies are kept.')
@@ -64,7 +64,7 @@ export function VersionCleanupRow() {
             </div>
             <div className="mt-3 flex flex-wrap gap-2">
               <button type="button" className="btn-key btn-key-danger" data-version-cleanup-all
-                onClick={() => setAsking({ ids: null, label: tr('every series') })}>{tr('Delete unendorsed copies')}</button>
+                onClick={() => setAsking({ ids: null, label: tr('every series') })}>{tr('Delete extra copies that aren’t the main copy')}</button>
               <button type="button" className="btn-key" aria-expanded={open} onClick={() => setOpen((v) => !v)}>{open ? tr('Hide series') : tr('By series')}</button>
             </div>
             {open && (
@@ -85,8 +85,8 @@ export function VersionCleanupRow() {
         )}
       </div>
       {asking && (
-        <ConfirmDialog title={tr('Delete unendorsed copies?')} danger busy={busy} confirmLabel={tr('Delete')}
-          body={<p>{tr('The extra copies in {what} are deleted from the server. Endorsed chapters stay, and so does everyone’s progress. {spared}', {
+        <ConfirmDialog title={tr('Delete extra copies that aren’t the main copy?')} danger busy={busy} confirmLabel={tr('Delete')}
+          body={<p>{tr('The extra copies in {what} are deleted from the server. Every chapter’s main copy stays, and so does everyone’s progress. {spared}', {
             what: asking.label,
             spared: [keepColored ? tr('Colored editions are kept.') : '', keepPicked ? tr('Copies someone reads from are kept.') : ''].filter(Boolean).join(' '),
           })}</p>}

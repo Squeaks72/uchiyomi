@@ -3,6 +3,7 @@
 // Chapter archives can be mapped to an existing or a new series (their number guessed from the name, corrected here);
 // anything can be deleted, which moves it to a bin that empties itself after the time limit set under Settings.
 import { useState } from 'react';
+import Link from 'next/link';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import { bytes, relativeTime } from '@/lib/format';
@@ -156,7 +157,11 @@ export function UnmappedFiles() {
           <summary className="cursor-pointer text-sm text-fog-200">
             {tr('Recently deleted ({n}) · {size}', { n: data.bin.rows.length, size: bytes(data.bin.bytes) })}
           </summary>
-          <p className="mt-2 text-xs text-fog-500">{tr('Kept for {days} days, then removed for good. Change this under Settings → Maintenance.', { days: data.bin.days })}</p>
+          <p className="mt-2 text-xs text-fog-500">
+            {tr('Kept for {days} days, then removed for good.', { days: data.bin.days })}{' '}
+            {/* A link, not directions (2026-12-02): the row is folded under Maintenance's More options, which the console opens. */}
+            <Link href="/admin/?tab=maintenance&section=unmapped-recycle-days" className="text-accent hover:underline" data-unmapped-days-link>{tr('Change how long')}{'\u00a0'}›</Link>
+          </p>
           <ul className="mt-2 space-y-1.5">
             {data.bin.rows.slice(0, 200).map((r) => (
               <li key={r.id} className="flex items-center gap-2 text-xs">

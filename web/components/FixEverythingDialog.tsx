@@ -114,15 +114,18 @@ function ModeCard({ name, mode, checked, onPick, title, tag, children }: {
   );
 }
 
-/** Before Start: the two choices, Fix it for me first and chosen. */
+/**
+ * Before Start: the two choices. Safe repair first and chosen (2026-12-02): it was "Let me choose", second, under a Fix it
+ * for me tagged Recommended -- the irreversible one pre-selected. Fix it for me stays one tap away, its warning in view.
+ */
 function AskView({ af, checks, onClose }: { af: AutofixApi | null; checks: HealthCheck[]; onClose: () => void }) {
   const rr = useRepairRun();
   const fr = useFindRun();
   const name = useId();
-  // Fix it for me is the default: the owner's "auto pick stuff", recommended.
-  const [mode, setMode] = useState<'auto' | 'manual'>('auto');
+  // Safe repair is the default: nothing it does deletes or merges.
+  const [mode, setMode] = useState<'auto' | 'manual'>('manual');
   const n = cardsToLook(checks);
-  // Let me choose: the safe repair Fix all issues ran -- every repair step some finding offers (solver, failures, short
+  // Safe repair: the safe repair Fix all issues ran -- every repair step some finding offers (solver, failures, short
   // chapters, gaps), with `now` for the failures.
   const plan = pagePlan(checks);
   const gate = repairGate(rr.blocked, rr.status?.run, false);
@@ -152,7 +155,7 @@ function AskView({ af, checks, onClose }: { af: AutofixApi | null; checks: Healt
       footer={
         <div className="flex flex-wrap items-center justify-end gap-2 pb-1">
           {line && (
-            <p role="status" className={`me-auto min-w-0 flex-1 basis-48 text-[11px] leading-snug ${blocked || refusal || gate.disabled ? 'text-amber-300' : 'text-fog-400'}`}
+            <p role="status" className={`me-auto min-w-0 flex-1 basis-48 text-xs leading-snug ${blocked || refusal || gate.disabled ? 'text-amber-300' : 'text-fog-400'}`}
               data-fix-busy>{line}</p>
           )}
           <button type="button" onClick={onClose} className="btn-key" data-fix-cancel>{tr('Cancel')}</button>
@@ -164,23 +167,23 @@ function AskView({ af, checks, onClose }: { af: AutofixApi | null; checks: Healt
       <div className="pb-3" data-fix-view="ask">
         <fieldset className="grid grid-cols-1 gap-2.5">
           <legend className="sr-only">{tr('Fix everything')}</legend>
-          <ModeCard name={name} mode="auto" checked={mode === 'auto'} onPick={() => setMode('auto')} title={tr('Fix it for me')} tag={tr('Recommended')}>
+          <ModeCard name={name} mode="manual" checked={mode === 'manual'} onPick={() => setMode('manual')} title={tr('Safe repair')}>
+            <span className="block text-[12px] leading-snug text-fog-300">
+              {tr('Fix the safe things only (retries, short chapters, gaps), and decide the rest card by card. Nothing is deleted or merged.')}
+            </span>
+          </ModeCard>
+          <ModeCard name={name} mode="auto" checked={mode === 'auto'} onPick={() => setMode('auto')} title={tr('Fix it for me')}>
             {/* Spans, not a list: a radio's <label> holds phrasing content only. */}
             <span className="block space-y-1.5">
               {lines.map((l, i) => (
-                <span key={i} className="flex items-start gap-2.5 text-[12px] leading-snug text-fog-300" data-fix-line={i + 1}>
+                <span key={i} className={`flex items-start gap-2.5 text-[12px] leading-snug ${i === 1 ? 'text-amber-300' : 'text-fog-300'}`} data-fix-line={i + 1}>
                   {/* A circle, equal sides and no padding: a number, never a capsule (Replace's plan lines). */}
-                  <span aria-hidden className="mt-px grid h-4 w-4 shrink-0 place-items-center rounded-full bg-accent-soft text-[11px] font-semibold tabular-nums text-accent">
+                  <span aria-hidden className="mt-px grid h-4 w-4 shrink-0 place-items-center rounded-full bg-accent-soft text-[12px] font-semibold tabular-nums text-accent">
                     {numberText(i + 1)}
                   </span>
                   <span className="min-w-0">{l}</span>
                 </span>
               ))}
-            </span>
-          </ModeCard>
-          <ModeCard name={name} mode="manual" checked={mode === 'manual'} onPick={() => setMode('manual')} title={tr('Let me choose')}>
-            <span className="block text-[12px] leading-snug text-fog-300">
-              {tr('Fix the safe things only (retries, short chapters, gaps), and decide the rest card by card.')}
             </span>
           </ModeCard>
         </fieldset>
@@ -391,7 +394,7 @@ export function LastFixLine() {
 }
 
 /**
- * Let me choose's safe repair, once this page pressed it: what it is doing until the live strip shows the run, then
+ * Safe repair, once this page pressed it: what it is doing until the live strip shows the run, then
  * what it did -- the line Fix all issues kept, which stays until the next press. Nothing before a press: the last one's
  * outcome is under Recent repairs.
  */

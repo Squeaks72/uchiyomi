@@ -165,15 +165,15 @@ test('the intake copy names the button that commits, and the review copy tells t
 test('Admin → Sources has one way to import: the reviewed flow', () => {
   // The PR stacked the new button on top of the old textarea flow ("or, without a review step:"), which still
   // added the first cross-source hit with no review -- two ways to do one thing, one of them the bug the
-  // other fixes. Reintroduce by putting the textarea and its POST /api/admin/import back on the card. Since v0.54.0
-  // the door is a row of Admin → Sources' Add sources (Providers' card before).
+  // other fixes. Reintroduce by putting the textarea and its POST /api/admin/import back on the card. Since 2026-12-02
+  // the door is the Library header's Import (it adds series, not sources); Add sources' row is gone.
   const src = code(read('app/admin/page.tsx')) + code(read('components/SourcesPanel.tsx'));
   assert.equal((src.match(/(?:push|replace)\('\/admin\/import\/'/g) || []).length, 0, 'the console pushes to /admin/import/ by hand again');
-  assert.equal((src.match(/<LinkRow href="\/admin\/import\/" label=\{tr\('Import a list'\)\}/g) || []).length, 1, 'Add sources does not link to /admin/import/ exactly once');
+  assert.equal((src.match(/href="\/admin\/import\/"/g) || []).length, 0, 'Add sources links to the import again: it adds series, not sources');
+  assert.match(code(read('app/library/page.tsx')), /<Link href="\/admin\/import\/" data-library-import/, 'the Library header lost its Import');
   assert.doesNotMatch(src, /'\/api\/admin\/import'[,)]/, 'the one-shot POST /api/admin/import is back in the UI');
   assert.doesNotMatch(src, /\/api\/admin\/import\/(parse|status)/, 'the old parse/status calls are back');
   assert.doesNotMatch(src, /without a review step/, 'the "or, without a review step" fork is back');
-  assert.match(src, /you review every match before anything is added\./, 'the row no longer says what the flow is');
 });
 
 /**
@@ -204,12 +204,8 @@ test('every string the import screens render is in all eight locale files', () =
   // the parity test (library.test.ts) could not see it because it compares the files with each other, not
   // with the code. Reintroduce by deleting any one of these keys from es.json.
   const keys = trKeys(['app/admin/import/page.tsx', 'components/ImportMatchSheet.tsx', 'lib/importBatch.ts']);
-  // Add sources' row too: it is the door to the page.
-  const door = read('components/SourcesPanel.tsx');
-  for (const k of ['Import a list', 'A Mihon or Tachiyomi backup, a public MangaDex list, or pasted titles: you review every match before anything is added.']) {
-    assert.ok(door.includes(`tr('${k}')`), `Add sources no longer renders "${k}" through tr()`);
-    keys.add(k);
-  }
+  // The Library header's door to the page.
+  keys.add('Import a list');
   assert.ok(keys.size >= 70, `only ${keys.size} tr() keys found on the import screens — the extractor lost them`);
   const dir = join(ROOT, 'public/locales');
   const files = readdirSync(dir).filter((f) => f.endsWith('.json'));

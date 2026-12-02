@@ -4,12 +4,12 @@ import { useAdminSettingsViews } from '@/components/AdminSettings';
 import { ConsoleLayout, type PageView } from '@/components/ConsoleLayout';
 import { seenText, useNetwork } from '@/components/NetworkSettings';
 import { ADMIN_SETTINGS } from '@/lib/settingsIndex.admin';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, ApiError, img } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { triggerRefresh } from '@/lib/refresh';
-import { scheduleText, taskResult } from '@/lib/tasks';
+import { scheduleText, taskName, taskResult } from '@/lib/tasks';
 import { bytes, numberText, relativeTime } from '@/lib/format';
 import { shownDeviceName } from '@/lib/device';
 import { useToast } from '@/components/Toast';
@@ -41,13 +41,13 @@ import { bustCover } from '@/lib/coverBust';
 import type { HealthCheck, Series } from '@/lib/types';
 import { bridge, isDesktop, type UpdateStatus } from '@/lib/desktop';
 import { SourcesPanel } from '@/components/SourcesPanel';
+import { ServerBackups } from '@/components/BackupList';
 import { StatusEdge, StatusMark } from '@/components/StatusMark';
 import { TONE_SURFACE, healthMark } from '@/lib/status';
 import Link from 'next/link';
 import { healthLinks } from '@/lib/healthLinks';
 import { FindMissingLink, FindSourceLink, SeriesRowTools } from '@/components/FindSourceLink';
 import { useLayer } from '@/lib/layers';
-import { SourceHealthBody } from '@/components/SourceHealthBody';
 import { HealthBySeries } from '@/components/HealthBySeries';
 import { SourceStamps } from '@/components/SourceStamps';
 import { Segmented } from '@/components/settings';
@@ -57,6 +57,8 @@ import { useSectionArrival } from '@/lib/useSectionArrival';
 import { useReduceEffects } from '@/lib/effects';
 import { joinsOnTheirOwn, memberDefaultsOf, type MemberDefaults } from '@/lib/memberDefaults';
 import { deleteFilesNotice, notOnDiskTitle, type DeleteFilesResult } from '@/lib/deleteFiles';
+import { activityFacts, activityText, hasDetail } from '@/lib/activityText';
+import { Switch } from '@/components/Switch';
 
 /** A name or a title inside a sentence, isolated: in Arabic a Latin one otherwise takes the sentence's order. */
 const iso = (s: string): string => `\u2068${s}\u2069`;
@@ -185,6 +187,10 @@ function AdminHero({ mode, onBack }: { mode: 'full' | 'band'; onBack: () => void
 
   const bad = health ? health.checks.filter((c) => c.status !== 'ok').length : null;
   const verdict = verdictOf(health, bad);
+  // The scan key on Overview (the full hero, and a phone's list) and Health only (2026-12-02): above Members or a settings
+  // page it was a big button about something else.
+  const tab = (useSearchParams().get('tab') ?? '').toLowerCase();
+  const scanHere = !compact || tab === 'health';
 
   // The scan's answer, under the button (v0.49.0): it used to be dropped, so a scan refused because one ran a
   // minute ago looked exactly like one that found nothing. Then Health is checked again, and its header mark.
@@ -250,12 +256,12 @@ function AdminHero({ mode, onBack }: { mode: 'full' | 'band'; onBack: () => void
           {facts.length > 0 && <p className="mt-2 text-sm text-fog-400">{facts.join(' · ')}</p>}
         </motion.div>
 
-        <motion.div {...rise(0.08)} className={compact ? 'mt-3' : 'mt-5'}>
+        {scanHere && <motion.div {...rise(0.08)} className={compact ? 'mt-3' : 'mt-5'}>
           <button onClick={scan} disabled={scanned?.kind === 'working'} data-hero-scan className={`btn-accent disabled:opacity-60 ${compact ? 'px-4 py-2 text-xs' : 'px-5 py-2.5 text-sm'}`}>
             <IcRefresh width={16} height={16} />{scanned?.kind === 'working' ? tr('Scanning library…') : tr('Scan library now')}
           </button>
           {scanned && scanned.kind !== 'working' && <div data-hero-scan-result className="max-w-xl"><ActionStatus state={scanned} /></div>}
-        </motion.div>
+        </motion.div>}
       </div>
     </div>
   );
@@ -420,13 +426,16 @@ function NeedsAttention({ health, className = '' }: {
             // the one every card that needs a second look wears from v0.49.0. Inset 12 px rather than the
             // default 16: the tile is short, and 12 still clears its 16 px corners (checked at 390 and 1280).
             const m = healthMark(c.status);
+            // Each tile goes where its findings are handled (2026-12-02): source problems to Sources, which is their one
+            // home, the rest to their Health card.
+            const href = c.id === 'sources' ? '/admin/?tab=Sources' : `/admin/?tab=health&section=check-${c.id}`;
             return (
-              <div key={c.id} className={`relative rounded-2xl border px-3 py-2.5 ${TONE_SURFACE[m.tone]}`}>
+              <Link key={c.id} href={href} data-attention-link={c.id} className={`relative block rounded-2xl border px-3 py-2.5 hover:border-fog-500/40 ${TONE_SURFACE[m.tone]}`}>
                 <StatusEdge tone={m.tone} inset="inset-y-3" />
                 {/* In the reader's language: the title by the check's id, the summary by its codes (lib/said.ts). */}
                 <p className="flex items-center gap-1.5 text-sm font-medium text-fog-100"><StatusMark tone={m.tone} title={m.label} />{checkTitle(c)}</p>
-                <p dir="auto" className="mt-0.5 text-[11px] text-fog-400">{checkSummary(c)}</p>
-              </div>
+                <p dir="auto" className="mt-0.5 text-xs text-fog-400">{checkSummary(c)}{c.id === 'sources' ? <span className="text-accent"> · {tr('Open Sources')}{'\u00a0'}›</span> : null}</p>
+              </Link>
             );
           })}
         </div>
@@ -474,7 +483,31 @@ function Members() {
   const [pw, setPw] = useState('');
   const [deleting, setDeleting] = useState<any | null>(null);
   const [deletingBusy, setDeletingBusy] = useState(false);
+  // Make admin, Remove password and Revoke all tokens ask first (2026-12-02): each hands over or takes away a way in.
+  const [asking, setAsking] = useState<{ kind: 'role' | 'removePassword' | 'tokens'; u: any } | null>(null);
+  const [askingBusy, setAskingBusy] = useState(false);
   const inval = () => qc.invalidateQueries({ queryKey: ['admin-users'] });
+  const revokeTokens = async (u: any) => {
+    setAskingBusy(true);
+    try {
+      const r = await api<{ api: number; opds: number }>(`/api/admin/users/${u.id}/tokens`, { method: 'DELETE' });
+      const n = (r.api ?? 0) + (r.opds ?? 0);
+      toast(n === 1 ? tr('1 token revoked') : tr('{n} tokens revoked', { n }), 'success');
+      setAsking(null);
+      inval();
+    } catch (e) { toast(msgOf(e, tr('Could not revoke the tokens')), 'error'); }
+    setAskingBusy(false);
+  };
+  const confirmAsk = async () => {
+    if (!asking) return;
+    const { kind, u } = asking;
+    if (kind === 'tokens') { await revokeTokens(u); return; }
+    setAskingBusy(true);
+    if (kind === 'role') await patch(u, { role: u.role === 'admin' ? 'user' : 'admin' }, tr('Role updated'));
+    else await patch(u, { removePassword: true }, tr('Password removed'));
+    setAskingBusy(false);
+    setAsking(null);
+  };
 
   const create = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -591,25 +624,43 @@ function Members() {
                 u.kind === 'open' ? tr('no password, opens at home') : u.kind === 'hybrid' ? tr('no password at home') : null,
                 u.managed_by ? tr('managed by {name}', { name: iso(nameOf(u.managed_by)) }) : null].filter(Boolean).join(' · ')}
             </p>
-            {/* Keys (UI refresh): each acts on the account. The choices inside the library and age panels stay chips. */}
+            {/* The account's tokens (2026-12-02): an API or OPDS token opens the library from anywhere, so the card says how
+                many it has, and Revoke all tokens is one of its actions. */}
+            {(u.api_tokens > 0 || u.opds_tokens > 0) && (
+              <p className="mt-1 text-xs text-fog-500" data-member-tokens={u.api_tokens + u.opds_tokens}>
+                {[u.api_tokens > 0 ? (u.api_tokens === 1 ? tr('1 API token') : tr('{n} API tokens', { n: u.api_tokens })) : null,
+                  u.opds_tokens > 0 ? tr('OPDS token') : null].filter(Boolean).join(' · ')}
+              </p>
+            )}
+            {/* Permissions are switches, on or off; actions are keys, the ones that take something away in the danger style
+                at rest (2026-12-02): a row of identical keys mixed both, and Remove password looked like Allow downloads. */}
+            {!self && u.role !== 'admin' && (
+              <div className="mt-2.5 space-y-1.5" data-member-perms>
+                {([
+                  ['download', tr('Can download'), canDl, () => patch(u, { perms: { ...u.perms, canDownload: !canDl } }, tr('Permission updated'))],
+                  ['local-open', tr('Opens at home without a password'), !!u.local_open, () => patch(u, { localOpen: !u.local_open }, tr('Permission updated'))],
+                  ...(u.kind !== 'open' ? [['profiles', tr('Can make profiles'), !!u.perms?.canManageProfiles,
+                    () => patch(u, { perms: { ...u.perms, canManageProfiles: !u.perms?.canManageProfiles } }, tr('Permission updated'))] as const] : []),
+                  ['upload', tr('Can upload series'), !!u.perms?.canUploadManually,
+                    () => patch(u, { perms: { ...u.perms, canUploadManually: !u.perms?.canUploadManually } }, tr('Permission updated'))],
+                ] as const).map(([k, label, on, flip]) => (
+                  <label key={k} className="flex items-center justify-between gap-3 text-sm text-fog-200" data-member-perm={k}>
+                    <span className="min-w-0">{label}</span>
+                    <Switch on={on} label={label} onChange={() => { void flip(); }} />
+                  </label>
+                ))}
+              </div>
+            )}
             <div className="mt-2.5 flex flex-wrap gap-1.5 pointer-coarse:gap-2">
-              {!ssoOnly && <button onClick={() => setResetting(u)} className="btn-key">{tr('Reset')}</button>}
+              {!ssoOnly && <button onClick={() => setResetting(u)} className="btn-key">{tr('Reset password')}</button>}
               {!self && (
                 <>
-                  {!u.local_open && <button onClick={() => patch(u, { role: u.role === 'admin' ? 'user' : 'admin' }, tr('Role updated'))} className="btn-key">{u.role === 'admin' ? tr('Make member') : tr('Make admin')}</button>}
-                  <button onClick={() => patch(u, { disabled: !u.disabled }, u.disabled ? tr('Account enabled') : tr('Account disabled'))} className="btn-key">{u.disabled ? tr('Enable') : tr('Disable')}</button>
-                  {/* A member's, like the two below: an admin downloads whatever the flag says (routes/sources.ts), so on an
-                      admin's card it toggled nothing -- and one the provider made carries the new-member default for
-                      the day it is made a member, which read here as a refusal it is not. */}
-                  {u.role !== 'admin' && <button onClick={() => patch(u, { perms: { ...u.perms, canDownload: !canDl } }, tr('Permission updated'))} className="btn-key">{canDl ? tr('Deny downloads') : tr('Allow downloads')}</button>}
-                  {/* Profiles that open at home, members only: never an admin's. */}
-                  {u.role !== 'admin' && <button onClick={() => patch(u, { localOpen: !u.local_open }, tr('Permission updated'))} aria-pressed={!!u.local_open}
-                    className={`btn-key ${u.local_open ? 'btn-key-accent' : ''}`}>{tr('Opens at home without a password')}</button>}
-                  {u.role !== 'admin' && u.local_open && u.password_login && !ssoOnly && <button onClick={() => patch(u, { removePassword: true }, tr('Password removed'))} className="btn-key">{tr('Remove password')}</button>}
-                  {u.role !== 'admin' && u.kind !== 'open' && <button onClick={() => patch(u, { perms: { ...u.perms, canManageProfiles: !u.perms?.canManageProfiles } }, tr('Permission updated'))}
-                    aria-pressed={!!u.perms?.canManageProfiles} className={`btn-key ${u.perms?.canManageProfiles ? 'btn-key-accent' : ''}`}>{tr('Can make profiles')}</button>}
-                  {u.role !== 'admin' && <button onClick={() => patch(u, { perms: { ...u.perms, canUploadManually: !u.perms?.canUploadManually } }, tr('Permission updated'))}
-                    aria-pressed={!!u.perms?.canUploadManually} className={`btn-key ${u.perms?.canUploadManually ? 'btn-key-accent' : ''}`}>{tr('Can upload series')}</button>}
+                  {!u.local_open && <button onClick={() => setAsking({ kind: 'role', u })} className="btn-key">{u.role === 'admin' ? tr('Make member') : tr('Make admin')}</button>}
+                  <button onClick={() => patch(u, { disabled: !u.disabled }, u.disabled ? tr('Account enabled') : tr('Account disabled'))}
+                    className={`btn-key ${u.disabled ? '' : 'btn-key-danger'}`}>{u.disabled ? tr('Enable') : tr('Disable')}</button>
+                  {u.role !== 'admin' && u.local_open && u.password_login && !ssoOnly && (
+                    <button onClick={() => setAsking({ kind: 'removePassword', u })} className="btn-key btn-key-danger">{tr('Remove password')}</button>
+                  )}
                   {/* Library access. "All libraries" is the ABSENCE of grant rows, not a full set of them, so a
                       library added next month is visible to unrestricted accounts without editing anyone. */}
                   {u.role !== 'admin' && <LibraryAccess granted={u.libraries ?? null} onSaved={inval}
@@ -618,10 +669,35 @@ function Members() {
                     save={(maxAgeRating) => api(`/api/admin/users/${u.id}`, { method: 'PATCH', json: { maxAgeRating } })} />}
                 </>
               )}
+              {(u.api_tokens > 0 || u.opds_tokens > 0) && (
+                <button onClick={() => setAsking({ kind: 'tokens', u })} className="btn-key btn-key-danger" data-member-revoke-tokens>{tr('Revoke all tokens')}</button>
+              )}
             </div>
           </div>
         );
       })}
+
+      {asking && (
+        <ConfirmDialog
+          title={asking.kind === 'role'
+            ? (asking.u.role === 'admin' ? tr('Make @{name} a member?', { name: asking.u.username }) : tr('Make @{name} an admin?', { name: asking.u.username }))
+            : asking.kind === 'removePassword' ? tr('Remove @{name}’s password?', { name: asking.u.username })
+            : tr('Revoke all of @{name}’s tokens?', { name: asking.u.username })}
+          body={asking.kind === 'role'
+            ? (asking.u.role === 'admin'
+              ? tr('They lose the admin console: settings, members, sources and every repair.')
+              : tr('An admin can change every setting, see and change every account, delete series and files, and make other admins.'))
+            : asking.kind === 'removePassword'
+              ? tr('They can then open only at home, without a password. Their sessions elsewhere are signed out, and their API and OPDS tokens are revoked.')
+              : tr('Every API and OPDS token of this account stops working at once: apps such as Mihon, KOReader or an OPDS reader will need a new one.')}
+          confirmLabel={asking.kind === 'role' ? (asking.u.role === 'admin' ? tr('Make member') : tr('Make admin'))
+            : asking.kind === 'removePassword' ? tr('Remove password') : tr('Revoke all tokens')}
+          danger={asking.kind !== 'role' || asking.u.role !== 'admin'}
+          busy={askingBusy}
+          onConfirm={() => { void confirmAsk(); }}
+          onClose={() => setAsking(null)}
+        />
+      )}
 
       {resetting && (
         <Modal title={tr('Change password')} onClose={closeReset}>
@@ -726,7 +802,10 @@ function NewMemberDefaults({ sso, provider, signup }: { sso?: boolean; provider:
       {chips}
       <p className="mt-2.5 text-[11px] leading-relaxed text-fog-500">{tr('Existing accounts, and accounts you make here, are not affected.')}</p>
       {!joinsOnTheirOwn({ registration: !!data.allow_registration, provider: provider || null, signup }) && (
-        <p className="mt-1 text-[11px] leading-relaxed text-fog-400">{tr('Nobody can sign up right now: Open registration is off in Settings.')}</p>
+        <p className="mt-1 text-xs leading-relaxed text-fog-400">
+          {tr('Nobody can sign up right now: Open registration is off.')}{' '}
+          <Link href="/admin/?tab=server&section=registration" className="text-accent hover:underline" data-registration-link>{tr('Turn it on in Server settings')}{'\u00a0'}›</Link>
+        </p>
       )}
     </div>
   );
@@ -777,7 +856,7 @@ function ArtReview() {
   const startBackfill = async () => {
     try {
       const r = await api<{ total: number }>('/api/admin/art/backfill', { method: 'POST' });
-      toast(r.total === 1 ? tr('Hunting art for 1 series…') : tr('Hunting art for {n} series…', { n: r.total }), 'success', { busy: true });
+      toast(r.total === 1 ? tr('Looking for art for 1 series…') : tr('Looking for art for {n} series…', { n: r.total }), 'success', { busy: true });
       qc.invalidateQueries({ queryKey: ['admin-art-backfill'] });
     // A second backfill is refused by code with an English sentence (bff routes/admin.ts): say it in the reader's words.
     } catch (e: any) { toast(codeOf(e) === 'busy' ? tr('A backfill is already running.') : msgOf(e, tr('Could not start the backfill')), 'error'); }
@@ -789,7 +868,7 @@ function ArtReview() {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="font-display text-lg font-semibold">{tr('Cover & banner health')}</h2>
-            <p className="text-xs text-fog-500">{tr('Backfill re-hunts AniList + MangaDex for missing art. Click a series to pick art by hand.')}</p>
+            <p className="text-xs text-fog-500">{tr('Backfill looks for missing art on AniList and MangaDex again. Click a series to pick art by hand.')}</p>
             <p className="mt-1 text-[11px] text-fog-500">{tr('Manual AniList actions can contact AniList even when automatic lookups are off.')}</p>
           </div>
           <button onClick={startBackfill} disabled={!!job?.running} className="btn-accent px-4 py-2 text-sm disabled:opacity-50">
@@ -899,10 +978,24 @@ function ArtPicker({ row, onClose, onApplied }: { row: ArtRow; onClose: () => vo
   );
 }
 
+/** The panel model each size downloads once (bff lib/panelDetect.ts). */
+const PANEL_MODEL_MB: Record<string, number> = { fast: 10, careful: 80, thorough: 101 };
+
 function Tasks() {
   const toast = useToast();
   const qc = useQueryClient();
   const { data } = useQuery({ queryKey: ['admin-tasks'], queryFn: () => api<{ content: any[] }>('/api/admin/tasks'), refetchInterval: 5000 });
+  // Settings' own query: the read-chapter count and the panel switches, for the two Run nows that ask first.
+  const { data: settings } = useQuery({ queryKey: ['admin-settings'], queryFn: () => api<any>('/api/admin/settings') });
+  // Delete read chapters deletes files, and Find panels with every panel option off downloads a model nobody chose:
+  // both ask first (2026-12-02), the first with how many chapters would go.
+  const [asking, setAsking] = useState<{ id: string; name: string } | null>(null);
+  const panelsOff = !settings?.panels?.nightly && settings?.panels?.onImport !== true;
+  const press = (t: { id: string; name: string }) => {
+    if (t.id === 'cleanup' || (t.id === 'panels' && panelsOff)) setAsking({ id: t.id, name: t.name });
+    else void run(t.id, t.name);
+  };
+  const due: number | null = typeof settings?.cleanup_read_due === 'number' ? settings.cleanup_read_due : null;
   const run = async (id: string, name: string) => {
     try {
       const r = await api<{ ok?: boolean; error?: string; started?: boolean; series?: number; books?: number }>(`/api/admin/tasks/${id}/run`, { method: 'POST' });
@@ -920,7 +1013,7 @@ function Tasks() {
           : r.error === 'repair_running' ? tr('The library repair is running — try again in a few minutes')
           : r.error === 'busy' ? tr('Already running')
           : r.error === 'not_enabled' ? tr('That task is switched off')
-          : tr('Could not start “{task}”.', { task: tr(name) }), 'error');
+          : tr('Could not start “{task}”.', { task: taskName({ id, name }) }), 'error');
       }
       // ⚠️ The scan is the one task that runs to completion before answering, and it answers with its
       // counts. Toasting "Started" for it hid the only fact that mattered: in #34 a library scanned to zero
@@ -944,7 +1037,7 @@ function Tasks() {
       else if (id === 'rescan' && r?.started) qc.invalidateQueries({ queryKey: RESCAN_KEY });
       else toast(tr('Started'), 'success');
       qc.invalidateQueries({ queryKey: ['admin-tasks'] });
-    } catch (error) { toast(actionFailure(error, tr('Could not start “{task}”.', { task: tr(name) })), 'error'); }
+    } catch (error) { toast(actionFailure(error, tr('Could not start “{task}”.', { task: taskName({ id, name }) })), 'error'); }
   };
   // Chronological, per-row actions: a list, not a card grid. But an explicit column template rather than
   // `justify-between`, which at 1592px left a lake of nothing between a task's name and its own button.
@@ -956,7 +1049,7 @@ function Tasks() {
           // `id`: the search palette's Rescan everything lands on its row (`?section=task-rescan`, lib/destinations.ts), clear
           // of the desktop's top bar.
           <div key={t.id} id={`task-${t.id}`} className="grid scroll-mt-4 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 px-4 py-3.5 lg:scroll-mt-20 lg:grid-cols-[minmax(0,20rem)_minmax(0,1fr)_auto]">
-            <p className="col-start-1 row-start-1 min-w-0 truncate text-sm text-fog-100">{tr(t.name)}</p>
+            <p className="col-start-1 row-start-1 min-w-0 truncate text-sm text-fog-100">{taskName(t)}</p>
             {/* Phone stacks the schedule under the name; from lg it takes a track of its own. */}
             {/* ⚠️ `remaining` is shown because the backlog is the one number that tells you whether a task is
                 keeping up. The server has always sent it and nothing displayed it, so a job that had quietly
@@ -987,13 +1080,38 @@ function Tasks() {
                 <RescanPanel running={!!t.running} />
               </div>
             )}
-            <button onClick={() => run(t.id, t.name)} disabled={t.running}
-              className="btn-key col-start-2 row-span-2 row-start-1 justify-self-end lg:col-start-3 lg:row-span-1">
+            <button onClick={() => press(t)} disabled={t.running}
+              className={`btn-key col-start-2 row-span-2 row-start-1 justify-self-end lg:col-start-3 lg:row-span-1 ${t.id === 'cleanup' ? 'btn-key-danger' : ''}`}>
               {t.running ? tr('Running…') : t.id === 'rescan' ? tr('Start') : tr('Run now')}
             </button>
           </div>
         ))}
       </div>
+      {!bridge() && <ServerBackups />}
+      {asking && (
+        <ConfirmDialog
+          title={asking.id === 'cleanup' ? tr('Delete read chapters now?') : tr('Find panels now?')}
+          body={asking.id === 'cleanup' ? (
+            <>
+              <p>{tr('Every chapter that everyone who started it has finished, past the wait you set, has its file deleted now. There is no undo and no recycle bin; reading history is kept.')}</p>
+              <p className={`mt-2 font-semibold ${due ? 'text-amber-300' : 'text-fog-400'}`} data-cleanup-due={due ?? ''}>
+                {due === null ? tr('The number of chapters is not known yet.')
+                  : due === 0 ? tr('Nothing qualifies right now, so nothing would be deleted.')
+                  : due === 1 ? tr('1 chapter would be deleted.') : tr('{n} chapters would be deleted.', { n: due.toLocaleString() })}
+              </p>
+            </>
+          ) : (
+            <p>{tr('Panel detection is switched off. Running it now downloads the {size} panel model once (about {mb} MB) and looks at the newest chapters for one night’s worth of time.', {
+              size: tr(String(settings?.panels?.tier ?? 'fast').replace(/^./, (c: string) => c.toUpperCase())),
+              mb: PANEL_MODEL_MB[settings?.panels?.tier ?? 'fast'] ?? 10,
+            })}</p>
+          )}
+          confirmLabel={asking.id === 'cleanup' ? tr('Delete now') : tr('Download and run')}
+          danger={asking.id === 'cleanup'}
+          onConfirm={() => { const a = asking; setAsking(null); void run(a.id, a.name); }}
+          onClose={() => setAsking(null)}
+        />
+      )}
     </div>
   );
 }
@@ -1046,23 +1164,33 @@ function DesktopBackups() {
 
 function Activity() {
   const { data } = useQuery({ queryKey: ['admin-audit'], queryFn: () => api<{ content: any[] }>('/api/admin/audit?limit=150'), refetchInterval: 8000 });
-  const label = (e: string) => e.replace(/\./g, ' ').replace(/_/g, ' ');
-  // A feed stays a feed -- chronological data must not be chopped into a card grid. What changes is that a
-  // row is now an explicit column template, so at 1592px the detail fills the space that used to be a lake
-  // between the event and its timestamp, and the 60-character truncation of the detail is no longer needed.
+  // Which rows have their raw detail open.
+  const [open, setOpen] = useState<Record<string, boolean>>({});
+  // A feed stays a feed -- chronological data must not be chopped into a card grid. Since 2026-12-02 a row is a sentence
+  // (lib/activityText.ts) and the few facts worth a glance, on phones too; the raw detail waits behind Details.
   return (
     <div className="board">
       <div className="card grad-border full divide-y divide-ink-800/70 overflow-hidden">
         {(data?.content || []).map((a: any) => {
-          const detail = a.detail && Object.keys(a.detail).length ? JSON.stringify(a.detail) : '';
+          const facts = activityFacts(a.detail);
+          const more = hasDetail(a.detail);
           return (
-            <div key={a.id} className="grid grid-cols-[8px_minmax(0,1fr)_auto] items-baseline gap-x-3 px-4 py-2.5 lg:grid-cols-[8px_minmax(0,20rem)_minmax(0,1fr)_auto]">
+            <div key={a.id} className="grid grid-cols-[8px_minmax(0,1fr)_auto] items-baseline gap-x-3 px-4 py-2.5" data-activity={a.event}>
               <span aria-hidden className={`h-2 w-2 translate-y-1 rounded-full ${/fail|block|disable|delete/.test(a.event) ? 'bg-red-400' : /login|ok|register/.test(a.event) ? 'bg-emerald-400' : 'bg-accent'}`} />
-              <p className="min-w-0 truncate text-sm text-fog-100"><span className="font-medium capitalize">{label(a.event)}</span>{a.username ? <span className="text-fog-400"> · {a.username}</span> : ''}</p>
-              {/* Hidden below lg rather than reflowed: a display:none child takes no track, so the phone
-                  template is the three columns it declares and the desktop one is four. */}
-              <p className="hidden min-w-0 truncate font-mono text-[11px] text-fog-500 lg:block">{detail}</p>
-              <p className="shrink-0 text-end text-[11px] text-fog-500">{relativeTime(a.at)}{a.ip ? <span className="block max-w-[9rem] truncate lg:inline lg:max-w-none"><span className="hidden lg:inline"> · </span>{a.ip}</span> : ''}</p>
+              <div className="min-w-0">
+                <p className="min-w-0 text-sm text-fog-100"><span className="font-medium">{activityText(a.event)}</span>{a.username ? <span className="text-fog-400"> · {a.username}</span> : ''}</p>
+                {facts && <p dir="auto" className="min-w-0 break-words text-xs text-fog-400">{facts}</p>}
+                {more && (
+                  <button type="button" onClick={() => setOpen((o) => ({ ...o, [a.id]: !o[a.id] }))} aria-expanded={!!open[a.id]}
+                    className="text-xs text-fog-500 underline decoration-dotted underline-offset-2 hover:text-fog-200" data-activity-details>
+                    {open[a.id] ? tr('Hide details') : tr('Details')}
+                  </button>
+                )}
+                {more && open[a.id] && (
+                  <pre dir="ltr" className="mt-1 max-w-full overflow-x-auto whitespace-pre-wrap break-all rounded-lg bg-ink-950/60 p-2 font-mono text-xs text-fog-400">{JSON.stringify(a.detail, null, 2)}</pre>
+                )}
+              </div>
+              <p className="shrink-0 text-end text-xs text-fog-500">{relativeTime(a.at)}{a.ip ? <span className="block max-w-[9rem] truncate lg:max-w-none">{a.ip}</span> : ''}</p>
             </div>
           );
         })}
@@ -1076,7 +1204,12 @@ function Sessions() {
   const toast = useToast();
   const qc = useQueryClient();
   const { data } = useQuery({ queryKey: ['admin-sessions'], queryFn: () => api<{ content: any[] }>('/api/admin/sessions') });
-  const revoke = async (id: string) => { await api(`/api/admin/sessions/${id}`, { method: 'DELETE' }); toast(tr('Session revoked'), 'success'); qc.invalidateQueries({ queryKey: ['admin-sessions'] }); };
+  // A refused or failed revoke says so (2026-12-02): it used to throw past the toast, and the row just stayed.
+  const revoke = async (id: string) => {
+    try { await api(`/api/admin/sessions/${id}`, { method: 'DELETE' }); toast(tr('Session revoked'), 'success'); }
+    catch (e) { toast(msgOf(e, tr('Could not revoke that session')), 'error'); }
+    void qc.invalidateQueries({ queryKey: ['admin-sessions'] });
+  };
   return (
     <div className="board">
       <div className="card grad-border full divide-y divide-ink-800/70 overflow-hidden">
@@ -1093,8 +1226,8 @@ function Sessions() {
             <p className="hidden min-w-0 truncate font-mono text-[11px] text-fog-500 lg:col-start-3 lg:row-start-1 lg:block">{s.ip || tr('unknown ip')}</p>
             <div className="col-start-2 row-span-2 row-start-1 flex shrink-0 items-center gap-2 justify-self-end lg:col-start-4 lg:row-span-1">
               <span className="hidden text-[11px] text-fog-500 lg:inline">{tr('active {when}', { when: relativeTime(s.last_seen) })}</span>
-              {/* `current` marks the caller's own session. The admin route does not send it yet, so this is
-                  inert rather than wrong: without it, revoking the row you are sitting on logs you out. */}
+              {/* `current` marks the caller's own session (bff GET /api/admin/sessions, 2026-12-02): no Revoke there, which
+                  would sign you out of the page you are on. Profile → Sessions signs out this device. */}
               {s.current ? (
                 <span className="flex items-center gap-1.5 text-[11px] text-fog-500">
                   <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-accent" />{tr('You')}
@@ -2164,7 +2297,9 @@ function LibraryPanel() {
           onClose={() => setForget(null)}
         />
       )}
-      <div className="full space-y-3">
+      <div className="full space-y-3" id="removed-series">
+        {/* A heading of its own (2026-12-02): the list ran on under Unmapped files as if it were part of it. */}
+        <h2 className="font-display text-base font-semibold">{tr('Removed series')}</h2>
         <p className="max-w-prose text-xs text-fog-500">
           {tr('Removing a series hides it from the library, search and updates. Its files stay where they are and everyone’s progress is kept, so you can put it back any time.')}
         </p>
@@ -2213,7 +2348,7 @@ function LibraryPanel() {
                       row never carries both and never a third chip: at 390 px three chips squeezed "Never
                       Had Chapters" to 21 px of title. */}
                   {r.live_books > 0 && (
-                    <button onClick={() => setPurge(r)} aria-describedby={`removed-${r.id}`} className="chip shrink-0 text-xs hover:border-rose-500/50 hover:text-rose-400">{tr('Delete files')}</button>
+                    <button onClick={() => setPurge(r)} aria-describedby={`removed-${r.id}`} className="chip shrink-0 border-rose-500/40 text-xs text-rose-300 hover:border-rose-500/70 hover:text-rose-200">{tr('Delete files')}</button>
                   )}
                   {/* The third step, and only once nothing is left on disk to bring the series back: the
                       files-gone row, or a row that never had a chapter. Painted rose outright rather than
@@ -2352,11 +2487,14 @@ function Health() {
               </button>
               {c.id === 'update' && <DesktopUpdateNote />}
 
-              {/* v0.53.0: Source health draws a body of its own -- the sources the library depends on first, one line
-                  and one key each, the rest folded, and its glossary at its foot (components/SourceHealthBody.tsx). */}
+              {/* Source problems live on Sources (2026-12-02): this card says it in a line and goes there. They were in three
+                  places -- here (components/SourceHealthBody.tsx), Overview and Sources' Needs attention -- each with its own
+                  keys. Unblock, Test and Replace are on the source's sheet. */}
               {isOpen && c.id === 'sources' && (
-                <div id={`health-${c.id}-details`} className="border-t border-ink-800/70">
-                  <SourceHealthBody check={c} />
+                <div id={`health-${c.id}-details`} className="border-t border-ink-800/70 px-4 py-3" data-source-health-link>
+                  <Link href="/admin/?tab=Sources" className="text-sm text-accent hover:underline">
+                    {tr('Open Sources to fix them')}{'\u00a0'}›
+                  </Link>
                 </div>
               )}
               {isOpen && c.id !== 'sources' && (

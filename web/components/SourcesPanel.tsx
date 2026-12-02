@@ -14,8 +14,10 @@
 //    all; an extension update, with Update;
 // 3. Your sources | Add sources. Your sources is one list of every source of every kind (GET
 //    /api/admin/sources/overview), one line and at most one key a row, the switched-off ones folded away, with Test all
-//    and the extension tools at the end of the row of views. Add sources holds the ways in: a site by address, MangaDex's
-//    languages, the language of sites that do not say, Import a list, source packs, and the extension catalogue.
+//    and the extension tools at the end of the row of views. Add sources holds the ways in: a site by address, source
+//    packs, and the extension catalogue. Languages (2026-12-02) is the ONE place for MangaDex's languages, the language of
+//    sites that do not say, and the extensions' languages: Downloads and a MangaDex source's sheet link here. Import a list
+//    is not here any more: it adds series, not sources, and the Library's header has it.
 // A row opens the source's sheet (components/SourceSheet.tsx); Replace opens components/ReplaceDialog.tsx.
 //
 // Every sheet is portalled to <body> (components/ui.tsx OnBody): inside a `.card`, whose backdrop blur makes it the
@@ -45,7 +47,7 @@ import { actionFailure, msgOf } from '@/components/ConfirmDialog';
 import { useToast } from '@/components/Toast';
 import { OnBody } from '@/components/ui';
 import { ActionStatus } from '@/components/ActionList';
-import { LinkRow, Row } from '@/components/settings';
+import { Row } from '@/components/settings';
 import { EngineInstall } from '@/components/EngineInstall';
 import { EngineReady, EngineSetup } from '@/components/EngineSetup';
 import { ExtensionSettings } from '@/components/ExtensionSettings';
@@ -182,6 +184,8 @@ export function SourcesPanel() {
         {view === 'yours' ? (
           <YourSources overview={overview} failed={overviewFailed} evidence={evidence} onRetry={() => void refetchOverview()}
             onOpen={(id) => setSheet({ id })} onChanged={changed} onAdd={() => setView('add')} />
+        ) : view === 'languages' ? (
+          <SourceLanguages overview={overview} ready={ready} onChanged={changed} onExtensionLanguages={() => setAside('langs')} />
         ) : (
           <AddSources ready={ready} overview={overview} actions={actions} repos={repos?.content} onChanged={changed}
             onOpen={(pkg) => setSheet({ pkg })} onRepos={() => setAside('repos')} />
@@ -192,7 +196,7 @@ export function SourcesPanel() {
         <OnBody>
           <SourceSheet target={sheet} overview={overview} evidence={evidence} testMs={adminRows?.testMs} status={status} actions={actions}
             installed={installed} hiddenLangs={srcs?.hiddenLangs ?? []} onClose={closeSheet} onReplace={openReplace} onBackup={openBackup}
-            onLanguages={() => { closeSheet(); setAside('langs'); }} onChanged={changed} />
+            onLanguages={() => { closeSheet(); setAside('langs'); }} onSourceLanguages={() => { closeSheet(); setView('languages'); }} onChanged={changed} />
         </OnBody>
       )}
       {sheet && lostSettings && 'id' in sheet && (
@@ -386,7 +390,7 @@ function TurnOffAll({ ids, names, onChanged }: { ids: string[]; names: string[];
 function ViewTabs({ view, onView, count }: { view: SourcesView; onView: (v: SourcesView) => void; count?: number }) {
   const plain = useReduceEffects();
   const still = useReducedMotion();
-  const tabs: Array<[SourcesView, string, number | undefined]> = [['yours', tr('Your sources'), count], ['add', tr('Add sources'), undefined]];
+  const tabs: Array<[SourcesView, string, number | undefined]> = [['yours', tr('Your sources'), count], ['add', tr('Add sources'), undefined], ['languages', tr('Languages'), undefined]];
   return (
     <div role="tablist" aria-label={tr('Sources')} className="flex items-end gap-5 sm:gap-6">
       {tabs.map(([v, label, n]) => {
@@ -640,12 +644,6 @@ function AddSources({ ready, overview, actions, repos, onChanged, onOpen, onRepo
           anything after it could never be reached. */}
       <div className="card grad-border divide-y divide-ink-800/70 rounded-2xl px-4">
         <AddSite onAdded={onChanged} />
-        <MangadexLanguages sources={(overview?.sources ?? []).filter((s) => s.kind === 'mangadex')} onSaved={() => void onChanged()} />
-        <div className="py-1"><UnstatedLanguageRow /></div>
-        <div className="py-1">
-          <LinkRow href="/admin/import/" label={tr('Import a list')}
-            help={tr('A Mihon or Tachiyomi backup, a public MangaDex list, or pasted titles: you review every match before anything is added.')} />
-        </div>
         <div className="py-1"><SourcePacksRow onDone={onChanged} /></div>
       </div>
       <section aria-label={tr('Extensions')} className="space-y-3">
@@ -654,6 +652,36 @@ function AddSources({ ready, overview, actions, repos, onChanged, onOpen, onRepo
           ? <BrowseView actions={actions} repos={repos} adult={adult} onAdult={setAdult} onOpen={onOpen} onRepos={onRepos} />
           : <p className="text-[12px] text-fog-500" data-sources-no-engine>{tr('Extensions appear here once the extension engine is running.')}</p>}
       </section>
+    </div>
+  );
+}
+
+/**
+ * Languages (2026-12-02): which languages MangaDex is a source in, which language the sites that do not say are in, and the
+ * way to the extensions' languages -- the three were spread over Add sources, Downloads and a MangaDex source's sheet,
+ * which now link here.
+ */
+function SourceLanguages({ overview, ready, onChanged, onExtensionLanguages }: {
+  overview: SourcesOverview | undefined;
+  ready: boolean;
+  onChanged: () => Promise<unknown>;
+  onExtensionLanguages: () => void;
+}) {
+  return (
+    <div className="card grad-border divide-y divide-ink-800/70 rounded-2xl px-4" data-sources-languages>
+      <div className="py-3">
+        <h3 className="text-sm text-fog-100">{tr('MangaDex languages')}</h3>
+        <p className="mb-2 max-w-prose text-xs leading-relaxed text-fog-500">{tr('The languages MangaDex is a source in. Each one switched on is a source series can follow.')}</p>
+        <MangadexLanguages open sources={(overview?.sources ?? []).filter((s) => s.kind === 'mangadex')} onSaved={() => void onChanged()} />
+      </div>
+      <div className="py-1"><UnstatedLanguageRow /></div>
+      {ready && (
+        <div className="py-1">
+          <Row label={tr('Extension languages')} help={tr('Which languages your installed extensions show their sources in.')}>
+            <button type="button" onClick={onExtensionLanguages} className="btn-key" data-sources-ext-languages>{tr('Choose')}</button>
+          </Row>
+        </div>
+      )}
     </div>
   );
 }

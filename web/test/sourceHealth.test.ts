@@ -302,11 +302,13 @@ test('the glossary is at the foot, behind a link, no longer above the list', () 
   assert.ok(foot > html.indexOf('data-source-fold="quiet"'), 'the links are at the foot, after the folds');
   assert.match(html, /data-source-foot="legend"[^>]*aria-expanded="false"[^>]*>What the buttons do/);
   assert.match(html, /data-source-foot="note"[^>]*aria-expanded="false"[^>]*>How a source counts as failing/);
-  // Health() gives the sources card this body, and every other card the one it had.
+  // Source problems live on Sources (2026-12-02): Health's sources card says so in a line and links there, and every other
+  // card keeps the body it had. SourceHealthBody stays for its rows' rules, which the tests above hold.
   const page = code(read('app/admin/page.tsx'));
   const health = slice(page, 'function Health()', 'function DesktopUpdateNote(');
-  assert.match(health, /\{isOpen && c\.id === 'sources' && \(\s*<div id=\{`health-\$\{c\.id\}-details`\} className="border-t border-ink-800\/70">\s*<SourceHealthBody check=\{c\} \/>\s*<\/div>\s*\)\}/,
-    'the sources card does not draw its own body');
+  assert.match(health, /\{isOpen && c\.id === 'sources' && \(\s*<div id=\{`health-\$\{c\.id\}-details`\}[^>]*data-source-health-link>\s*<Link href="\/admin\/\?tab=Sources"/,
+    'the sources card does not send its findings to Sources');
+  assert.doesNotMatch(health, /<SourceHealthBody/, 'the sources card draws a second copy of Sources\' problems');
   assert.match(health, /\{isOpen && c\.id !== 'sources' && \(\s*<div id=\{`health-\$\{c\.id\}-details`\} className="border-t border-ink-800\/70">\s*<HealthCardActions check=\{c\} \/>/,
     'the other cards lost their glossary');
   const body = code(read('components/SourceHealthBody.tsx'));

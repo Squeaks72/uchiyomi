@@ -369,6 +369,8 @@ export interface RepairResult {
   skipped?: 'disabled';
   /** The run ended early: the server is going down, the download disk is at its floor, or an admin pressed Cancel. */
   stopped?: 'shutdown' | 'disk' | 'cancelled';
+  /** Empty folders the whole nightly pass cleared at its end (lib/emptyFolders.ts); absent when none were. */
+  emptyFoldersRemoved?: number;
   /** v0.49.0: how long each step took, in the order they ran. */
   stepMs?: Partial<Record<RepairStep, number>>;
   /**
@@ -2296,7 +2298,7 @@ export async function repairLibrary(log?: Log, opts: RepairOpts = {}): Promise<R
   }
 
   here(null);
-  const out: RepairResult = { ...r, ms: Date.now() - t0, ...(stopped ? { stopped } : {}) };
+  const out: RepairResult = { ...r, ms: Date.now() - t0, ...(stopped ? { stopped } : {}), ...(emptied ? { emptyFoldersRemoved: emptied } : {}) };
   if (live) live.notes = notes;
   // Fix everything audits its own run (`library.autofix`): its passes through these steps are parts of it.
   if (opts.autofix) return out;

@@ -9,6 +9,7 @@ export const ADMIN_SETTINGS_WORDS = keys(
   'Overview', 'Health', 'Libraries', 'Sources', 'Art', 'Members', 'Sessions', 'Activity', 'Library', 'People', 'Settings',
   'Server', 'Series & chapters', 'Downloads', 'Maintenance', 'Notifications',
   'Updates and privacy', 'Shown to members', 'From the internet', 'Getting chapters', 'Disk space', 'Backups', 'Repair', 'Extensions',
+  'Connections',
 );
 
 /**
@@ -70,7 +71,7 @@ export const ADMIN_SETTINGS: SettingsIndex = {
     { id: 'notice-short-only', cat: 'series', label: 'Only hide short ones (3 pages or fewer)', editor: 'notice-chapters' },
     { id: 'adult-hiding', cat: 'series', label: 'Hide 18+ until someone shows it', keywords: ['adult', 'nsfw', '18+', 'show 18+', 'adults only'] },
     { id: 'adult-filter', cat: 'series', label: '18+ filter', keywords: ['adult', 'nsfw', 'mature', 'show 18+', 'genres'] },
-    { id: 'deleted-ghosts', cat: 'series', label: 'Show deleted chapters as ghosts', keywords: ['deleted chapters', 'ghost', 'fetch again'] },
+    { id: 'deleted-ghosts', cat: 'series', label: 'Show deleted chapters as missing-chapter placeholders', keywords: ['deleted chapters', 'ghost', 'ghosts', 'placeholder', 'fetch again'] },
     { id: 'fill-details', cat: 'series', label: 'Fill in missing details', keywords: ['anilist', 'metadata', 'description', 'author', 'cover'] },
     { id: 'borrow-names', cat: 'series', label: 'Borrow chapter names from other sources', keywords: ['chapter titles', 'chapter names'] },
     { id: 'discover-lookups', cat: 'series', label: 'Match Discover titles online', keywords: ['discover', 'anilist', 'mangadex', 'mangaupdates', 'duplicates'] },
@@ -93,14 +94,18 @@ export const ADMIN_SETTINGS: SettingsIndex = {
     { id: 'group-priority', cat: 'downloads', label: 'Default priority', editor: 'scanlators', keywords: ['group order', 'ranking'] },
     { id: 'patience', cat: 'downloads', label: 'Patience (days)', editor: 'scanlators', keywords: ['wait for group'] },
     { id: 'group-upgrade', cat: 'downloads', label: 'Upgrade chapters to a preferred group', editor: 'scanlators', keywords: ['replace chapters', 'better group'] },
-    { id: 'politeness', cat: 'downloads', more: 'downloads-more', label: 'Downloads & politeness', keywords: ['limits', 'environment variables', 'concurrency', 'timeout', 'blocked sources', 'unblock', 'cache size', 'backup keep'] },
+    // A5 (2026-12-02): its own row on Downloads, out of the scanlation groups' editor.
+    { id: 'revision-update', cat: 'downloads', label: 'Re-download chapters a source has revised',
+      keywords: ['revised chapters', 're-download', 'redownload', 'replace chapters', 'updated chapters', 'overwrite', 'revisions'],
+      help: 'On by default. When a source re-posts a chapter you already have, or changes its upload date or page count, the nightly repair downloads the new version over your copy.' },
+    { id: 'politeness', cat: 'downloads', more: 'downloads-more', label: 'Downloads & politeness', keywords: ['limits', 'environment variables', 'concurrency', 'timeout', 'blocked sources', 'unblock', 'cache size'] },
     { id: 'slow-archive', cat: 'downloads', label: 'Slow archive', keywords: ['archive', 'older chapters', 'whole series', 'pace'] },
     { id: 'archive-per-hour', cat: 'downloads', label: 'Chapters an hour, per source', editor: 'slow-archive', keywords: ['pace', 'speed'] },
     { id: 'archive-window', cat: 'downloads', label: 'Only during set hours', editor: 'slow-archive', keywords: ['night', 'schedule', 'hours'] },
     { id: 'archive-free-space', cat: 'downloads', label: 'Stop when free space is below (GB)', editor: 'slow-archive', keywords: ['disk full', 'free space'] },
     { id: 'delete-read', cat: 'downloads', label: 'Delete read chapters', keywords: ['cleanup', 'free space', 'disk space'] },
     { id: 'delete-read-days', cat: 'downloads', label: 'Wait (days)', keywords: ['cleanup delay'] },
-    { id: 'mangadex-languages', cat: 'downloads', label: 'MangaDex languages', keywords: ['mangadex', 'languages', 'translations'] },
+    { id: 'mangadex-languages', cat: 'downloads', more: 'downloads-more', label: 'MangaDex languages', keywords: ['mangadex', 'languages', 'translations', 'language of unstated sources', 'site language'] },
     { id: 'sources-per-series', cat: 'downloads', more: 'downloads-more', label: 'Other sources per series',
       keywords: ['more sources', 'followed sources', 'sources per series', 'multiple sources', 'follow limit', 'MAX_FOLLOWED_SOURCES'],
       help: 'How many sources besides its main one a series may follow, whether you add them or Uchiyomi finds them. 3 by default. The first 3 are asked at every library update; the others are backups, asked once a day while the series has nothing missing.' },
@@ -113,15 +118,19 @@ export const ADMIN_SETTINGS: SettingsIndex = {
     { id: 'panels-tier', cat: 'maintenance', more: 'panels-more', label: 'Panel detection size', keywords: ['panels', 'panel detection', 'model', 'fast', 'careful', 'thorough', 'try harder'] },
     { id: 'nightly-repair', cat: 'maintenance', label: 'Repair the library nightly', keywords: ['repair', 'fix everything', 'autofix', 'nightly'] },
     { id: 'repair-hour', cat: 'maintenance', label: 'Repair runs at', keywords: ['repair time', 'nightly time', 'overnight', 'hour', 'schedule'] },
-    { id: 'bookorbit-sync', cat: 'maintenance', more: 'maintenance-advanced', label: 'BookOrbit sync', keywords: ['bookorbit', 'sync', 'reading progress', 'manga', 'two-way'] },
+    { id: 'bookorbit-sync', cat: 'server', label: 'BookOrbit sync', keywords: ['bookorbit', 'sync', 'reading progress', 'manga', 'two-way', 'connections'] },
     { id: 'unmapped-recycle-days', cat: 'maintenance', more: 'maintenance-advanced', label: 'Keep deleted files for (days)', keywords: ['unmapped', 'bin', 'recycle', 'trash', 'deleted files'] },
     { id: 'extension-auto-update', cat: 'maintenance', more: 'maintenance-advanced', label: 'Update extensions automatically', when: ['extensions'], keywords: ['extension updates'] },
-    { id: 'backups-keep', cat: 'maintenance', label: 'Backups to keep', keywords: ['backup limit', 'retention', 'old backups'] },
+    { id: 'backups-keep', cat: 'maintenance', label: 'Backups to keep', keywords: ['backup limit', 'retention', 'old backups', 'BACKUP_KEEP'] },
+    // The backups on disk, read-only, with how to restore one by hand (2026-12-02; Maintenance → Tasks).
+    { id: 'backup-list', cat: 'maintenance', label: 'Backups on this server', when: ['web'], keywords: ['restore', 'backup files', 'db.sql.gz', 'config.tar.gz', 'psql'] },
     { id: 'extension-hours', cat: 'maintenance', more: 'maintenance-advanced', label: 'Extension check interval (hours)', when: ['extensions'],
       keywords: ['extension updates'] },
 
     // ---- Notifications ----
     { id: 'notify-targets', cat: 'notifications', label: 'Notifications', keywords: ['webhook', 'discord', 'ntfy', 'home assistant', 'alerts'] },
+    // The admin's own alert switches are per account, in Profile → Notifications: a link there (2026-12-02).
+    { id: 'my-alerts-link', cat: 'notifications', label: 'Your own alerts', keywords: ['health alerts', 'push', 'my phone', 'profile notifications'] },
   ],
   // The cards' ids before v0.86.0. `downloads` was the slow archive's card, and is the Downloads category now, where it is.
   aliases: SETTINGS_NAME_ALIASES,

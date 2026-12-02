@@ -104,8 +104,10 @@ test('Members makes and converts profiles that open at home, never an admin, and
   // The line and the settings page say it in one sentence, from one answer (components/NetworkSettings.tsx).
   const network = code(read('components/NetworkSettings.tsx'));
   assert.match(network, /queryFn: \(\) => api<NetworkState>\('\/api\/admin\/network'\)/);
-  assert.match(page, /\{!u\.local_open && <button onClick=\{\(\) => patch\(u, \{ role:/, 'Make admin is offered on a profile that opens at home');
-  assert.match(page, /u\.local_open && u\.password_login && !ssoOnly && <button onClick=\{\(\) => patch\(u, \{ removePassword: true \}/);
+  // Make admin and Remove password ask first (2026-12-02), and the confirmation sends what the keys used to.
+  assert.match(page, /\{!u\.local_open && <button onClick=\{\(\) => setAsking\(\{ kind: 'role', u \}\)\}/, 'Make admin is offered on a profile that opens at home');
+  assert.match(page, /u\.local_open && u\.password_login && !ssoOnly && \(\s*<button onClick=\{\(\) => setAsking\(\{ kind: 'removePassword', u \}\)\} className="btn-key btn-key-danger">/);
+  assert.match(page, /if \(kind === 'role'\) await patch\(u, \{ role: u\.role === 'admin' \? 'user' : 'admin' \}, tr\('Role updated'\)\);\s*else await patch\(u, \{ removePassword: true \}, tr\('Password removed'\)\);/);
   assert.match(page, /canManageProfiles: !u\.perms\?\.canManageProfiles/);
   // The managers offered are the accounts the server accepts as one (bff routes/admin.ts mayManage).
   assert.match(page, /m\.kind === 'password' \|\| m\.kind === 'hybrid'/);

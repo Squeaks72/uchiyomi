@@ -41,10 +41,10 @@ export function SourceStamps() {
     setBusy(seriesId);
     try {
       const r = await api<{ started: number }>('/api/admin/edge-marks/endorse-clean', { method: 'POST', json: { seriesId } });
-      toast(tr('Endorsing {n} clean copies', { n: r.started }), 'success');
+      toast(tr('Making {n} clean copies the main copies', { n: r.started }), 'success');
       void qc.invalidateQueries({ queryKey: ['kept'] });
       void refetch();
-    } catch (e) { toast(actionFailure(e, tr('Could not endorse')), 'error'); } finally { setBusy(null); }
+    } catch (e) { toast(actionFailure(e, tr('Could not make them the main copies')), 'error'); } finally { setBusy(null); }
   };
   const lookNow = async () => {
     try { await api('/api/admin/edge-marks/run', { method: 'POST' }); setTimeout(() => void refetch(), 1500); }
@@ -75,7 +75,7 @@ export function SourceStamps() {
               <div className="flex items-center gap-3">
                 <button type="button" className="min-w-0 flex-1 text-start" aria-expanded={open === s.sourceId} onClick={() => setOpen(open === s.sourceId ? null : s.sourceId)}>
                   <span dir="auto" className="block truncate text-sm text-fog-100">{s.name}</span>
-                  <span className="text-[11px] text-fog-500">
+                  <span className="text-xs text-fog-500">
                     {tr('Stamped on {n} of {m}', { n: s.marked.toLocaleString(), m: s.checked.toLocaleString() })}
                     {' · '}{s.edges.map((e) => (e === 'bottom' ? tr('bottom edge') : tr('top edge'))).join(', ')}
                   </span>
@@ -90,7 +90,7 @@ export function SourceStamps() {
                     <figure key={e.id} className="overflow-hidden rounded-lg border border-ink-800 bg-ink-900">
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img src={`/api/admin/edge-marks/${e.id}/strip`} alt="" loading="lazy" className="block w-full" />
-                      <figcaption className="px-2 py-1 text-[11px] text-fog-500">
+                      <figcaption className="px-2 py-1 text-xs text-fog-500">
                         {e.seriesId ? <Link href={`/series/?id=${e.seriesId}`} dir="auto" className="text-fog-300 hover:text-accent">{e.title}</Link> : <span dir="auto">{e.title}</span>}
                         {e.number != null && <> · {tr('Chapter {n}', { n: e.number })}</>}
                         {e.version && <> · {tr('kept copy')}</>}
@@ -106,14 +106,14 @@ export function SourceStamps() {
 
       {!!data?.cleanCopies.length && (
         <div className="mt-4" data-clean-copies>
-          <p className="text-xs font-semibold text-fog-200">{tr('Clean copies you could endorse')}</p>
-          <p className="text-[11px] text-fog-500">{tr('Stamped chapters where another source’s kept copy has no stamp.')}</p>
+          <p className="text-xs font-semibold text-fog-200">{tr('Clean copies you could make the main copy')}</p>
+          <p className="text-xs text-fog-500">{tr('Stamped chapters where another source’s kept copy has no stamp.')}</p>
           <ul className="mt-1 divide-y divide-ink-800/70">
             {data.cleanCopies.map((c) => (
               <li key={c.seriesId} className="flex items-center gap-3 py-2 text-xs">
                 <Link href={`/series/?id=${c.seriesId}`} dir="auto" className="min-w-0 flex-1 truncate text-fog-100 hover:text-accent">{c.title}</Link>
                 <span className="shrink-0 tabular-nums text-fog-500">{c.chapters === 1 ? tr('1 chapter') : tr('{n} chapters', { n: c.chapters })}</span>
-                <button type="button" className="btn-key shrink-0" disabled={busy === c.seriesId} onClick={() => void endorseClean(c.seriesId)}>{tr('Endorse clean copies')}</button>
+                <button type="button" className="btn-key shrink-0" disabled={busy === c.seriesId} onClick={() => void endorseClean(c.seriesId)}>{tr('Make the clean copies the main copies')}</button>
               </li>
             ))}
           </ul>

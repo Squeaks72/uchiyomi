@@ -25,7 +25,7 @@ import { useToast } from '@/components/Toast';
 import { ConfirmDialog, Modal, msgOf } from '@/components/ConfirmDialog';
 import { Switch } from '@/components/Switch';
 import { IcPlus } from '@/components/icons';
-import { RowGroup, SaveState, Segmented, useAutosave, useRowPad } from '@/components/settings';
+import { LinkRow, RowGroup, SaveState, Segmented, useAutosave, useRowPad } from '@/components/settings';
 
 type Kind = 'webhook' | 'home_assistant' | 'ntfy' | 'discord' | 'email';
 type NotifyEvent = 'new_chapters' | 'health' | 'volume_complete';
@@ -122,6 +122,14 @@ export function NotificationsSection({ mine = false }: { mine?: boolean } = {}) 
 
   return (
     <>
+      {/* The admin's own alerts -- health problems on their phone, new chapters -- are switched in Profile → Notifications,
+          per account; this page holds the server's. A link each way (2026-12-02), so neither half is hunted for. */}
+      {!mine && (
+        <RowGroup id="my-alerts-link" title={tr('Your own alerts')}>
+          <LinkRow href="/profile/?tab=notifications&section=health-alerts" label={tr('Health alerts on your devices')}
+            help={tr('Which server problems reach your phone, and your own new-chapter alerts, are set per account in Profile → Notifications.')} />
+        </RowGroup>
+      )}
       {!mine && <ReaderEmailRow />}
       {/* One group of targets (v0.86.0) under the category's own title, Add above its end, and the note about them under it. */}
       <RowGroup id={mine ? 'my-notify-targets' : 'notify-targets'} title={mine ? tr('Other places to tell you') : tr('Server-wide targets')}
@@ -138,7 +146,7 @@ export function NotificationsSection({ mine = false }: { mine?: boolean } = {}) 
         ) : targets.length ? (
           targets.map((t) => <TargetRow key={t.id} t={t} base={base} onEdit={() => setEditing(t)} onDelete={() => setDeleting(t)} refresh={refresh} />)
         ) : (
-          <p className="max-w-prose px-4 py-3 text-[11px] leading-relaxed text-fog-500">
+          <p className="max-w-prose px-4 py-3 text-xs leading-relaxed text-fog-500">
             {mine ? tr('Nothing here yet. Add one to hear about your new chapters in Home Assistant, ntfy or a Discord channel.') : tr('No server-wide targets.')}
           </p>
         )}
@@ -221,13 +229,13 @@ function TargetRow({ t, base, onEdit, onDelete, refresh }: {
       <div className="flex flex-wrap items-start gap-x-4 gap-y-2">
         <div className="min-w-0 flex-1 basis-40">
           <p className="truncate text-sm text-fog-100">{t.name}</p>
-          <p className="truncate text-[11px] text-fog-500">
+          <p className="truncate text-xs text-fog-500">
             <span className="text-fog-300">{KIND_LABEL[t.kind]}</span> · <bdi dir="ltr">{t.target}</bdi>
           </p>
-          <p className="text-[11px] leading-relaxed text-fog-500">
+          <p className="text-xs leading-relaxed text-fog-500">
             {what}{t.userName ? <> · {tr('Only {name}’s favourites', { name: t.userName })}</> : null}
           </p>
-          <p className="text-[11px] leading-relaxed text-fog-500">{last}</p>
+          <p className="text-xs leading-relaxed text-fog-500">{last}</p>
         </div>
         <div className="ms-auto flex items-center gap-2">
           <Switch on={local} onChange={(next) => { void flip(next); }} label={tr('Send to {name}', { name: t.name })} />
@@ -433,13 +441,13 @@ function TargetDialog({ target, base, mine, onClose, onSaved }: { target: Notify
           </label>
           {(!mine || isAdmin) && <label className="mt-1 flex items-start gap-2 text-xs text-fog-300">
             <input type="checkbox" checked={events.includes('health')} onChange={(e) => toggle('health', e.target.checked)} className="mt-0.5 shrink-0 accent-accent" />
-            {tr('Server problems — a source refusing this server, the Cloudflare solver, extensions')}
+            {tr('Server problems — a source refusing this server, the Cloudflare helper, extensions')}
           </label>}
           <label className="mt-1 flex items-start gap-2 text-xs text-fog-300">
             <input type="checkbox" checked={events.includes('volume_complete')} onChange={(e) => toggle('volume_complete', e.target.checked)} className="mt-0.5 shrink-0 accent-accent" />
             {tr('Whole volumes — when every chapter of a volume or arc is here, for series someone waits on by volume')}
           </label>
-          {!events.length && <p className="mt-1 text-[11px] text-rose-300">{tr('Pick at least one.')}</p>}
+          {!events.length && <p className="mt-1 text-xs text-rose-300">{tr('Pick at least one.')}</p>}
         </fieldset>
 
         {/* "Who it is for" is gone (2026-11-18): a person's targets are their own, in Profile -> Notifications. */}
@@ -451,7 +459,7 @@ function TargetDialog({ target, base, mine, onClose, onSaved }: { target: Notify
           <input type="checkbox" checked={includeAdult} onChange={(e) => setIncludeAdult(e.target.checked)} className="mt-0.5 shrink-0 accent-accent" />
           <span>
             {tr('Include 18+ series')}
-            <span className="mt-0.5 block max-w-prose text-[11px] leading-relaxed text-fog-500">
+            <span className="mt-0.5 block max-w-prose text-xs leading-relaxed text-fog-500">
               {tr('Titles from libraries rated 18+ are left out unless this is on. A person’s target never names a series outside their own libraries or above their age limit.')}
             </span>
           </span>
@@ -469,7 +477,7 @@ function TargetDialog({ target, base, mine, onClose, onSaved }: { target: Notify
           </Field>
         )}
 
-        <p className="max-w-prose text-[11px] leading-relaxed text-fog-500">
+        <p className="max-w-prose text-xs leading-relaxed text-fog-500">
           {tr('Addresses and tokens are stored encrypted and never shown again; to change one, type it again, and a new address needs its token typed again too. Addresses on your own network work. Redirects are never followed.')}
         </p>
         {error && <p role="alert" className="text-xs text-rose-300">{error}</p>}
@@ -489,7 +497,7 @@ function Field({ label, help, children }: { label: string; help?: React.ReactNod
     <label className="block">
       <span className="mb-1 block text-xs font-semibold text-fog-400">{label}</span>
       {children}
-      {help && <span className="mt-1 block max-w-prose text-[11px] leading-relaxed text-fog-500">{help}</span>}
+      {help && <span className="mt-1 block max-w-prose text-xs leading-relaxed text-fog-500">{help}</span>}
     </label>
   );
 }
@@ -543,14 +551,14 @@ function ReaderEmailRow() {
       description={tr('The email account that sends everyone’s mail. Each person gives and confirms their own address in Profile → Notifications.')}>
       <div className="px-4 py-3">
         {data.targets.length === 0 ? (
-          <p className="text-[11px] text-fog-500">{tr('Add an Email target below with your mail account; then choose it here.')}</p>
+          <p className="text-xs text-fog-500">{tr('Add an Email target below with your mail account; then choose it here.')}</p>
         ) : (
           <select value={data.targetId ?? ''} onChange={(e) => void pick(e.target.value || null)} className="field max-w-sm" aria-label={tr('Email provider')} data-reader-email-target>
             <option value="">{tr('None — no one can get email')}</option>
             {data.targets.map((t) => <option key={t.id} value={t.id}>{t.name}{t.enabled ? '' : ` (${tr('off')})`}</option>)}
           </select>
         )}
-        {data.targetId && <p className="mt-1 text-[11px] text-fog-500">{data.readers === 1 ? tr('1 reader has a confirmed address.') : tr('{n} readers have a confirmed address.', { n: data.readers })}</p>}
+        {data.targetId && <p className="mt-1 text-xs text-fog-500">{data.readers === 1 ? tr('1 reader has a confirmed address.') : tr('{n} readers have a confirmed address.', { n: data.readers })}</p>}
       </div>
     </RowGroup>
   );

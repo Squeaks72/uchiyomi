@@ -6,11 +6,11 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'fs';
 import { join } from 'path';
 
-test('limitsReport lists the six knobs with their effective values', async () => {
+test('limitsReport lists the five knobs (Backups to keep is a setting, not one of them) with their effective values', async () => {
   const { limitsReport } = await import('../src/lib/limits');
   const e = { SUWAYOMI_PAGE_CONCURRENCY: 4, SOURCE_LATEST_TIMEOUT_MS: 8000, SOURCE_TEST_TIMEOUT_MS: 45000, BACKUP_KEEP: 14, CACHE_MAX_BYTES: 1024 };
   const r = limitsReport(e, undefined, 3);
-  assert.deepEqual(r.limits.map((l) => l.key), ['SUWAYOMI_PAGE_CONCURRENCY', 'SOURCE_LATEST_TIMEOUT_MS', 'SOURCE_TEST_TIMEOUT_MS', 'SCAN_CONCURRENCY', 'BACKUP_KEEP', 'CACHE_MAX_BYTES']);
+  assert.deepEqual(r.limits.map((l) => l.key), ['SUWAYOMI_PAGE_CONCURRENCY', 'SOURCE_LATEST_TIMEOUT_MS', 'SOURCE_TEST_TIMEOUT_MS', 'SCAN_CONCURRENCY', 'CACHE_MAX_BYTES']);
   assert.equal(r.limits.find((l) => l.key === 'SCAN_CONCURRENCY')!.value, 3, 'unset falls back to the solver slot count');
   assert.equal(limitsReport(e, '7', 3).limits.find((l) => l.key === 'SCAN_CONCURRENCY')!.value, 7);
   assert.equal(limitsReport(e, '0', 3).limits.find((l) => l.key === 'SCAN_CONCURRENCY')!.value, 1, 'floored at one slot, as routes/sources.ts does');
