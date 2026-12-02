@@ -9,7 +9,7 @@ import { codeLabel, libraryCaption } from '@/lib/editions';
 import { deviceId, shownDeviceName } from '@/lib/device';
 import { coverTriplet } from '@/lib/theme';
 import { CARD_W, Img } from './ui';
-import { IcHeart, IcMore, IcPlay, IcPlus, IcStar, IcUsers, IcWifiOff } from './icons';
+import { IcHeart, IcMore, IcPlay, IcPlus, IcUsers, IcWifiOff } from './icons';
 import { SourceIcon } from './SourcePicker';
 import { ProgressRing } from './ProgressRing';
 import { iconStack, type StackSource } from '@/lib/sourceGroups';
@@ -186,10 +186,22 @@ export function CoverCorner({ series, compact, below }: { series: Series; compac
       {series.yomi?.favorite && (
         <span className={`rounded-full bg-black/55 ${compact ? 'p-0.5' : 'p-1'} text-accent backdrop-blur`}>
           <IcHeart width={compact ? 10 : 12} height={compact ? 10 : 12} fill="currentColor" stroke="none" data-favorite-star />
-          <span className="sr-only">{tr('Favorite')}</span>
+          <span className="sr-only">{tr('Following')}</span>
         </span>
       )}
     </span>
+  );
+}
+
+/**
+ * AniList's mark before its score (2026-12-02): a boxed "AL", never a star -- stars are the reader's own rating, and the
+ * two read as one. 12 px, the app's floor for text.
+ */
+const ANILIST_MARK = 'AL'; // AniList's own short name, the same in every language
+export function AnilistMark() {
+  return (
+    <span role="img" aria-label={tr('AniList score')} data-anilist-mark
+      className="shrink-0 rounded-[3px] border border-fog-500/70 px-[3px] text-xs font-bold leading-[14px] text-fog-300">{ANILIST_MARK}</span>
   );
 }
 
@@ -198,9 +210,8 @@ function NoteLine({ note, attr, className }: { note: CardNote; attr: 'data-sort-
   if (!v) return null;
   return (
     <p {...({ [attr]: v.kind ?? 'true' } as Record<string, string>)} title={v.hint !== v.text ? v.hint : undefined} className={className}>
-      {v.kind === 'score' && (
-        <IcStar role="img" aria-label={tr('AniList score')} width={11} height={11} fill="currentColor" strokeWidth={1.2} className="shrink-0 text-fog-400" />
-      )}
+      {/* AniList's score is not a star (2026-12-02): stars are the reader's own rating. A small "AL" mark instead. */}
+      {v.kind === 'score' && <AnilistMark />}
       {v.kind === 'popularity' && <IcUsers aria-hidden width={12} height={12} className="shrink-0 text-fog-400" />}
       <span className="min-w-0 truncate">{v.text}</span>
     </p>
@@ -324,10 +335,14 @@ export function SeriesCard({ series, w = CARD_W, eager = false, note }: {
  * A chapter to go on with: Keep reading's card, and Pick back up's (v0.61.0), whose `note` says when the reading stopped
  * ("Read 3 months ago") where Keep reading names the other device it was on.
  */
-export function ContinueCard({ book, eager = false, note, keepReading = false }: {
+export function ContinueCard({ book, eager = false, note, keepReading = false, hideLabel }: {
   book: Book; eager?: boolean; note?: string;
-  /** Keep reading's own card: its menu offers "Remove from Keep reading". Pick back up's card has no menu. */
+  /**
+   * A Home rail's card with the hide menu: "Remove from Keep reading" -- Pick back up's too since 2026-12-02, under its
+   * own words (`hideLabel`). Both rails leave out a series removed this way until it is read again (bff lib/onDeck.ts).
+   */
   keepReading?: boolean;
+  hideLabel?: string;
 }) {
   const qc = useQueryClient();
   const toast = useToast();
@@ -335,11 +350,11 @@ export function ContinueCard({ book, eager = false, note, keepReading = false }:
   // Right-click, press-and-hold, Shift+F10 and (on a computer) the ⋯, as every card's menu (components/ContextMenu.tsx).
   // The series stays in the library and returns to the row when it is read again; the row's Hidden key puts it back sooner.
   const menu = useContextMenu(() => [{
-    label: tr('Remove from Keep reading'), disabled: offline, hook: 'leave-keep-reading',
+    label: hideLabel ?? tr('Remove from Keep reading'), disabled: offline, hook: 'leave-keep-reading',
     onSelect: async () => {
       try {
         await api(`/api/keep-reading/${encodeURIComponent(book.seriesId)}`, { method: 'PUT', json: { hidden: true } });
-        toast(tr('Removed from Keep reading. Reading it again brings it back.'), 'success');
+        toast(hideLabel ? tr('Removed from Home. Reading it again brings it back.') : tr('Removed from Keep reading. Reading it again brings it back.'), 'success');
         qc.invalidateQueries({ queryKey: ['home'] });
       } catch (error) { toast(actionFailure(error, tr('Could not remove this series from Keep reading.')), 'error'); }
     },
@@ -589,12 +604,12 @@ export function SeriesRow({ series, eager = false, selectable, selected, onToggl
         {/* AniList's score, unless the line under the title already says it. */}
         {score !== null && sorted?.kind !== 'score' && (
           <span className="flex items-center gap-1 text-[11px] tabular-nums text-fog-400">
-            <IcStar role="img" aria-label={tr('AniList score')} width={11} height={11} fill="currentColor" strokeWidth={1.2} className="shrink-0" />
+            <AnilistMark />
             {numberText(score)}
           </span>
         )}
         <span className="flex items-center gap-1">
-          {series.yomi?.favorite && <IcHeart aria-label={tr('Favourite')} role="img" width={12} height={12} fill="currentColor" stroke="none" className="text-accent" />}
+          {series.yomi?.favorite && <IcHeart aria-label={tr('Following')} role="img" width={12} height={12} fill="currentColor" stroke="none" className="text-accent" />}
           {(series.yomi?.newCount ?? 0) > 0 && (
             <span className="rounded-[4px] bg-accent px-1.5 py-0.5 text-[9px] pointer-coarse:text-[11px] font-bold uppercase text-black">{tr('New')}</span>
           )}

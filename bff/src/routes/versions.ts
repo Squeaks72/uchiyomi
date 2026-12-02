@@ -10,6 +10,7 @@ import { getSource } from '../lib/sources';
 import { keepVersion, refreshColoredListing } from '../lib/bookVersions';
 import { keepAllVersions, keepingNow } from '../lib/versionKeeper';
 import { logAudit } from '../lib/audit';
+import { followNotifyOn } from '../lib/follow';
 import { searchNovelSeries } from '../lib/bookorbitSync';
 import { dropVersion, endorseChapter, endorsePlan, runEndorse } from '../lib/endorse';
 
@@ -113,11 +114,15 @@ export default async function versionRoutes(app: FastifyInstance) {
   app.get('/api/series/:id/subscription', async (req, reply) => {
     const { id } = req.params as { id: string };
     if (!(await seriesVisible(id, vc(req)))) return reply.code(404).send({ error: 'not_found' });
-    const [sub, d] = await Promise.all([
+    const [sub, d, fav, notify] = await Promise.all([
       one('SELECT 1 FROM series_subscriptions WHERE user_id = $1 AND series_id = $2', [userIdOf(req), id]),
       one<{ n: number }>('SELECT count(*)::int AS n FROM push_subscriptions WHERE user_id = $1', [userIdOf(req)]),
+      one('SELECT 1 FROM favorites WHERE user_id = $1 AND series_id = $2', [userIdOf(req), id]),
+      followNotifyOn(userIdOf(req)),
     ]);
-    return { subscribed: !!sub, devices: d?.n ?? 0 };
+    // Follow (2026-12-02, lib/follow.ts): followed is a favourite or, from before Follow, a subscription alone; `notify` is the
+    // account's "Notify me about followed series".
+    return { subscribed: !!sub, devices: d?.n ?? 0, favorite: !!fav, following: !!fav || !!sub, notify };
   });
   app.put('/api/series/:id/subscription', async (req, reply) => {
     const { id } = req.params as { id: string };

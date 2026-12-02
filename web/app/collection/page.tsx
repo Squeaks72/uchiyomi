@@ -211,13 +211,13 @@ function CollectionInner() {
 
   return (
     <div className="min-h-screen-d">
-      <div className="px-4 lg:px-0"><Breadcrumb trail={[{ label: tr('Home'), href: '/' }, { label: tr('Lists'), href: '/collections/' }]} current={data?.name || '…'} /></div>
+      <div className="px-4 lg:px-0"><Breadcrumb trail={id === 'gems' ? [{ label: tr('Home'), href: '/' }] : [{ label: tr('Home'), href: '/' }, { label: tr('Lists'), href: '/collections/' }]} current={data?.builtin ? tr(data.name) : data?.name || '…'} /></div>
       <header className="safe-top px-4 pb-2 lg:px-0">
         <div className="flex items-center gap-2">
           <BackLink fallback="/collections/" phoneOnly />
           <div className="flex min-w-0 items-center gap-2.5">
             <span aria-hidden className="h-6 w-1.5 shrink-0 rounded-full" style={{ background: safeColor(data?.accent, 'rgb(var(--accent))') }} />
-            <h1 className="truncate font-display text-2xl font-bold lg:text-3xl">{data?.name || '…'}</h1>
+            <h1 className="truncate font-display text-2xl font-bold lg:text-3xl">{data?.builtin ? tr(data.name) : data?.name || '…'}</h1>
             {data && <ListTags list={data} />}
           </div>
         </div>

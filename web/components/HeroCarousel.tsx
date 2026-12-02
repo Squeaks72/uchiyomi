@@ -42,7 +42,7 @@ function FavButton({ series }: { series: Series }) {
     } catch { setFav(!next); }
   };
   return (
-    <button onClick={toggle} aria-label={tr('Favourite')} aria-pressed={fav} className={`grid h-12 w-12 place-items-center rounded-xl border backdrop-blur transition active:scale-90 ${fav ? 'border-accent/50 bg-accent-soft text-accent' : 'border-white/20 bg-black/30 text-white'}`}>
+    <button onClick={toggle} aria-label={tr('Follow')} aria-pressed={fav} className={`grid h-12 w-12 place-items-center rounded-xl border backdrop-blur transition active:scale-90 ${fav ? 'border-accent/50 bg-accent-soft text-accent' : 'border-white/20 bg-black/30 text-white'}`}>
       <IcHeart width={20} height={20} fill={fav ? 'currentColor' : 'none'} stroke={fav ? 'none' : 'currentColor'} />
     </button>
   );

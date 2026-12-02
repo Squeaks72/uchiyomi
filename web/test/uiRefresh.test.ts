@@ -73,7 +73,8 @@ test('the sidebar: who sees which item', () => {
     const r = sidebarItems(o);
     return [...r.main, ...r.more, ...(r.admin ? [r.admin] : [])].map((i) => i.href);
   };
-  assert.deepEqual(names({ downloader: true, admin: true, desktop: false }), ['/', '/library', '/collections', '/discover', '/history', '/moments', '/downloads', '/admin']);
+  // 2026-12-02: Following and Wrapped in the lower group.
+  assert.deepEqual(names({ downloader: true, admin: true, desktop: false }), ['/', '/library', '/collections', '/discover', '/collection/?id=favorites', '/history', '/moments', '/downloads', '/wrapped', '/admin']);
   assert.ok(names({ downloader: false, admin: false, desktop: false }).includes('/discover'), 'no Discover for an account that may not add series');
   assert.ok(!names({ downloader: true, admin: false, desktop: false }).includes('/admin'), 'Admin for a member');
   assert.ok(!names({ downloader: true, admin: true, desktop: true }).includes('/downloads'), 'Offline in Uchiyomi Desktop, where the chapters are on the disk');

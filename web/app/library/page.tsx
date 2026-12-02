@@ -1,4 +1,5 @@
 'use client';
+import { openSurprise } from '@/components/SurpriseMe';
 import { Suspense, useCallback, useEffect, useMemo, useRef } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
 import { useSearchParams, useRouter } from 'next/navigation';
@@ -9,7 +10,7 @@ import { api, ApiError } from '@/lib/api';
 import { Page, Series } from '@/lib/types';
 import { SeriesRow, SeriesTile } from '@/components/cards';
 import { sortValue } from '@/lib/sortValue';
-import { IcSearch, IcPlus, IcImport, IcUpload } from '@/components/icons';
+import { IcSearch, IcImport, IcUpload } from '@/components/icons';
 import { PullToRefresh } from '@/components/PullToRefresh';
 import { triggerRefresh } from '@/lib/refresh';
 import { useToast } from '@/components/Toast';
@@ -289,20 +290,10 @@ function LibraryInner() {
   }, [deleteRun?.id, deleteRun?.status, qc]);
 
   /**
-   * One series, at random.
-   *
-   * Inherited from the browse page, which is the only place it lived outside the command palette. Note it
-   * asks the server for ONE series rather than sorting the grid randomly: `sortSql` does support a random
-   * order, but the grid pages through it and re-shuffles per page. See the note in lib/librarySort.ts. The toolbar's
-   * sparkle (v0.60.0), where it was a round key in the header.
+   * The toolbar's sparkle: the app's one "Surprise me" sheet (components/SurpriseMe.tsx) -- Open a series (one series
+   * asked of the server, never a shuffled grid: lib/librarySort.ts says why there is none) or Start shuffle read.
    */
-  const surprise = async () => {
-    try {
-      const r = await api<{ seriesId: string | null }>('/api/random');
-      if (r.seriesId) router.push(`/series/?id=${r.seriesId}`);
-      else toast(tr('Nothing to pick from yet'), 'error');
-    } catch { toast(tr('Could not pick a series'), 'error'); }
-  };
+  const surprise = () => openSurprise();
 
   const onRefresh = async () => {
     await triggerRefresh();
@@ -606,11 +597,8 @@ function LibraryInner() {
                 <IcUpload width={15} height={15} aria-hidden />{tr('Upload a series')}
               </Link>
             )}
-            {/* Search and Add live in the top bar on a wide screen, so they are phone-only here. This search is the whole
-                app's (series, sources, places); the toolbar's field below searches the shelf. */}
-            <Link href="/search" className="grid h-10 w-10 place-items-center rounded-full border border-ink-700 bg-ink-850/70 text-fog-300 lg:hidden">
-              <IcSearch width={20} height={20} />
-            </Link>
+            {/* 2026-12-02: no round Search key here (the bottom bar's Search tab is the app's search, the toolbar's field below
+                searches the shelf) and no "+" (the bottom bar's Discover tab is where series are added). */}
             {isAdmin && (
               <Link href="/admin/import/" data-library-import title={tr('Import a list')} aria-label={tr('Import a list')}
                 className="grid h-10 w-10 place-items-center rounded-full border border-ink-700 bg-ink-850/70 text-fog-300 lg:hidden">
@@ -621,11 +609,6 @@ function LibraryInner() {
               <Link href="/upload/" data-library-upload title={tr('Upload a series')} aria-label={tr('Upload a series')}
                 className="grid h-10 w-10 place-items-center rounded-full border border-ink-700 bg-ink-850/70 text-fog-300 lg:hidden">
                 <IcUpload width={19} height={19} />
-              </Link>
-            )}
-            {canDownload(user) && (
-              <Link href="/discover" className="grid h-10 w-10 place-items-center rounded-full border border-accent/40 bg-accent-soft text-accent lg:hidden" title={tr('Add new series')}>
-                <IcPlus width={20} height={20} />
               </Link>
             )}
           </div>
@@ -832,7 +815,7 @@ function LibraryInner() {
             </span>
             <button disabled={acting} onClick={() => bulk('/api/library/bulk/read', { completed: true }, (error) => bulkFailure(error, tr('Could not mark the selected series as read.')))} className="btn-key">{tr('Mark read')}</button>
             <button disabled={acting} onClick={() => bulk('/api/library/bulk/read', { completed: false }, (error) => bulkFailure(error, tr('Could not mark the selected series as unread.')))} className="btn-key">{tr('Mark unread')}</button>
-            <button disabled={acting} onClick={() => bulk('/api/favorites/bulk', { favorite: true }, (error) => bulkFailure(error, tr('Could not add the selected series to favourites.')))} className="btn-key">{tr('Favourite')}</button>
+            <button disabled={acting} onClick={() => bulk('/api/favorites/bulk', { favorite: true }, (error) => bulkFailure(error, tr('Could not follow the selected series.')))} className="btn-key">{tr('Follow')}</button>
             {/* Server-side fetch, so it follows the same permission as the Add button and the series
                 page's Fetch: a member who may not download does not see it. */}
             {canDownload(user) && <button disabled={acting} onClick={fetchNewest} className="btn-key">{tr('Fetch newest')}</button>}
@@ -1002,7 +985,7 @@ function ViewSwitch({ view, onView }: { view: LibraryView; onView: (v: LibraryVi
   const ring = useDownloadsRing();
   const plain = useReduceEffects();
   const still = useReducedMotion();
-  const tabs: [LibraryView, string][] = [['series', tr('Series')], ['downloads', tr('Downloads')]];
+  const tabs: [LibraryView, string][] = [['series', tr('Series')], ['downloads', tr('Server downloads')]];
   return (
     <div role="tablist" aria-label={tr('Library')} className="mt-2 flex items-end gap-6 border-b border-ink-800/80">
       {tabs.map(([v, label]) => {

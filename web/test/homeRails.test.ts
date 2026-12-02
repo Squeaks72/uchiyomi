@@ -25,7 +25,7 @@ test("the registry is the owner's order, one entry per rail Home draws", () => {
     'continue', 'forYou', 'because', 'newEpisodes', 'favorites', 'lists', 'pickUp', 'recentlyAdded', 'popular', 'gems', 'top10',
   ]);
   assert.deepEqual(HOME_RAILS.map((r) => r.label), [
-    'Keep reading', 'For you', 'Because you read…', 'New episodes', 'Your favorites', 'Your lists', 'Pick back up',
+    'Keep reading', 'For you', 'Because you read…', 'New in series you follow', 'Following', 'Your lists', 'Pick back up',
     'Recently added', 'Most popular in your library', 'Hidden gems', 'Top 10 in your library',
   ]);
   assert.equal(new Set(D).size, D.length, 'a key is in the registry twice');

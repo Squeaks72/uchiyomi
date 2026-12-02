@@ -5,13 +5,11 @@
 // sort chips keep that shape), so web/test/noPills.test.ts scans this whole file.
 import Link from 'next/link';
 import type { MouseEvent, ReactNode } from 'react';
-import { motion, useReducedMotion } from 'framer-motion';
-import { useReduceEffects } from '@/lib/effects';
 import { t as tr } from '@/lib/i18n';
 import type { SeriesActionGroup, SeriesActionId } from '@/lib/seriesActions';
 import type { MenuItem } from './ContextMenu';
 import { Sheet } from './ui';
-import { IcUpload, IcCheck, IcHeart, IcHourglass, IcMoments, IcMore, IcPencil, IcRefresh, IcTrash } from './icons';
+import { IcUpload, IcCheck, IcHourglass, IcMoments, IcMore, IcPencil, IcRefresh, IcTrash } from './icons';
 
 type Glyph = { size?: number; className?: string };
 /** The icons' own stroke style (components/icons.tsx `base`), for the few glyphs only this page draws. */
@@ -105,32 +103,6 @@ export function SeriesKey({ icon, label, name, title, onClick, disabled, compact
         <span className="line-clamp-2 max-w-full text-center [overflow-wrap:anywhere]">{label}</span>
       )}
     </button>
-  );
-}
-
-/**
- * Favourite: a toggle (`aria-pressed`), its word the same either way, the heart filled and pink when on. Turning it on
- * pops the heart -- a spring from small, once -- unless Reduce effects or the system's reduced motion asks for
- * stillness. `pops` counts the times it was turned on in this visit: a new count is a new heart that springs in, and a
- * series that opens as a favourite (0) draws its heart still.
- */
-export function FavouriteKey({ on, pops, onToggle, compact }: { on: boolean; pops: number; onToggle: () => void; compact?: boolean }) {
-  // Both hooks on every render and in this order: `a() || b()` would skip the second whenever the first is true.
-  const plain = useReduceEffects();
-  const still = useReducedMotion();
-  const reduced = plain || !!still;
-  const heart = (
-    <motion.span key={pops} aria-hidden className={`grid place-items-center ${on ? 'text-pink-400' : ''}`}
-      initial={reduced || pops === 0 ? false : { scale: 0.45 }}
-      animate={{ scale: 1 }}
-      transition={reduced ? { duration: 0 } : { type: 'spring', stiffness: 600, damping: 13, mass: 0.6 }}>
-      <IcHeart width={20} height={20} fill={on ? 'currentColor' : 'none'} />
-    </motion.span>
-  );
-  const tone = on ? 'border-pink-400/45 bg-pink-500/10 text-pink-200 hover:border-pink-300/70 hover:text-pink-100' : '';
-  return (
-    <SeriesKey icon={heart} label={tr('Favourite')} onClick={onToggle} compact={compact} className={tone}
-      attrs={{ 'aria-pressed': on, 'data-favourite': on ? 'on' : 'off' }} />
   );
 }
 

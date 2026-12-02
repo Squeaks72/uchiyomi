@@ -260,10 +260,10 @@ export function useSeriesActions({ onDone, builtinList }: { onDone?: () => void;
     return [
       { label: tr('Add to list'), disabled: off, onSelect: () => open('list', of) },
       {
-        label: favourite ? tr('Remove from favorites') : tr('Favorite'), disabled: off,
-        onSelect: () => bulk(of, '/api/favorites/bulk', { favorite: !favourite }, () => (favourite ? tr('Removed from favorites') : tr('Added to favorites'))),
+        label: favourite ? tr('Unfollow') : tr('Follow'), disabled: off,
+        onSelect: () => bulk(of, '/api/favorites/bulk', { favorite: !favourite }, () => (favourite ? tr('Unfollowed') : tr('Following'))),
       },
-      ...(many ? [{ label: tr('Remove from favorites'), disabled: off, onSelect: () => bulk(of, '/api/favorites/bulk', { favorite: false }, () => tr('Removed from favorites')) }] : []),
+      ...(many ? [{ label: tr('Unfollow'), disabled: off, onSelect: () => bulk(of, '/api/favorites/bulk', { favorite: false }, () => tr('Unfollowed')) }] : []),
       { label: many ? tr('Mark read') : tr('Mark all read'), disabled: off, onSelect: () => bulk(of, '/api/library/bulk/read', { completed: true }, () => tr('Marked read')) },
       { label: many ? tr('Mark unread') : tr('Mark all unread'), disabled: off, onSelect: () => bulk(of, '/api/library/bulk/read', { completed: false }, () => tr('Marked unread')) },
       { label: tr('Download'), divider: true, onSelect: () => {}, children: downloads },
@@ -271,7 +271,7 @@ export function useSeriesActions({ onDone, builtinList }: { onDone?: () => void;
         { label: tr('Manage'), onSelect: () => {}, children: manage },
         { label: tr('Remove'), danger: true, onSelect: () => {}, children: remove },
       ] : []),
-    ].filter((it) => !(builtinList && it.label === tr('Favorite')));
+    ].filter((it) => !(builtinList && it.label === tr('Follow')));
   };
 
   return { items, element };

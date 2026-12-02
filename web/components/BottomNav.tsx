@@ -3,7 +3,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
-import { IcHome, IcGrid, IcSearch, IcDownload, IcMore, IcPlus } from './icons';
+import { IcHome, IcGrid, IcSearch, IcDownload, IcMore, IcPlus, IcBookmark } from './icons';
 import { useAuth, canDownload } from '@/lib/auth';
 import { keys, t as tr } from '@/lib/i18n';
 import { isDesktop, DESKTOP_HIDDEN } from '@/lib/desktop';
@@ -17,17 +17,21 @@ import { moreMatch } from '@/lib/moreMenu';
 // `keys()` is the identity function; it exists so these reach the translation extractor, which
 // cannot see a label rendered as `tr(label)`. This nav shipped untranslated once already.
 // See lib/i18n.ts.
-const NAV_LABELS = keys('Home', 'Library', 'Search', 'Discover', 'Offline', 'More');
+const NAV_LABELS = keys('Home', 'Library', 'Search', 'Discover', 'Offline', 'More', 'Lists');
 // The sixth tab used to be "You" (/profile). It is More now: Profile & settings is the sheet's own row, beside the
-// pages the bar had no way to reach (Lists, Favorites, Updates, Moments, History, Wrapped, Downloads, Admin).
-const items: { href: string; label: string; Icon: typeof IcHome; match: (p: string) => boolean; more?: boolean }[] = [
+// pages the bar has no room for (Following, Updates, Moments, History, Wrapped, Offline, Server downloads, Admin).
+// 2026-12-02: the fifth tab is Lists, which hid in More while Offline took the slot. Offline is More's now -- except while
+// the app is offline, when Offline is the one page that works and takes the Lists tab's place (see `swapped` below).
+type Tab = { href: string; label: string; Icon: typeof IcHome; match: (p: string) => boolean; more?: boolean };
+const OFFLINE_TAB: Tab = { href: '/downloads', label: NAV_LABELS[4], Icon: IcDownload, match: (p: string) => p.startsWith('/downloads') };
+const items: Tab[] = [
   { href: '/', label: NAV_LABELS[0], Icon: IcHome, match: (p: string) => p === '/' },
   { href: '/library', label: NAV_LABELS[1], Icon: IcGrid, match: (p: string) => p.startsWith('/library') || p.startsWith('/series') },
   { href: '/search', label: NAV_LABELS[2], Icon: IcSearch, match: (p: string) => p.startsWith('/search') },
   // Discover had no entry here at all, on a phone-first PWA, while being item five of five on the desktop
   // nav. The page that adds new series was reachable only from a small + on the library page.
   { href: '/discover', label: NAV_LABELS[3], Icon: IcPlus, match: (p: string) => p.startsWith('/discover') },
-  { href: '/downloads', label: NAV_LABELS[4], Icon: IcDownload, match: (p: string) => p.startsWith('/downloads') },
+  { href: '/collections', label: NAV_LABELS[6], Icon: IcBookmark, match: (p: string) => p.startsWith('/collection') },
   { href: '/profile', label: NAV_LABELS[5], Icon: IcMore, match: moreMatch, more: true },
 ];
 
@@ -58,7 +62,7 @@ function BottomNavigation() {
   // An account that may not add series has nothing to do on Discover -- every route the page calls is now
   // refused for it -- so the tab is a promise the app cannot keep. The page itself says so if you type it.
   // Everyone has Discover since 2026-11-18: a reader who may not reach the sources gets their own (components/MemberDiscover.tsx).
-  const allowed = items;
+  const allowed = offline ? items.map((i) => (i.href === '/collections' ? OFFLINE_TAB : i)) : items;
   // Uchiyomi Desktop has no Offline tab: the chapters are already on this disk (lib/desktop.ts).
   const shown = isDesktop() ? allowed.filter((i) => !(DESKTOP_HIDDEN.navHrefs as readonly string[]).includes(i.href)) : allowed;
   return (

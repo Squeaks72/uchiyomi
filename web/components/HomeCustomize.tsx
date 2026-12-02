@@ -26,6 +26,7 @@ import { Switch } from './Switch';
 import { useToast } from './Toast';
 import { Sheet } from './ui';
 import { moveTo, useDragReorder } from '@/lib/dragReorder';
+import { useBanners } from '@/lib/bannerPref';
 
 const LABEL = Object.fromEntries(HOME_RAILS.map((r) => [r.key, r.label])) as Record<HomeRailKey, string>;
 
@@ -45,6 +46,7 @@ export function HomeCustomize() {
 
 function CustomizeSheet({ onClose }: { onClose: () => void }) {
   const { user, setSettings } = useAuth();
+  const [banners, setBanners] = useBanners();
   const toast = useToast();
   const slots = orderRails(user?.settings?.homeRails, HOME_RAIL_KEYS);
   // The same answer Home's list rails read, so the names below are the lists Home shows.
@@ -116,7 +118,15 @@ function CustomizeSheet({ onClose }: { onClose: () => void }) {
           <button type="button" onClick={onClose} className="btn-key btn-key-primary">{tr('Done')}</button>
         </div>
       }>
-      <p className="pb-1 text-xs text-fog-500">{tr('Choose which rows Home shows, and in what order.')}</p>
+      {/* The big banner at the top (lib/bannerPref.ts): the account's, beside the rails since 2026-12-02. */}
+      <div className="flex items-center gap-2 border-b border-ink-800/70 pb-2.5" data-home-banner-switch>
+        <div className="min-w-0 flex-1">
+          <p className="text-sm text-fog-100">{tr('Big banner')}</p>
+          <p className="text-xs text-fog-500">{tr('The large daily pick at the top of Home, and trending now on Discover.')}</p>
+        </div>
+        <Switch on={banners} onChange={setBanners} label={tr('Big banner')} />
+      </div>
+      <p className="pb-1 pt-2.5 text-xs text-fog-500">{tr('Choose which rows Home shows, and in what order.')}</p>
       <ul data-home-rails>
         {slots.map((s, i) => (
           <RailRow key={s.key} slot={s} first={i === 0} last={i === slots.length - 1} dragProps={drag.item(i)}

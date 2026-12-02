@@ -23,11 +23,12 @@ test('no status, or Unknown: a chapter in the last half year makes it ongoing', 
   }
 });
 
-test('caught up on an ongoing series, the page offers Subscribe instead of the reading button', () => {
+test('caught up on an ongoing series, the page offers Follow instead of the reading button', () => {
   const src = readFileSync(join(__dirname, '..', 'app/series/page.tsx'), 'utf8');
-  // 2026-11-18 later: the one-shot watch became Subscribe.
-  assert.match(src, /reading\.kind === 'caughtup' && reading\.book\s*\? <SubscribeButton seriesId=\{id\} waitingFor=\{Math\.floor\(reading\.book\.number\) \+ 1\} \/>/);
-  assert.match(src, /reading\.kind === 'caughtup' && reading\.book\s*\? <SubscribeButton compact seriesId=\{id\}/);
-  assert.match(src, /<SubscribeButton keyShape seriesId=\{id\} \/>/, 'no Subscribe key beside Favourite');
+  // 2026-11-18 later: the one-shot watch became Subscribe; 2026-12-02 Subscribe and Favourite became one Follow.
+  assert.match(src, /reading\.kind === 'caughtup' && reading\.book\s*\? <FollowButton seriesId=\{id\} favorite=\{series\?\.yomi\?\.favorite\} waitingFor=\{Math\.floor\(reading\.book\.number\) \+ 1\} \/>/);
+  assert.match(src, /reading\.kind === 'caughtup' && reading\.book\s*\? <FollowButton compact seriesId=\{id\}/);
+  assert.match(src, /<FollowKey seriesId=\{id\} favorite=\{series\?\.yomi\?\.favorite\} \/>/, 'no Follow key');
+  assert.doesNotMatch(src, /<SubscribeButton|<FavouriteKey/, 'Subscribe and Favourite are two keys again');
   assert.match(src, /seriesLikelyOngoing\(series\?\.metadata\?\.status, newest\)/);
 });

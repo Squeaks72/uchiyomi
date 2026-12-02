@@ -71,7 +71,8 @@ test('the Library header has the import for admins, beside where Add lives', () 
   assert.equal(doors.length, 2, 'the Library has no import entry for admins');
   assert.match(doors[0], /className="btn-key hidden lg:inline-flex"/, 'the wide screen does not get the labelled key');
   assert.match(doors[1], /aria-label=\{tr\('Import a list'\)\}[\s\S]*lg:hidden/, 'the phone does not get the round key, or it has no name');
-  assert.ok(header.indexOf('data-library-import title=') < header.indexOf('href="/discover"'), 'the phone\'s import is not beside Add');
+  // 2026-12-02: no round Search or "+" on a phone (the bottom bar's Search and Discover tabs are those).
+  assert.doesNotMatch(header, /href="\/discover"|<Link href="\/search"/, 'the phone\'s Library header repeats a tab');
   // With a fourth round key the row was 25-29 px wider than a 320 px screen in French and Russian: the title gives way.
   assert.match(header, /<h1 className="min-w-0 truncate [^"]*">\{tr\('Library'\)\}<\/h1>\s*<div className="flex shrink-0 items-center gap-2">/,
     'the header row can be pushed past a narrow screen');
@@ -82,9 +83,11 @@ test('Home\'s welcome offers the same keys, and is never shown for the second be
   // `|| featuredPending`: a full library's admin sees "Import your library" flash before its carousel -- "the welcome
   // shows while /api/featured is on its way" fails.
   const home = code(read('app/page.tsx'));
-  const hero = slice(home, '{(featured?.content?.length ?? 0) > 0 ? (', '<div className="flex items-center justify-between gap-3 px-4 pt-6">');
-  assert.match(hero, /\) : isLoading \|\| featuredPending \? \(\s*<div\b[^>]*className="skeleton/, 'the welcome shows while /api/hero is on its way');
-  assert.match(home, /const \{ data: hero, isPending: featuredPending \} = useQuery\(\{ queryKey: \['hero', heroKey\]/);
+  const hero = slice(home, '{banners && (featured?.content?.length ?? 0) > 0 ? (', '<div className="flex items-center justify-between gap-3 px-4 pt-6">');
+  assert.match(hero, /\) : banners && \(isLoading \|\| featuredPending\) \? \(\s*<div\b[^>]*className="skeleton/, 'the welcome shows while /api/hero is on its way');
+  // 2026-12-02 (H5): with the banner off, /api/hero is not asked and no skeleton stands in; Recently added tells an empty library.
+  assert.match(hero, /: !banners && \(isLoading \|\| \(data\?\.new\?\.length \?\? 0\) > 0\) \? \(\s*<h1 className="sr-only"/, 'the banner-off Home waits for a banner');
+  assert.match(home, /const \{ data: hero, isPending: featuredPending \} = useQuery\(\{ queryKey: \['hero', heroKey\][^\n]*enabled: banners \}\);/, 'the hero is fetched with the banner off');
   const welcome = slice(hero, "{tr('Welcome to Uchiyomi')}", '</div>');
   assert.match(welcome, /<LibraryStart align="start" \/>/, 'Home\'s welcome does not offer the import');
   assert.doesNotMatch(welcome, /Browse library/, 'the welcome still sends people to the empty Library');

@@ -41,13 +41,13 @@ export function useDiscoverMenu({ title, libraryHref, librarySeriesId, onAdd, ad
     try {
       if (next) await api('/api/favorites', { json: { seriesId: librarySeriesId } });
       else await api(`/api/favorites/${librarySeriesId}`, { method: 'DELETE' });
-      toast(next ? tr('Added to favorites') : tr('Removed from favorites'), 'success');
+      toast(next ? tr('Following') : tr('Unfollowed'), 'success');
       applyFavorite(qc, librarySeriesId, next);
       qc.invalidateQueries({ queryKey: ['home'] });
       qc.invalidateQueries({ queryKey: ['library'] });
     } catch {
       qc.setQueryData(['favorite-ids'], had);
-      toast(tr('Could not change the favorite'), 'error');
+      toast(tr('Could not change whether you follow it'), 'error');
     }
   };
   const items = (): MenuItem[] => [
@@ -55,7 +55,7 @@ export function useDiscoverMenu({ title, libraryHref, librarySeriesId, onAdd, ad
       { label: tr('Open in library'), onSelect: () => router.push(libraryHref) },
       { label: tr('Open in a new tab'), onSelect: () => { window.open(libraryHref, '_blank', 'noopener'); } },
     ] : []),
-    ...(librarySeriesId ? [{ label: isFav ? tr('Remove from favorites') : tr('Favorite'), onSelect: toggleFav }] : []),
+    ...(librarySeriesId ? [{ label: isFav ? tr('Unfollow') : tr('Follow'), onSelect: toggleFav }] : []),
     ...(onAdd ? [{ label: addLabel ?? tr('Add to library'), divider: !!libraryHref, onSelect: onAdd }] : []),
     ...(onSearch ? [{ label: tr('Search all sources for this title'), divider: !!(libraryHref || onAdd), onSelect: () => onSearch(title) }] : []),
     {

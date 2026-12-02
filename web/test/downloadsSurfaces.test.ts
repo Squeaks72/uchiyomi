@@ -134,7 +134,9 @@ test("'Downloads' names the server's view only: the reader's way to this device'
   for (const f of ['app/reader/page.tsx', 'components/ProfileSettings.tsx', 'app/library/page.tsx', 'app/downloads/page.tsx', 'components/BottomNav.tsx', 'components/TopNav.tsx']) {
     if (/tr\('Downloads'\)/.test(code(read(f)))) users.push(f);
   }
-  assert.deepEqual(users, ['app/library/page.tsx'], 'a second meaning of Downloads');
+  // 2026-12-02: not even the Library's switch -- it says "Server downloads", the name it has everywhere else.
+  assert.deepEqual(users, [], 'a second meaning of Downloads');
+  assert.match(code(read('app/library/page.tsx')), /\['downloads', tr\('Server downloads'\)\]/, 'the Library\'s view switch does not say Server downloads');
 });
 
 test('a Server tasks card is named by runName, leads to its series, and for an admin to what the repair did', () => {

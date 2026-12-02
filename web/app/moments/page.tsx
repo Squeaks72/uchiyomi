@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
+import type { Page, Series } from '@/lib/types';
 import { relativeTime } from '@/lib/format';
 import { PageTile } from '@/components/PageTile';
 import { EmptyState } from '@/components/EmptyState';
@@ -152,7 +153,8 @@ function Moments() {
 
       {/* Above the branch below, not inside it: a series can have notes without a single saved page, and a
           composer that only appears once something else is already there can never write the first one. */}
-      {seriesId && !loading && <div className="px-4 lg:px-0"><NoteComposer seriesId={seriesId} /></div>}
+      {/* 2026-12-02: on the bare page too, with a series picker -- a note could only be started from a series before. */}
+      {!loading && <div className="px-4 lg:px-0"><NoteComposer seriesId={seriesId || undefined} /></div>}
 
       {loading ? (
         <div role="status" aria-busy="true" className="grid grid-cols-3 gap-x-3 gap-y-5 px-4 pt-4 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 lg:px-0 xl:grid-cols-8">
@@ -252,33 +254,67 @@ function PageNoteEditor({ mark, onClose }: { mark: Bookmark; onClose: () => void
   );
 }
 
-/** Series-level note composer. Only shown on a filtered view, because a note needs a series to belong to. */
-function NoteComposer({ seriesId }: { seriesId: string }) {
+/**
+ * Series-level note composer. On a series' view the note is that series'; on the bare page (2026-12-02) the first step is
+ * choosing the series it belongs to, from a search of the library.
+ */
+function NoteComposer({ seriesId }: { seriesId?: string }) {
   const qc = useQueryClient();
   const toast = useToast();
   const [open, setOpen] = useState(false);
   const [body, setBody] = useState('');
+  const [picked, setPicked] = useState<{ id: string; title: string } | null>(null);
+  const [find, setFind] = useState('');
+  const target = seriesId ?? picked?.id ?? '';
+  const term = find.trim();
+  const { data: found } = useQuery({
+    queryKey: ['note-series', term],
+    enabled: open && !seriesId && !picked && term.length >= 2,
+    queryFn: () => api<Page<Series>>('/api/series/search', { json: { query: term, size: 8, collapseEditions: true } }),
+  });
   const add = useMutation({
-    mutationFn: () => api('/api/notes', { method: 'POST', json: { seriesId, body } }),
-    onSuccess: () => { setBody(''); setOpen(false); qc.invalidateQueries({ queryKey: ['notes'] }); },
+    mutationFn: () => api('/api/notes', { method: 'POST', json: { seriesId: target, body } }),
+    onSuccess: () => { setBody(''); setOpen(false); setPicked(null); setFind(''); qc.invalidateQueries({ queryKey: ['notes'] }); },
     // Keeps the draft in the box on failure, so a rejected write does not also lose what was typed.
     onError: (error) => toast(actionFailure(error, tr('Could not save that note')), 'error'),
   });
+  const close = () => { setOpen(false); setBody(''); setPicked(null); setFind(''); };
 
   if (!open) {
     return (
-      <button type="button" onClick={() => setOpen(true)} className="chip mt-2 inline-flex items-center gap-1.5 text-xs">
+      <button type="button" onClick={() => setOpen(true)} className="chip mt-2 inline-flex items-center gap-1.5 text-xs" data-note-compose>
         <IcPlus width={13} height={13} />{tr('Add a note')}
       </button>
     );
   }
   return (
-    <div className="card mt-2 p-3">
+    <div className="card mt-2 p-3" data-note-composer>
+      {!seriesId && (picked ? (
+        <p className="mb-2 flex items-center gap-2 text-sm text-fog-200">
+          <span className="min-w-0 truncate">{tr('For {title}', { title: `\u2068${picked.title}\u2069` })}</span>
+          <button type="button" onClick={() => setPicked(null)} className="chip shrink-0 text-xs">{tr('Change')}</button>
+        </p>
+      ) : (
+        <div className="mb-2">
+          <input value={find} onChange={(e) => setFind(e.target.value)} autoFocus placeholder={tr('Which series is it about?')}
+            aria-label={tr('Which series is it about?')} className="field w-full text-sm" data-note-series-search />
+          {(found?.content?.length ?? 0) > 0 && (
+            <ul className="mt-1 max-h-56 overflow-y-auto rounded-xl border border-ink-700" data-lenis-prevent>
+              {found!.content.map((s) => (
+                <li key={s.id}>
+                  <button type="button" onClick={() => setPicked({ id: s.id, title: s.metadata?.title || s.name })}
+                    className="w-full truncate px-3 py-2 text-start text-sm text-fog-100 hover:bg-ink-800">{s.metadata?.title || s.name}</button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      ))}
       <textarea value={body} onChange={(e) => setBody(e.target.value)} rows={3} maxLength={4000}
         aria-label={tr('Add a note')} placeholder={tr('What do you want to remember?')} className="field w-full resize-y text-sm" />
       <div className="mt-2 flex justify-end gap-2">
-        <button type="button" onClick={() => { setOpen(false); setBody(''); }} className="chip text-xs text-fog-500">{tr('Cancel')}</button>
-        <button type="button" disabled={!body.trim() || add.isPending} onClick={() => add.mutate()}
+        <button type="button" onClick={close} className="chip text-xs text-fog-500">{tr('Cancel')}</button>
+        <button type="button" disabled={!body.trim() || !target || add.isPending} onClick={() => add.mutate()}
           className="btn-accent text-xs disabled:opacity-50">{tr('Save')}</button>
       </div>
     </div>

@@ -88,15 +88,13 @@ test('offline the items that need the server are greyed, not hidden; a running j
   assert.deepEqual(busy.filter((i) => i.disabled).map((i) => i.id), ['archive', 'checkNew']);
 });
 
-test('the notes door: saved pages, else notes, else "Add a note" -- and neutral until the counts are asked for', () => {
-  // The counts cost two requests and are asked for only when More opens (the page's `askedNotes`).
-  assert.equal(notesLabel(null), 'Notes and saved pages');
-  assert.equal(notesLabel({ moments: 1, notes: 4 }), '1 saved page');
-  assert.equal(notesLabel({ moments: 3, notes: 0 }), '3 saved pages');
-  assert.equal(notesLabel({ moments: 0, notes: 1 }), '1 note');
-  assert.equal(notesLabel({ moments: 0, notes: 5 }), '5 notes');
+test('the Moments door: "Moments (n)" counting pages, stars and notes together, else "Add a note" -- plain until asked', () => {
+  assert.equal(notesLabel(null), 'Moments');
+  assert.equal(notesLabel({ moments: 1, notes: 4 }), 'Moments (5)');
+  assert.equal(notesLabel({ moments: 3, notes: 0 }), 'Moments (3)');
+  assert.equal(notesLabel({ moments: 0, notes: 1 }), 'Moments (1)');
   assert.equal(notesLabel({ moments: 0, notes: 0 }), 'Add a note');
-  assert.equal(seriesActionGroups({ ...MEMBER, notes: { moments: 2, notes: 0 } })[0].items[0].label, '2 saved pages');
+  assert.equal(seriesActionGroups({ ...MEMBER, notes: { moments: 2, notes: 0 } })[0].items[0].label, 'Moments (2)');
 });
 
 test('the Offline key: never in Uchiyomi Desktop, never on a series with nothing to save', () => {
@@ -129,7 +127,7 @@ test('More as a sheet: headed groups of rows, the notes door a link, every row w
   assert.match(html, /data-series-more-sheet/);
   for (const h of ['Reading', 'Chapters', 'Share', 'Admin']) assert.match(html, new RegExp(`<h3[^>]*>${h}</h3>`), `no ${h} heading`);
   // (next/link drops the slash before `?` outside the app, whose export keeps trailing slashes.)
-  assert.match(html, /<a [^>]*data-menu-item="notes"[^>]*href="\/moments\/?\?series=s1"[^>]*>.*?2 notes<\/span><\/a>/, 'the notes door is not a link with its count');
+  assert.match(html, /<a [^>]*data-menu-item="notes"[^>]*href="\/moments\/?\?series=s1"[^>]*>.*?Moments \(2\)<\/span><\/a>/, 'the notes door is not a link with its count');
   // The two keys that had attributes of their own under the cover keep them on their rows (walk49, heroArt).
   assert.match(html, /<button type="button"[^>]*data-menu-item="archive-slowly" data-archive-slowly=""[^>]*>/);
   assert.match(html, /<button type="button"[^>]*data-menu-item="new-banner" data-new-banner=""[^>]*>/);
@@ -143,8 +141,10 @@ test('the page: four keys under the button, More by width, the sheet closed befo
   const page = code(read('app/series/page.tsx'));
   const keys = page.slice(page.indexOf('<div data-series-keys'), page.indexOf('const metaBits'));
   assert.ok(keys.length > 100, 'the key row is not where this test looks');
-  const order = ['<FavouriteKey ', 'label={tr(\'Offline\')}', 'label={tr(\'List\')}', '<MoreKey '].map((k) => keys.indexOf(k));
-  assert.ok(order.every((at, i) => at > 0 && (i === 0 || at > order[i - 1])), `the keys are not Favourite, Offline, List, More: ${order}`);
+  // 2026-12-02: Follow is Favourite and Subscribe as one key, so four keys again.
+  const order = ['<FollowKey ', 'label={tr(\'Offline\')}', 'label={tr(\'List\')}', '<MoreKey '].map((k) => keys.indexOf(k));
+  assert.ok(order.every((at, i) => at > 0 && (i === 0 || at > order[i - 1])), `the keys are not Follow, Offline, List, More: ${order}`);
+  assert.ok(!keys.includes('<SubscribeButton') && !keys.includes('<FavouriteKey'), 'a fifth key is back beside Follow');
   assert.match(keys, /\{offlineKeyShown\(\{ nothingYet, desktop: isDesktop\(\) \}\) && \(/, 'the Offline key is not offlineKeyShown\'s');
   assert.match(keys, /name=\{downloadingAll \? tr\('Saving…'\) : tr\('Save all offline'\)\} onClick=\{downloadAll\}/, 'the Offline key is not Save all offline');
   assert.match(keys, /label=\{tr\('List'\)\} title=\{tr\('Add to list'\)\} onClick=\{\(\) => setCollecting\(true\)\}/, 'List does not open Add to list');

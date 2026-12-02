@@ -13,7 +13,8 @@ const code = (src: string) => src.replace(/\{\/\*[\s\S]*?\*\/\}/g, '').replace(/
 test("Home's favourites rail opens the sheet from Manage, not Profile", () => {
   // Reintroduce the link to /profile: Manage goes to a page with nothing for favourites.
   const home = code(read('app/page.tsx'));
-  assert.match(home, /<SectionTitle action=\{<FavoritesManage \/>\}>\{tr\('Your favorites'\)\}<\/SectionTitle>/);
+  // 2026-12-02: the favourites are the series you follow (components/Follow.tsx), and the rail says so.
+  assert.match(home, /<SectionTitle action=\{<FavoritesManage \/>\}>\{tr\('Following'\)\}<\/SectionTitle>/);
   assert.doesNotMatch(home, /<Link href="\/profile"[^>]*>\{tr\('Manage'\)\}/);
 });
 
