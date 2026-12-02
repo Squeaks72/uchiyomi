@@ -28,6 +28,8 @@ if (DSN) {
   process.env.MIN_FREE_GB = '0';
 }
 const skip = DSN ? false : 'set TEST_DATABASE_URL to run';
+/** Root ignores mode bits, so a read-only folder cannot make an unlink fail (the E2E/CI host runs as root). */
+const asRoot = typeof process.getuid === 'function' && process.getuid() === 0;
 
 const LIB = 'lib_bmd';
 const A = 's_bmd_a', B = 's_bmd_b', C = 's_bmd_c', BUSY = 's_bmd_busy';
@@ -305,7 +307,7 @@ test('an updater that entered first refuses bulk and direct destructive writers'
   }
 });
 
-test('hidden, all-bookmarked and unlink-failed series retain precise persisted reasons', { skip }, async () => {
+test('hidden, all-bookmarked and unlink-failed series retain precise persisted reasons', { skip }, async (t) => {
   const HIDDEN = 's_bmd_hidden', MARKED = 's_bmd_marked', UNLINK = 's_bmd_unlink';
   await seedSeries(HIDDEN);
   await seedSeries(MARKED, 3);
@@ -316,7 +318,9 @@ test('hidden, all-bookmarked and unlink-failed series retain precise persisted r
   const unlinkFolder = join(DL, FOLDER(UNLINK));
   chmodSync(unlinkFolder, 0o555);
   try {
-    const started = await post('/api/admin/series/bulk/chapters/delete', { seriesIds: [HIDDEN, MARKED, UNLINK] });
+    // As root the chmod above cannot make the unlink fail, so the unlink-failed series is left out there (and its
+    // assertions below with it); the hidden and all-bookmarked halves still run.
+    const started = await post('/api/admin/series/bulk/chapters/delete', { seriesIds: asRoot ? [HIDDEN, MARKED] : [HIDDEN, MARKED, UNLINK] });
     assert.equal(started.statusCode, 202, started.body);
     // The POST has already returned; a separate request can recover the durable run and its eventual result.
     assert.ok((await runState(started.json().runId)).startedAt);
@@ -326,11 +330,15 @@ test('hidden, all-bookmarked and unlink-failed series retain precise persisted r
     assert.equal(byId.get(MARKED).reason, 'nothing_to_delete');
     assert.deepEqual(byId.get(MARKED).chapterSkips, { bookmarked: 2 });
     assert.equal(run.summary.chapterSkips.bookmarked, 2);
-    assert.equal(byId.get(UNLINK).reason, 'nothing_to_delete');
-    assert.deepEqual(byId.get(UNLINK).chapterSkips, { unlink_failed: 1 });
-    assert.equal(run.summary.chapterSkips.unlink_failed, 1);
-    assert.equal(existsSync(join(unlinkFolder, 'Chapter 2.cbz')), true, 'a failed unlink is never tombstoned');
-    assert.equal(await pruned(`b_${UNLINK}_2`), false);
+    if (asRoot) {
+      t.diagnostic('unlink-failed half not run: running as root, mode bits do not stop root');
+    } else {
+      assert.equal(byId.get(UNLINK).reason, 'nothing_to_delete');
+      assert.deepEqual(byId.get(UNLINK).chapterSkips, { unlink_failed: 1 });
+      assert.equal(run.summary.chapterSkips.unlink_failed, 1);
+      assert.equal(existsSync(join(unlinkFolder, 'Chapter 2.cbz')), true, 'a failed unlink is never tombstoned');
+      assert.equal(await pruned(`b_${UNLINK}_2`), false);
+    }
   } finally {
     chmodSync(unlinkFolder, 0o755);
   }
