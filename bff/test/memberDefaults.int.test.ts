@@ -2,7 +2,8 @@
 // and a token endpoint, as ssoOnly.int.test.ts serves them -- and a database of this file's own: the first admin is one of
 // the accounts the defaults must leave alone, and only a server with no account makes one.
 //
-//   - with nothing set, a sign-up and a first sign-in through the provider are made exactly as before;
+//   - a fresh server starts members without downloads (opt-in since 2026-11-18); with downloads allowed, a sign-up and a first
+//     sign-in through the provider are made exactly as before;
 //   - a sign-up, and a first sign-in through the provider, start with each default: the libraries, the age limit and
 //     no downloads -- in SSO-only mode too;
 //   - none is none, and a default library that is gone leaves the choice of none, never every library;
@@ -189,13 +190,19 @@ async function made(id: string) {
 }
 const ASIS = { libraries: [], maxAgeRating: null, perms: {} };
 
-test('with nothing set, a sign-up and a first sign-in through the provider are made exactly as before', { skip }, async () => {
+test('a fresh server starts members without downloads; with downloads allowed, a sign-up and a first sign-in are made exactly as before', { skip }, async () => {
   const app = await appFor();
   try {
+    // "May download" is opt-in for members since 2026-11-18 (migrate.ts members_download_optin, 1d33f8c7): a fresh server's
+    // defaults are every library, no age limit and NO downloads, and that is all a sign-up starts with.
     const got = (await app.inject({ method: 'GET', url: '/api/admin/settings', headers: await adminHeaders(app) })).json();
-    assert.deepEqual(got.newMemberDefaults, NOTHING, 'a server that never set the defaults reads some');
-    // No grant rows (every library), no age limit, perms {}: what the INSERT alone made before. Reintroduce a write of
-    // `{"canDownload": true}` for "allowed": the perms differ from every account made before.
+    assert.deepEqual(got.newMemberDefaults, { ...NOTHING, perms: { canDownload: false } }, 'a fresh server does not start members without downloads');
+    const OPTIN = { ...ASIS, perms: { canDownload: false } };
+    assert.deepEqual(await made(await signUp(app, 'nd-optin')), OPTIN);
+    assert.deepEqual(await made((await viaProvider(app, { sub: 'optin-sub', preferred_username: 'nd-optin-sso' })).id), OPTIN);
+    // With downloads allowed: no grant rows (every library), no age limit, perms {}: what the INSERT alone made before. Reintroduce
+    // a write of `{"canDownload": true}` for "allowed": the perms differ from every account made before.
+    assert.deepEqual(await setDefaults(app, { perms: { canDownload: true } }), NOTHING);
     assert.deepEqual(await made(await signUp(app, 'nd-plain')), ASIS);
     assert.deepEqual(await made((await viaProvider(app, { sub: 'plain-sub', preferred_username: 'nd-plain-sso' })).id), ASIS);
     // Downloads switched off and back on is "allowed" again, stored as an account stores it.
