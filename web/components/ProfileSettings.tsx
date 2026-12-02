@@ -20,6 +20,9 @@ import { showAllChaptersOn } from '@/lib/showAllChapters';
 import { notifyOnlyNextOn } from '@/lib/notifyOnlyNext';
 import { contextMenusOn, setContextMenusOn } from '@/lib/contextMenus';
 import { ReaderPrefs, loadPrefs, savePrefs, syncPrefsFromServer } from '@/lib/readerPrefs';
+import { COLUMN_WIDTH, loadDevicePrefs, saveDevicePrefs, type ColorFilter, type DevicePrefs } from '@/lib/readerDevice';
+import type { TapLayout } from '@/lib/readerGesture';
+import { ReaderKeys } from '@/components/ReaderKeys';
 import { Avatar, AVATAR_EMOJIS, AVATAR_COLORS, type AvatarData } from '@/components/Avatar';
 import { FRAMES, badgeCaption, badgeEarned, badgeOfFrame, frameName, type AvatarFrame } from '@/lib/badges';
 import type { Stats } from '@/components/ProfileYou';
@@ -91,7 +94,7 @@ export function useProfileSettingsViews(): { views: Record<string, PageView>; po
     reading: {
       icon: <IcMoments width={18} height={18} />, tint: 'bg-amber-500/15 text-amber-300',
       summary: `${prefs.mode === 'paged' ? tr('Paged (swipe)') : tr('Webtoon (scroll)')} · ${tr(THEME_LABEL[prefs.theme])}`,
-      description: tr('These are your defaults: the reader’s own sheet still changes them for the session you are in, and a series you have adjusted keeps its own.'),
+      description: tr('These are your defaults for every series. In the reader, a change to the mode, page tone, pages per view or direction is kept for that series only, and the reader’s sheet can reset a series to these. Rows marked This device stay on this device.'),
       pane: <ReadingSection prefs={prefs} set={setReader} />,
     },
     notifications: {
@@ -624,6 +627,9 @@ function ReadingSection({ prefs, set }: { prefs: ReaderPrefs; set: (p: Partial<R
     void qc.invalidateQueries({ queryKey: ['comments'] });
     void qc.invalidateQueries({ queryKey: ['series-comments'] });
   };
+  // This device's reader settings (lib/readerDevice.ts): the same store the reader's sheet writes, in this browser only.
+  const [device, setDeviceState] = useState<DevicePrefs>(loadDevicePrefs);
+  const setDevice = (p: Partial<DevicePrefs>) => setDeviceState((cur) => { const n = { ...cur, ...p }; saveDevicePrefs(n); return n; });
   return (
     <>
       <RowGroup title={tr('Reader')}>
@@ -636,7 +642,8 @@ function ReadingSection({ prefs, set }: { prefs: ReaderPrefs; set: (p: Partial<R
         <SwitchRow id="auto-mode" label={tr('Pick the mode for each series')}
           help={tr('Long strips and webtoons open in Webtoon mode, manga and right-to-left series in Paged. A series or a source you have set yourself keeps its own.')}
           on={prefs.autoMode} onChange={(autoMode) => set({ autoMode })} />
-        <ChoiceRow id="reader-theme" label={tr('Theme')} value={prefs.theme} onChange={(theme) => set({ theme })}
+        {/* Page tone: Original, Paper, Sepia, Gray -- the account's. Invert and E-ink are a device's (This device, below). */}
+        <ChoiceRow id="reader-theme" label={tr('Page tone')} value={prefs.theme} onChange={(theme) => set({ theme })}
           options={(['amoled', 'paper', 'sepia', 'gray'] as const).map((t) => ({ value: t, label: tr(THEME_LABEL[t]), art: <ThemeArt theme={t} /> }))} />
         {!isDesktop() && user?.talk && (
           <SwitchRow id="comments" label={tr(COMMENTS_TEXT[0])} help={tr(COMMENTS_TEXT[1])} on={talkWanted} onChange={saveTalk} />
@@ -645,9 +652,8 @@ function ReadingSection({ prefs, set }: { prefs: ReaderPrefs; set: (p: Partial<R
 
       <RowGroup title={tr('Pages')}
         description={tr('Brightness, the gap between pages, auto-scroll and the cover’s colour at the edges are set in the reader, while you look at a page.')}>
-        <SegmentedRow id="fit" label={tr('Fit')} value={prefs.fitWidth ? 'width' : 'original'}
-          options={[{ value: 'width', label: tr('Fit width') }, { value: 'original', label: tr('Original') }]}
-          onChange={(v) => set({ fitWidth: v === 'width' })} />
+        {/* The webtoon column's Fit (Fit width / Original) is gone (2026-12-02): it did nothing below 860 px, and Column width
+            (This device, below) does what it did above. A stored choice is still read, harmlessly. */}
         <SegmentedRow id="paged-fit" label={tr('Page fit')} value={prefs.pagedFitWidth ? 'width' : 'whole'}
           options={[{ value: 'whole', label: tr('Whole page') }, { value: 'width', label: tr('Fit width') }]}
           onChange={(v) => set({ pagedFitWidth: v === 'width' })} />
@@ -659,11 +665,10 @@ function ReadingSection({ prefs, set }: { prefs: ReaderPrefs; set: (p: Partial<R
             { value: 'split', label: tr('Split'), art: <WideArt how="split" /> },
             { value: 'rotate', label: tr('Rotate'), art: <WideArt how="rotate" /> },
           ]} />
-        {/* Set in both modes. ⚠️ It cannot LOOK the same in both: a page-by-page view has no thin slide --
-            every slide is exactly one viewport wide -- so Collapse falls back to removing there, where an
-            unwanted page costs one swipe rather than a scroll and there is no flow to interrupt. */}
+        {/* Set in both modes, but Collapse only does something in the webtoon column: a paged slide is a whole screen, so there a
+            collapsed page is simply shown (the reader's sheet offers Paged only Show all and Hide). */}
         <ChoiceRow id="repeated-pages" label={tr('Repeated pages')} value={prefs.junkPages} onChange={(junkPages) => set({ junkPages })}
-          help={tr('Credit pages and adverts repeat in every chapter. Collapse folds them down to a line you can scroll past or tap to open; hide takes them out of the chapter altogether.')}
+          help={tr('Credit pages and adverts repeat in every chapter. Collapse folds them down to a line you can scroll past or tap to open, in Webtoon mode (in Paged mode they are shown); hide takes them out of the chapter altogether.')}
           options={[
             { value: 'show', label: tr('Show all'), art: <RepeatedArt how="show" /> },
             { value: 'collapse', label: tr('Collapse'), art: <RepeatedArt how="collapse" /> },
@@ -685,6 +690,51 @@ function ReadingSection({ prefs, set }: { prefs: ReaderPrefs; set: (p: Partial<R
           <SwitchRow id="crop-borders" label={tr('Crop page borders')}
             help={tr('Trims the blank margins around scanned pages. In Webtoon mode only the sides are trimmed, by the same amount for a whole chapter.')}
             on={prefs.cropBorders} onChange={(cropBorders) => set({ cropBorders })} />
+        </MoreOptions>
+      </RowGroup>
+
+      {/* 2026-12-02: the reader's settings that belong to this device, reachable here too -- before, only from inside a
+          chapter. The same store as the reader's sheet (lib/readerDevice.ts), never synced. */}
+      <RowGroup title={tr('This device')}
+        description={tr('Kept in this browser only: another phone or computer keeps its own. The reader’s sheet changes them too.')}>
+        <MoreOptions id="reader-device-more">
+        <SegmentedRow<ColorFilter> id="reader-device-tone" device label={tr('Page tone on this device')}
+          help={tr('Invert or E-ink over the pages, on this device only, in place of the page tone above. E-ink also turns pages without sliding.')}
+          value={device.colorFilter}
+          options={[
+            { value: 'none', label: tr('As above') },
+            ...(device.colorFilter === 'grayscale' ? [{ value: 'grayscale' as const, label: tr('Gray') }] : []),
+            { value: 'invert', label: tr('Invert') },
+            { value: 'eink', label: tr('E-ink') },
+          ]}
+          onChange={(colorFilter) => setDevice({ colorFilter })} />
+        <SegmentedRow<TapLayout> id="reader-tap-zones" device label={tr('Tap zones')}
+          help={tr('Where a tap turns the page. Automatic turns pages in Paged mode only; Panel view follows it too.')}
+          value={device.tapLayout}
+          options={[
+            { value: 'auto', label: tr('Automatic') }, { value: 'edges', label: tr('Edges') }, { value: 'lshape', label: tr('L shape') },
+            { value: 'kindle', label: tr('Kindle-style') }, { value: 'off', label: tr('Off') },
+          ]}
+          onChange={(tapLayout) => setDevice({ tapLayout })} />
+        <SwitchRow id="reader-panel-view" device label={tr('Panel view')}
+          help={tr('In Paged mode, reads a comic or manga page one panel at a time, each filling the screen.')}
+          on={device.panelView} onChange={(panelView) => setDevice({ panelView })} />
+        <Row id="reader-column-width" device label={`${tr('Column width')} · ${device.columnWidth}%`}
+          help={tr('How wide the webtoon column of pages is: narrower for a wide screen.')}>
+          <input type="range" min={COLUMN_WIDTH.min} max={COLUMN_WIDTH.max} step={COLUMN_WIDTH.step} value={device.columnWidth}
+            aria-label={tr('Column width')} aria-valuetext={`${device.columnWidth}%`}
+            onChange={(e) => setDevice({ columnWidth: Number(e.target.value) })}
+            className="w-40 accent-[rgb(var(--accent))]" />
+        </Row>
+        <SwitchRow id="reader-load-screen-size" device label={tr('Load pages at screen size')}
+          help={tr('Each page is downloaded at the size this screen shows it instead of as scanned: less data and memory on a phone or a slow connection.')}
+          on={device.fitPages} onChange={(fitPages) => setDevice({ fitPages })} />
+        <RowSubgroup title={tr('Keys and controller')}>
+          <RowBlock id="reader-keys">
+            <ReaderKeys mode={prefs.mode} keys={device.keys} pad={device.pad} padConnected={false}
+              onKeys={(keys) => setDevice({ keys })} onPad={(pad) => setDevice({ pad })} />
+          </RowBlock>
+        </RowSubgroup>
         </MoreOptions>
       </RowGroup>
     </>

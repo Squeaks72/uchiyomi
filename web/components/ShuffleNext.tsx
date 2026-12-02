@@ -65,7 +65,7 @@ export function ShuffleNext({ seriesId, onGo, onStop }: { seriesId: string; onGo
 
   return (
     <div ref={box} data-shuffle-next className="mx-auto mt-6 mb-16 flex max-w-sm flex-col items-center gap-2.5 rounded-2xl border border-ink-700 bg-ink-900/60 p-4">
-      <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-fog-500">{tr('Shuffle: next series')}</p>
+      <p className="text-xs font-semibold uppercase tracking-[0.2em] text-fog-500">{tr('Shuffle: next series')}</p>
       {pick ? (
         <>
           <Img src={img.seriesThumb(pick.seriesId)} alt="" className="h-28 w-20 rounded-lg" />

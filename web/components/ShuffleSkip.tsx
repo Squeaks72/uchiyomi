@@ -1,6 +1,8 @@
 'use client';
-// Shuffle reading's "different series" button in the reader's top bar: leave this series at once for another from the same library,
-// read or unread (lib/shuffle.ts, bff routes/shuffle.ts `within`).
+// Shuffle reading's "Different series" key, in the reader's sheet (2026-12-02): leave this series at once for another from the
+// same library, read or unread (lib/shuffle.ts, bff routes/shuffle.ts `within`). It was an unlabelled accent circle in the top
+// bar, right beside the settings key, so a near miss left the series mid-chapter; now it says what it does, in the sheet's
+// neutral style, where reaching it is deliberate.
 import { useState } from 'react';
 import { useToast } from '@/components/Toast';
 import { IcShuffle } from '@/components/icons';
@@ -24,9 +26,10 @@ export function ShuffleSkip({ seriesId, onBefore, onGo }: { seriesId: string; on
     finally { setBusy(false); }
   };
   return (
-    <button type="button" onClick={skip} disabled={busy} data-shuffle-skip aria-label={tr('Different series')} title={tr('Different series')}
-      className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-accent text-black backdrop-blur disabled:opacity-50">
-      <IcShuffle width={20} height={20} />
+    <button type="button" onClick={skip} disabled={busy} data-shuffle-skip
+      className="flex min-h-11 items-center gap-2 rounded-2xl border border-ink-700 px-3.5 text-sm text-fog-200 disabled:opacity-50">
+      <IcShuffle width={16} height={16} aria-hidden />
+      {busy ? tr('Picking…') : tr('Different series')}
     </button>
   );
 }

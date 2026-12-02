@@ -4,6 +4,7 @@ import { ReaderImg } from '@/components/ReaderPage';
 import { t as tr } from '@/lib/i18n';
 import { DEFAULT_COMFORT_PX, WHOLE_PAGE, cameraOf, framingPanels, legibleCap, serverPanels, type Box } from '@/lib/readerPanels';
 import type { ReaderImageRetry } from '@/lib/readerImageRetry';
+import { tapZone, type TapLayout } from '@/lib/readerGesture';
 
 /**
  * Panel view (Reader → Panel view): the pages laid side by side in one strip, and a camera over it that is framed on one
@@ -26,8 +27,8 @@ import type { ReaderImageRetry } from '@/lib/readerImageRetry';
  * is most of the page (`serverPanels`' `overview`). No panels -- a splash, full-bleed art, no clear gutters, or a page the server has
  * not looked at yet -- and the page is its own single frame, and a tap on an edge turns it.
  *
- * Gestures, all here since this sits over the track: a tap on the forward side steps on, the back side steps back, the
- * middle toggles the controls; a swipe steps; a double tap in the middle shows the whole page and again returns to the
+ * Gestures, all here since this sits over the track: a tap where this device's Tap zones turn the page (lib/readerGesture.ts
+ * tapZone, `tapLayout`; the thirds under Automatic, as always) steps on or back, the rest toggles the controls; a swipe steps; a double tap in the middle shows the whole page and again returns to the
  * panels. ⚠️ A double tap is only ever read in the middle -- the edges act at once, or a quick run of taps to catch up
  * on a page would wait out the double-tap window on every one.
  */
@@ -46,7 +47,7 @@ export interface PanelPage {
   textH?: number | null;
 }
 
-export function PanelView({ pages, current, rtl, filter, from, reduceMotion, comfortPx = DEFAULT_COMFORT_PX, onTurn, onChrome, onRetry, stepRef }: {
+export function PanelView({ pages, current, rtl, filter, from, reduceMotion, comfortPx = DEFAULT_COMFORT_PX, tapLayout = 'auto', onTurn, onChrome, onRetry, stepRef }: {
   /** The current page and the ones either side that exist, by index in the reading flow. */
   pages: PanelPage[];
   current: number;
@@ -58,6 +59,11 @@ export function PanelView({ pages, current, rtl, filter, from, reduceMotion, com
   reduceMotion?: boolean;
   /** The height of a letter that is comfortable to read on this device, in CSS pixels (Reader → Comfortable text size). */
   comfortPx?: number;
+  /**
+   * This device's Tap zones (R6, 2026-12-02): which part of the screen steps on or back. It was the thirds, whatever the
+   * device was set to, so an L shape or Kindle-style reader had one map for pages and another for panels.
+   */
+  tapLayout?: TapLayout;
   /** Past the last frame (1) or before the first (-1): turn the page. */
   onTurn: (dir: 1 | -1) => void;
   onChrome: () => void;
@@ -157,12 +163,12 @@ export function PanelView({ pages, current, rtl, filter, from, reduceMotion, com
     }
     if (Math.hypot(dx, dy) > 12 || Date.now() - s.t > 600) return; // a drag, or a press held for something else
     const rect = box.current?.getBoundingClientRect();
-    const rel = rect && rect.width ? (e.clientX - rect.left) / rect.width : 0.5;
-    const side = rel < 0.3 ? 'left' : rel > 0.7 ? 'right' : 'middle';
-    if (side !== 'middle') {
+    // Physical zones (back, forward) turn through the row's direction, as the track's do; reading-order ones (prev, next) as they are.
+    const zone = rect ? tapZone(e.clientX - rect.left, e.clientY - rect.top, rect.width, rect.height, tapLayout, 'paged') : 'chrome';
+    if (zone !== 'chrome') {
       if (timer.current) { clearTimeout(timer.current); timer.current = null; }
       lastTap.current = 0;
-      step((side === 'right') !== rtl ? 1 : -1);
+      step(zone === 'next' ? 1 : zone === 'prev' ? -1 : (zone === 'forward') !== rtl ? 1 : -1);
       return;
     }
     const now = Date.now();
@@ -203,8 +209,18 @@ export function PanelView({ pages, current, rtl, filter, from, reduceMotion, com
       {cur && panels && !whole && at >= first && (
         <div aria-live="polite" data-panel-count
           className="pointer-events-none absolute inset-x-0 bottom-[max(0.6rem,env(safe-area-inset-bottom))] flex justify-center">
-          <span className="rounded-full bg-black/60 px-2.5 py-0.5 text-[11px] font-medium tabular-nums text-fog-200 backdrop-blur">
+          <span className="rounded-full bg-black/70 px-2.5 py-0.5 text-xs font-medium tabular-nums text-fog-200 backdrop-blur">
             {tr('Panel {n} of {total}', { n: at - first + 1, total: panels.length })}
+          </span>
+        </div>
+      )}
+      {/* A page the server has not looked at yet is read whole, and says so (2026-12-02): it used to look exactly like Panel
+          view not working. Only for a page with no answer at all -- an empty list is the server's word that there are none. */}
+      {cur && cur.panels === undefined && !whole && (
+        <div data-panel-unanalysed
+          className="pointer-events-none absolute inset-x-0 bottom-[max(0.6rem,env(safe-area-inset-bottom))] flex justify-center">
+          <span className="rounded-full bg-black/70 px-2.5 py-0.5 text-xs text-fog-300 backdrop-blur">
+            {tr('Whole page — not analysed yet')}
           </span>
         </div>
       )}

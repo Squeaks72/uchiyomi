@@ -91,7 +91,7 @@ export const ReaderPageRow = memo(function ReaderPageRow({
           className="flex flex-col items-center justify-center gap-2 border-y border-accent/30 bg-ink-950 px-6 text-center">
           {dividerPrev && <p dir="auto" className="max-w-full truncate text-xs text-fog-500">{tr('End of {chapter}', { chapter: dividerPrev })}</p>}
           <span aria-hidden className="h-px w-10 bg-accent/60" />
-          <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-accent">{tr('Next chapter')}</p>
+          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-accent">{tr('Next chapter')}</p>
           <p dir="auto" className="max-w-full truncate font-display text-base font-semibold text-fog-100">{divider}</p>
         </div>
       )}
@@ -121,7 +121,7 @@ export const ReaderPageRow = memo(function ReaderPageRow({
               <img src={stripSrc} alt="" aria-hidden className="absolute inset-0 h-full w-full object-cover object-top opacity-50"
                 style={imgFilter ? { filter: imgFilter } : undefined} />
             )}
-            <span className="absolute inset-0 flex items-center justify-center gap-2.5 bg-ink-950/45 text-[10px] font-semibold uppercase tracking-[0.16em] text-fog-400 group-hover:text-fog-200">
+            <span className="absolute inset-0 flex items-center justify-center gap-2.5 bg-ink-950/45 text-xs font-semibold uppercase tracking-[0.16em] text-fog-400 group-hover:text-fog-200">
               <span className="h-px w-6 bg-ink-600" />
               {tr('repeated page — tap to show')}
               <span className="h-px w-6 bg-ink-600" />
@@ -161,7 +161,7 @@ export const ReaderPageRow = memo(function ReaderPageRow({
           <ReaderImg onRetry={onRetry} src={src} alt={tr('Page {n}', { n: item.number })} className="block h-full w-full object-cover"
             filter={imgFilter} onLoaded={onLoaded && wide === 'whole' ? loaded : undefined} />
         ) : (
-          <div className="flex h-full w-full items-center justify-center text-xs text-ink-600">{item.number}</div>
+          <div className="flex h-full w-full items-center justify-center text-xs text-fog-500">{item.number}</div>
         )}
         {/* Opened by hand, so it can be closed by hand -- otherwise expanding one to check it is a
             one-way door for the rest of the session. */}
@@ -173,7 +173,7 @@ export const ReaderPageRow = memo(function ReaderPageRow({
             onPointerDown={(e) => e.stopPropagation()}
             onPointerUp={(e) => e.stopPropagation()}
             aria-label={tr('Collapse repeated page {n}', { n: item.number })}
-            className="absolute end-2 top-2 rounded-full bg-ink-950/75 px-2 py-1 text-[10px] font-medium text-fog-300 backdrop-blur hover:text-white"
+            className="absolute end-2 top-2 rounded-full bg-ink-950/75 px-2 py-1 text-xs font-medium text-fog-300 backdrop-blur hover:text-white"
           >
             {tr('collapse')}
           </button>

@@ -63,9 +63,8 @@ export const PROFILE_SETTINGS: SettingsIndex = {
     // ---- Reading ----
     { id: 'reader-mode', cat: 'reading', label: 'Mode', keywords: ['webtoon', 'paged', 'scroll', 'swipe', 'reading mode', 'reader'] },
     { id: 'auto-mode', cat: 'reading', label: 'Pick the mode for each series', keywords: ['automatic', 'long strip', 'manga'] },
-    { id: 'reader-theme', cat: 'reading', label: 'Theme', keywords: ['amoled', 'paper', 'sepia', 'gray', 'grey', 'page colour', 'cream', 'off-white'] },
+    { id: 'reader-theme', cat: 'reading', label: 'Page tone', keywords: ['theme', 'amoled', 'paper', 'sepia', 'gray', 'grey', 'page colour', 'cream', 'off-white'] },
     { id: 'comments', cat: 'reading', label: 'Comments and reactions', when: ['web', 'talk'], keywords: ['comments', 'reactions', 'emoji', 'talk', 'discussion', 'household', 'hide comments', 'turn off comments'] },
-    { id: 'fit', cat: 'reading', label: 'Fit', keywords: ['fit width', 'original size', 'zoom'] },
     { id: 'paged-fit', cat: 'reading', label: 'Page fit', keywords: ['paged', 'whole page', 'fit width', 'vertical scroll'] },
     { id: 'wide-pages', cat: 'reading', label: 'Wide pages', keywords: ['double page', 'spread', 'landscape', 'rotate', 'split'] },
     { id: 'repeated-pages', cat: 'reading', label: 'Repeated pages', keywords: ['credits', 'ads', 'adverts', 'junk pages', 'recruitment'] },
@@ -73,6 +72,12 @@ export const PROFILE_SETTINGS: SettingsIndex = {
     { id: 'pages-per-view', cat: 'reading', more: 'reading-more', label: 'Pages per view', keywords: ['double spread', 'two pages', 'single page'] },
     { id: 'join-split', cat: 'reading', more: 'reading-more', label: 'Join split double pages', keywords: ['spread', 'split pages'] },
     { id: 'crop-borders', cat: 'reading', more: 'reading-more', label: 'Crop page borders', keywords: ['margins', 'trim', 'white borders'] },
+    { id: 'reader-device-tone', cat: 'reading', more: 'reader-device-more', label: 'Page tone on this device', keywords: ['invert', 'e-ink', 'eink', 'colour filter', 'color filter', 'dark pages'] },
+    { id: 'reader-tap-zones', cat: 'reading', more: 'reader-device-more', label: 'Tap zones', keywords: ['tap to turn', 'l shape', 'kindle', 'edges'] },
+    { id: 'reader-panel-view', cat: 'reading', more: 'reader-device-more', label: 'Panel view', keywords: ['panels', 'guided view', 'panel by panel'] },
+    { id: 'reader-column-width', cat: 'reading', more: 'reader-device-more', label: 'Column width', keywords: ['webtoon width', 'narrow', 'fit width'] },
+    { id: 'reader-load-screen-size', cat: 'reading', more: 'reader-device-more', label: 'Load pages at screen size', keywords: ['fit pages to my screen', 'data saver', 'resolution', 'smaller pages'] },
+    { id: 'reader-keys', cat: 'reading', more: 'reader-device-more', label: 'Keys and controller', keywords: ['keyboard', 'shortcuts', 'gamepad', 'rebind'] },
 
     // ---- This device ----
     { id: 'server-connections', cat: 'device', label: 'Server connections', when: ['web', 'native-app-controls'],
