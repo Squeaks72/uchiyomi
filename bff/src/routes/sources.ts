@@ -4096,8 +4096,8 @@ export default async function sourceRoutes(app: FastifyInstance) {
    * Discover's "Because you read {title}" (v0.61.0, lib/anilistRelated.ts becauseYouRead): what AniList's readers
    * recommend after the series this viewer read lately, less what the server holds and what is 18+ for them. Since v0.98.0
    * every recent read adds its picks and each pick names its own (`because`); `seeds` are the series they name, and `seed`
-   * the first of them (null with nothing to show), as a page from before v0.98.0 reads it. Behind this file's canDownload
-   * hook, as everything on Discover is: it is a list of things to add. Reads the table only, never AniList.
+   * the first of them (null with nothing to show), as a page from before v0.98.0 reads it. Reads the table only, never
+   * AniList, so the canDownload hook lets a reader who may not download have it too (2026-11-18, their own Discover).
    */
   app.get('/api/discover/because', async (req, reply) => {
     reply.header('cache-control', 'no-store');

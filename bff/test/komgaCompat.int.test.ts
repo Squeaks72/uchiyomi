@@ -513,7 +513,9 @@ test('the Komga-compatible API: credentials, the session cookie, and what a view
       const books = await post('/api/v1/books/list?page=0&sort=metadata.title%2Casc', { condition: { allOf: [...guard.allOf, { anyOf: [{ libraryId: { operator: 'is', value: LIB } }] }] } });
       assert.equal(books.statusCode, 200, books.body);
       assert.deepEqual(Object.keys(books.json()).sort(), PAGE_KEYS);
-      assert.equal(books.json().totalElements, 3, 'the shelf\'s three chapters, as GET /api/v1/books counts them');
+      // Four: the rated title on the ordinary shelf is listed while 18+ is hidden -- a series in the library is judged by
+      // its library's rating alone (lib/visibility.ts browsable(), fork 2026-10-22; adultFilter.int.test.ts).
+      assert.equal(books.json().totalElements, 4, 'the shelf\'s four chapters, as GET /api/v1/books counts them');
       assert.equal((await post('/api/v1/books/list', { condition: { libraryId: { operator: 'is', value: 'lib_nothing' } } })).json().totalElements, 0);
       assert.equal((await post('/api/v1/books/list', { condition: { readStatus: { operator: 'is', value: 'READ' } } })).statusCode, 400);
     });
@@ -643,14 +645,16 @@ test('the Komga-compatible API: credentials, the session cookie, and what a view
       // The extension's own call for its "Books" type, and the widget's (no query at all).
       const plain = await list('/api/v1/books?search=&page=0&size=2');
       assert.deepEqual(Object.keys(plain).sort(), PAGE_KEYS, 'the page shape every Komga client reads');
-      assert.equal(plain.totalElements, 3, 'the shelf\'s three chapters, the read-and-pruned one included, and no 18+ one');
+      // The rated title on the ordinary shelf counts: a series in the library is judged by its library's rating alone
+      // (lib/visibility.ts browsable(), fork 2026-10-22), so only the 18+ library's chapter is left out.
+      assert.equal(plain.totalElements, 4, 'the shelf\'s four chapters, the read-and-pruned one included, and none from the 18+ library');
       assert.deepEqual(plain.content.map((b: any) => b.id), [B1, B2], 'by series, then number, two to a page');
       assert.equal(plain.last, false);
-      assert.deepEqual((await list('/api/v1/books?page=1&size=2')).content.map((b: any) => b.id), [B3]);
-      assert.equal((await list('/api/v1/books')).totalElements, 3, 'no query at all: the count Homepage shows');
+      assert.deepEqual((await list('/api/v1/books?page=1&size=2')).content.map((b: any) => b.id), [B3, BR]);
+      assert.equal((await list('/api/v1/books')).totalElements, 4, 'no query at all: the count Homepage shows');
       // As the chapter list reads its filters: READY leaves the tombstone out.
-      assert.equal((await list('/api/v1/books?media_status=READY')).totalElements, 2);
-      // The same 18+ rule as the series list: a show_adult token lists the grown-up shelf and the rated title too.
+      assert.equal((await list('/api/v1/books?media_status=READY')).totalElements, 3);
+      // The same 18+ rule as the series list: a show_adult token lists the grown-up shelf too.
       const adult = await list('/api/v1/books?size=10', tok.adult);
       assert.equal(adult.totalElements, 5);
       assert.deepEqual(adult.content.map((b: any) => b.id), [BX, B1, B2, B3, BR], 'by series title: Grown, Main, Rated');

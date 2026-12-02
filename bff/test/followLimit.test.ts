@@ -11,13 +11,21 @@ process.env.JWT_SECRET ||= 'test-secret-at-least-16-chars';
 process.env.CONFIG_DIR ||= '/tmp/uchiyomi-test-config';
 const load = () => import('../src/lib/followLimit');
 
-test('three unless the operator says otherwise', async () => {
+test('three unless the operator says otherwise', async (t) => {
   const { followLimit } = await load();
+  // The test runner sets MAX_FOLLOWED_SOURCES=2 (package.json, run-shards.mjs), and a missing argument reads the env: this
+  // test is about nothing set, so the env is cleared for it.
+  const saved = process.env.MAX_FOLLOWED_SOURCES;
+  delete process.env.MAX_FOLLOWED_SOURCES;
+  t.after(() => { if (saved !== undefined) process.env.MAX_FOLLOWED_SOURCES = saved; });
+  assert.equal(followLimit(), 3);
   assert.equal(followLimit(undefined), 3);
   assert.equal(followLimit(''), 3);
   assert.equal(followLimit('not a number'), 3);
   assert.equal(followLimit('0'), 3, '0 is not a limit, it is nothing set');
   assert.equal(followLimit('2'), 2, 'the old default, set on purpose');
+  process.env.MAX_FOLLOWED_SOURCES = '5';
+  assert.equal(followLimit(), 5, 'the env is the starting value when no argument is given');
 });
 
 test('a number is taken whole, between 1 and 25', async () => {
