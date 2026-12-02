@@ -215,7 +215,7 @@ function NotificationsPane() {
             {([
               ['sources', tr('Sources that stop working'), tr('A source failing its checks: searching, listing chapters, or downloading pages.')],
               ['extensions', tr('Extension problems'), tr('Extensions that could not update, are no longer offered, or whose repositories could not be read.')],
-              ['solver', tr('Cloudflare solver'), tr('The solver needing attention, and recovering.')],
+              ['solver', tr('Cloudflare helper'), tr('The Cloudflare helper needing attention, and recovering.')],
               ['autofix', tr('Nightly fixes that need you'), tr('The nightly Fix everything left cards only you can decide.')],
               ['notify', tr('Notification targets switched off'), tr('A webhook or email target turned off after failing.')],
               ['requests', tr('Series requests'), tr('A reader asked for a series the library does not have.')],
