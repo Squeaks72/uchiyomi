@@ -1317,7 +1317,8 @@ test('chapters refused only for room are waiting, not failing', { skip: DSN ? fa
              VALUES ($1, 3, $2, 'error', 'HTTP 500', 1, now(), now())`, [S, SRC]);
     const mixed = await card();
     assert.notEqual(mixed.items.find((i: any) => i.sourceId === SRC)?.info, true, 'one real failure keeps it a finding');
-    assert.equal(mixed.status, 'warn');
+    // Red, not amber: chapters that keep failing are missing content (lib/health.ts SEVERITY, the fork's critical tier).
+    assert.equal(mixed.status, 'problem');
     assert.match(mixed.summary, /3 chapters across 1 source keep failing/);
   } finally {
     await q('DELETE FROM chapter_failures WHERE series_id = $1', [S]);
@@ -1530,7 +1531,8 @@ test('the numbering check names every series waiting for a numbering review, wit
     // the series was added. Reintroduce by falling back to the id (`getSource(src)?.name || src` in numberingCheck):
     // "nb-web gives ...".
     assert.match(pending.detail, /^Webtoons \(health\) gives/, 'a source that is not loaded is named as the series was added, not by its id');
-    assert.match(pending.detail, /Nothing is fetched for this series/);
+    // "downloads", not "is fetched": the 2026-10-13 vocabulary pass that said "fetched" was reverted (said.ts numbering.held).
+    assert.match(pending.detail, /Nothing downloads for this series until then/);
     assert.deepEqual(item(c, NB[1]).actions, ['renumber'], 'a remap is confirmed, never declined');
     assert.match(item(c, NB[1]).detail, /extension setting changed/);
     const journal = item(c, NB[2]);
@@ -2062,7 +2064,8 @@ test('a series whose loaded main is off or failing, with no working follower, ca
     assert.equal(item('s_fz_offcool').info, true, 'a follower in a cooldown still carries a series');
     assert.equal(item('s_fz_offcool').detail, 'primary Name fz-off switched off; still following Name fz-cool');
     assert.equal(item('s_fz_cool'), undefined, 'a main that is only cooling down is not listed');
-    assert.equal(c.status, 'warn');
+    // Red: a series that cannot update silently stops getting chapters (lib/health.ts SEVERITY, the critical tier).
+    assert.equal(c.status, 'problem');
   } finally {
     await clean();
   }
