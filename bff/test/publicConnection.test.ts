@@ -53,13 +53,16 @@ test('real cover and cached public-fetch routes cannot connect after DNS changes
   try {
     await (await import('../src/lib/migrate')).migrate();
     const id=(await q(`INSERT INTO users (username,display_name,password_hash,role) VALUES ('connection-boundary','fixture','x','user') RETURNING id`))[0].id;
+    // Only the fixture host is answered here: anything else -- the database pool opening a connection to the test DB's host
+    // under load -- goes to the real resolver, or the assertion fired inside the pool's connect and the file hung for 5 minutes.
     promises.lookup=async(name:string,options:any)=>{
-      assert.equal(name,host);checked++;
+      if(name!==host)return originalPromise(name,options);
+      checked++;
       const answer={address:checked<=2?'93.184.216.34':'127.0.0.1',family:4};
       return options?.all?[answer]:answer;
     };
     // The vulnerable default connector would resolve to this real disposable loopback socket.
-    dns.lookup=(name:string,options:any,cb:any)=>{assert.equal(name,host);rawDials++;if(typeof options==='function'){cb=options;options={};}queueMicrotask(()=>options?.all?cb(null,[{address:'127.0.0.1',family:4}]):cb(null,'127.0.0.1',4));};
+    dns.lookup=(name:string,options:any,cb:any)=>{if(name!==host)return originalLookup(name,options,cb);rawDials++;if(typeof options==='function'){cb=options;options={};}queueMicrotask(()=>options?.all?cb(null,[{address:'127.0.0.1',family:4}]):cb(null,'127.0.0.1',4));};
     syncBuiltinESMExports();
     app=(await import('fastify')).default();
     await app.register((await import('@fastify/cookie')).default);
