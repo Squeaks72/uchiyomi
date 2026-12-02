@@ -41,7 +41,11 @@ test('the Health tab: a view switch above the findings, the series view on the s
   const health = page.slice(page.indexOf('function Health()'), page.indexOf('function DesktopUpdateNote()'));
   assert.match(health, /<Segmented square label=\{tr\('Group the findings'\)\} value=\{view\} onChange=\{pickView\}/);
   assert.match(health, /\{view === 'series' && \(data\?\.bySeries\s*\? <HealthBySeries rows=\{data\.bySeries\} checks=\{checks\} \/>/);
-  assert.match(health, /\{view === 'checks' && checks\.map\(\(c\) => \{/);
+  // 2026-12-02: By check draws the cards attention first -- the ones needing a look, then the Snoozed and OK folds
+  // (lib/healthTriage.ts) -- every one through the same card.
+  assert.match(health, /\{view === 'checks' && \(\s*<>\s*\{tri\.attention\.map\(renderCard\)\}/);
+  assert.match(health, /\{showSnoozed && tri\.snoozed\.map\(renderCard\)\}/);
+  assert.match(health, /\{showOk && tri\.ok\.map\(renderCard\)\}/);
   // One query for every reader of the report on Admin, so a reader asking without the series never replaces it.
   assert.equal((page.match(/useQuery\(\{\s*queryKey: \['admin-health'\]/g) ?? []).length, 0, 'a reader of the report builds its own query');
   assert.equal((page.match(/useQuery\(healthQuery\)/g) ?? []).length, 4);

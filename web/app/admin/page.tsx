@@ -49,6 +49,8 @@ import { healthLinks } from '@/lib/healthLinks';
 import { FindMissingLink, FindSourceLink, SeriesRowTools } from '@/components/FindSourceLink';
 import { useLayer } from '@/lib/layers';
 import { HealthBySeries } from '@/components/HealthBySeries';
+import { FoldRow, HealthCardLead, LastNightStrip, hasHistory, useHealthHistory } from '@/components/HealthTriage';
+import { isSnoozed, isStale, needsLook, okRowText, rootCauseOf, snoozedRowText, snoozedUntilText, staleText, triage } from '@/lib/healthTriage';
 import { SourceStamps } from '@/components/SourceStamps';
 import { Segmented } from '@/components/settings';
 import { healthQuery, healthView, runHealthNow, setHealthView, type HealthView } from '@/lib/healthBySeries';
@@ -404,20 +406,19 @@ function Overview() {
  * that found something on a broken one.
  */
 function NeedsAttention({ health, className = '' }: {
-  health?: { generatedAt: string; checks: HealthCheck[] };
+  health?: { generatedAt: string; checks: HealthCheck[]; stale?: boolean };
   className?: string;
 }) {
-  const failing = (health?.checks ?? []).filter((c) => c.status !== 'ok');
+  // A snoozed card waits until its snooze runs out (2026-12-02); in the order Health shows them, worst first.
+  const failing = health ? triage(health.checks).attention : [];
   return (
     <div className={`card grad-border p-4 ${className}`}>
       <h2 className="mb-2 font-display text-base font-semibold">{tr('Needs attention')}</h2>
+      {health && <HealthAge health={health} />}
       {!health ? (
         <p className="text-sm text-fog-500">{tr('Checking your library…')}</p>
       ) : !failing.length ? (
-        <>
-          <p className="text-sm text-fog-200">{tr('Everything looks healthy')}</p>
-          <p className="mt-1 text-xs text-fog-500">{tr('checked {when}', { when: relativeTime(health.generatedAt) })}</p>
-        </>
+        <p className="text-sm text-fog-200">{tr('Everything looks healthy')}</p>
       ) : (
         <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-3">
           {failing.map((c) => {
@@ -441,6 +442,29 @@ function NeedsAttention({ health, className = '' }: {
         </div>
       )}
     </div>
+  );
+}
+
+/**
+ * How old the stored report is (2026-12-02): "checked 2h ago", or, past 7 hours, "Health hasn't been checked for 9 hours"
+ * with the key that checks now -- the summary job dying used to look exactly like a clean server.
+ */
+function HealthAge({ health }: { health: { generatedAt: string; stale?: boolean } }) {
+  const qc = useQueryClient();
+  const [running, setRunning] = useState(false);
+  if (!isStale(health)) {
+    return <p data-health-age className="mb-2 text-xs text-fog-400">{tr('checked {when}', { when: relativeTime(health.generatedAt) })}</p>;
+  }
+  const recheck = async () => {
+    setRunning(true);
+    try { await runHealthNow(qc); } catch { /* the stored report stays on screen */ } finally { setRunning(false); }
+    await qc.invalidateQueries({ queryKey: ['health-summary'] });
+  };
+  return (
+    <p data-health-age data-health-stale className="mb-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-amber-100">
+      <span>{staleText(health.generatedAt)}</span>
+      <button type="button" onClick={() => void recheck()} disabled={running} className="btn-key">{running ? tr('Checking…') : tr('Re-check')}</button>
+    </p>
   );
 }
 
@@ -2378,7 +2402,27 @@ function Health() {
   useEffect(() => { setView(healthView()); }, []);
   const { data, refetch } = useQuery(healthQuery);
   const checks = data?.checks || [];
-  const bad = checks.filter((c) => c.status !== 'ok').length;
+  // A snoozed card is not counted (2026-12-02): it waits in its own folded row until the snooze runs out.
+  const bad = checks.filter((c) => needsLook(c)).length;
+  // Attention first (2026-12-02, lib/healthTriage.ts): the cards that need a look, worst first; the OK and snoozed ones
+  // folded into a row each, opened on a tap. A card asked for by name (Show the card, ?section=check-…) opens its fold.
+  const tri = triage(checks);
+  const [showOk, setShowOk] = useState(false);
+  const [showSnoozed, setShowSnoozed] = useState(false);
+  const modern = hasHistory(checks);
+  const { data: history } = useHealthHistory(modern);
+  const unfold = (id: string) => {
+    if (tri.ok.some((c) => c.id === id)) setShowOk(true);
+    if (tri.snoozed.some((c) => c.id === id)) setShowSnoozed(true);
+  };
+  useEffect(() => {
+    const m = /^check-(.+)$/.exec(new URLSearchParams(location.search).get('section') ?? '');
+    if (!m || !data) return;
+    unfold(m[1]);
+    // The section arrival ran before the card existed in a fold: land on it now that it does.
+    requestAnimationFrame(() => requestAnimationFrame(() => document.getElementById(`check-${m[1]}`)?.scrollIntoView({ block: 'start' })));
+    // Once per report load, not on every fold change.
+  }, [!!data]); // eslint-disable-line react-hooks/exhaustive-deps
   // The page opens on the last stored run (no checks run on a visit). After anything on this page changes a finding -- a repair that
   // ENDED, an ignore -- and on Re-check, the checks run now: that run stores a new report and summary, and the header reads that summary.
   const qc = useQueryClient();
@@ -2399,52 +2443,13 @@ function Health() {
   const showCheck = (id: string) => {
     setFixing(false);
     if (view !== 'checks') pickView('checks');
+    unfold(id);
     setOpen(id);
     // Twice: the card is drawn by the render this very call causes (a switch back from By series draws all of them).
     requestAnimationFrame(() => requestAnimationFrame(() => document.querySelector(`[data-health-check="${CSS.escape(id)}"]`)?.scrollIntoView({ block: 'start' })));
   };
 
-  // One card per check, and a failing one earns the full width of the board -- the same severity rule the
-  // overview uses, so the shape of the panel is the verdict. The repair provider holds the live run and its
-  // history for every row, card and Fix everything's safe repair (lib/useRepairRun.tsx); the find provider
-  // (v0.49.1) follows a "Find other sources" run for the rows that offer it and for its card under the checks; the
-  // autofix provider (v0.55.0) follows Fix everything's run (lib/useAutofixRun.tsx).
-  return (
-    <RepairRunProvider onEnded={recheck}>
-    <FindRunProvider onEnded={recheck}>
-    <AutofixRunProvider onEnded={recheck}>
-      <div className="board">
-        {/* Wraps: at phone width the sentence and the keys do not fit on one line (v0.48.3). */}
-        <div className="full flex flex-wrap items-center justify-between gap-3">
-          <p role="status" className="text-xs text-fog-500">
-            {!data ? tr('Checking your library…')
-              : bad ? tr('Checks that found something: {n} of {m}', { n: bad, m: checks.length })
-              : tr('Everything looks healthy')}
-            {data && <> · {tr('checked {when}', { when: relativeTime(data.generatedAt) })}</>}
-          </p>
-          <div className="ms-auto flex flex-wrap items-center justify-end gap-2">
-            <button type="button" onClick={() => void recheck()} disabled={running} className="btn-key" data-health-recheck>
-              <IcRefresh aria-hidden width={14} height={14} />{running ? tr('Checking…') : tr('Re-check')}
-            </button>
-            {/* v0.55.0: whenever any card has a finding -- where Fix all issues' row was, which only the repair's four
-                steps could summon. */}
-            <FixEverythingKey checks={checks} onOpen={() => setFixing(true)} />
-          </div>
-        </div>
-
-        <LastFixLine />
-        <SafeRepairLine checks={checks} />
-        <RepairLiveStrip />
-
-        {/* v0.72.0 (#254): the same findings, one card per check or one per series. */}
-        <div className="full" data-health-view>
-          <Segmented square label={tr('Group the findings')} value={view} onChange={pickView}
-            options={[{ value: 'checks', label: tr('By check') }, { value: 'series', label: tr('By series') }]} />
-        </div>
-        {view === 'series' && (data?.bySeries
-          ? <HealthBySeries rows={data.bySeries} checks={checks} />
-          : <p role="status" className="full py-8 text-center text-sm text-fog-500">{tr('Checking your library…')}</p>)}
-        {view === 'checks' && checks.map((c) => {
+  const renderCard = (c: HealthCheck) => {
           const isOpen = open === c.id;
           // Notes explain important states that are deliberately not findings. A readable partial chapter, for
           // example, is absent from the active failure ledger but this note is the only place Health says where
@@ -2485,6 +2490,11 @@ function Health() {
                   </>
                 )}
               </button>
+              {/* 2026-12-02: what it means, since when, which way, who fixes it, and its main key (components/HealthTriage.tsx). */}
+              {(c.status !== 'ok' || isSnoozed(c)) && (
+                <HealthCardLead check={c} checks={checks} history={history} modern={modern}
+                  onOpen={() => setOpen(c.id)} onShow={showCheck} />
+              )}
               {c.id === 'update' && <DesktopUpdateNote />}
 
               {/* Source problems live on Sources (2026-12-02): this card says it in a line and goes there. They were in three
@@ -2501,8 +2511,10 @@ function Health() {
                 <div id={`health-${c.id}-details`} className="border-t border-ink-800/70">
                   <HealthCardActions check={c} />
                   {c.note && <p data-health-note dir="auto" className="px-4 pt-3 text-xs leading-relaxed text-fog-500">{checkNote(c)}</p>}
+                  {/* Folded under another card (the engine down, say): that card is the one to look at, not these rows. */}
+                  {rootCauseOf(c, checks) && <p className="px-4 pt-3 text-xs text-fog-300" data-health-folded>{tr('These findings come from another check. Fix that one first.')}</p>}
                   <div className="divide-y divide-ink-800/70">
-                    {c.items.map((it, i) => (
+                    {!rootCauseOf(c, checks) && c.items.map((it, i) => (
                       <HealthRow key={rowKeys[i]} rowKey={rowKeys[i]} check={c} item={it}
                         // To the chapter the finding is about, not just its series (lib/healthLinks.ts). A duplicate
                         // pair gets one per copy, each naming its copy: two bare "Open"s cannot be told apart on a
@@ -2537,7 +2549,69 @@ function Health() {
               )}
             </div>
           );
-        })}
+  };
+
+  // One card per check, and a failing one earns the full width of the board -- the same severity rule the
+  // overview uses, so the shape of the panel is the verdict. The repair provider holds the live run and its
+  // history for every row, card and Fix everything's safe repair (lib/useRepairRun.tsx); the find provider
+  // (v0.49.1) follows a "Find other sources" run for the rows that offer it and for its card under the checks; the
+  // autofix provider (v0.55.0) follows Fix everything's run (lib/useAutofixRun.tsx).
+  return (
+    <RepairRunProvider onEnded={recheck}>
+    <FindRunProvider onEnded={recheck}>
+    <AutofixRunProvider onEnded={recheck}>
+      <div className="board">
+        {/* Wraps: at phone width the sentence and the keys do not fit on one line (v0.48.3). */}
+        <div className="full flex flex-wrap items-center justify-between gap-3">
+          <p role="status" className="text-xs text-fog-500">
+            {!data ? tr('Checking your library…')
+              : bad ? tr('Checks that found something: {n} of {m}', { n: bad, m: checks.length })
+              : tr('Everything looks healthy')}
+            {data && <> · {tr('checked {when}', { when: relativeTime(data.generatedAt) })}</>}
+          </p>
+          <div className="ms-auto flex flex-wrap items-center justify-end gap-2">
+            <button type="button" onClick={() => void recheck()} disabled={running} className="btn-key" data-health-recheck>
+              <IcRefresh aria-hidden width={14} height={14} />{running ? tr('Checking…') : tr('Re-check')}
+            </button>
+            {/* v0.55.0: whenever any card has a finding -- where Fix all issues' row was, which only the repair's four
+                steps could summon. */}
+            <FixEverythingKey checks={checks} onOpen={() => setFixing(true)} />
+          </div>
+        </div>
+
+        {data && isStale(data) && (
+          <p role="alert" data-health-stale className="full rounded-xl border border-amber-400/30 bg-amber-400/10 px-4 py-2.5 text-sm text-amber-100">
+            {staleText(data.generatedAt)}. {tr('Press Re-check to check now.')}
+          </p>
+        )}
+        <LastNightStrip onShow={showCheck} />
+        <LastFixLine />
+        <SafeRepairLine checks={checks} />
+        <RepairLiveStrip />
+
+        {/* v0.72.0 (#254): the same findings, one card per check or one per series. */}
+        <div className="full" data-health-view>
+          <Segmented square label={tr('Group the findings')} value={view} onChange={pickView}
+            options={[{ value: 'checks', label: tr('By check') }, { value: 'series', label: tr('By series') }]} />
+        </div>
+        {view === 'series' && (data?.bySeries
+          ? <HealthBySeries rows={data.bySeries} checks={checks} />
+          : <p role="status" className="full py-8 text-center text-sm text-fog-500">{tr('Checking your library…')}</p>)}
+        {view === 'checks' && (
+          <>
+            {tri.attention.map(renderCard)}
+            {tri.snoozed.length > 0 && (
+              <FoldRow kind="snoozed" label={snoozedRowText(tri.snoozed.length)} open={showSnoozed} onToggle={() => setShowSnoozed(!showSnoozed)}>
+                {tri.snoozed.map((c) => `${checkTitle(c)} · ${snoozedUntilText(c.snoozedUntil)}`).join(' — ')}
+              </FoldRow>
+            )}
+            {showSnoozed && tri.snoozed.map(renderCard)}
+            {tri.ok.length > 0 && (
+              <FoldRow kind="ok" label={okRowText(tri.ok.length)} open={showOk} onToggle={() => setShowOk(!showOk)} />
+            )}
+            {showOk && tri.ok.map(renderCard)}
+          </>
+        )}
 
         <FindRunCard />
         <RepairHistory />
