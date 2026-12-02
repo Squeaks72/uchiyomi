@@ -125,7 +125,7 @@ export function ReaderKeys({ mode, keys, pad, padConnected, onKeys, onPad }: {
   return (
     <div data-reader-keys className="space-y-5">
       <section>
-        <h4 className="mb-1 text-[11px] font-semibold uppercase tracking-[0.14em] text-fog-500">{tr('Keyboard')}</h4>
+        <h4 className="mb-1 text-xs font-semibold uppercase tracking-[0.14em] text-fog-500">{tr('Keyboard')}</h4>
         <ul>
           {READER_ACTIONS.map((a) => row(
             a,
@@ -136,14 +136,14 @@ export function ReaderKeys({ mode, keys, pad, padConnected, onKeys, onPad }: {
             tr('Press a key…'),
           ))}
         </ul>
-        <p className="mt-1 text-[11px] leading-snug text-fog-500">{tr('Esc always leaves the reader, or closes what is open over it. Tab is never bound.')}</p>
+        <p className="mt-1 text-xs leading-snug text-fog-500">{tr('Esc always leaves the reader, or closes what is open over it. Tab is never bound.')}</p>
       </section>
 
       <section>
-        <h4 className="mb-1 text-[11px] font-semibold uppercase tracking-[0.14em] text-fog-500">{tr('Controller')}</h4>
+        <h4 className="mb-1 text-xs font-semibold uppercase tracking-[0.14em] text-fog-500">{tr('Controller')}</h4>
         {/* Said plainly: on a plain-http address the browser offers no controller at all, whatever is plugged in. */}
         {!secure ? (
-          <p className="text-[11px] leading-snug text-fog-400">{tr('A controller works only on a secure (https) address.')}</p>
+          <p className="text-xs leading-snug text-fog-400">{tr('A controller works only on a secure (https) address.')}</p>
         ) : (
           <>
             <ul>
@@ -156,12 +156,12 @@ export function ReaderKeys({ mode, keys, pad, padConnected, onKeys, onPad }: {
                 tr('Press a button…'),
               ))}
             </ul>
-            {!padConnected && <p className="mt-1 text-[11px] leading-snug text-fog-500">{tr('Connect a controller and press any of its buttons.')}</p>}
+            {!padConnected && <p className="mt-1 text-xs leading-snug text-fog-500">{tr('Connect a controller and press any of its buttons.')}</p>}
           </>
         )}
       </section>
 
-      {note && <p role="status" className="text-[11px] text-fog-300">{note}</p>}
+      {note && <p role="status" className="text-xs text-fog-300">{note}</p>}
       <button type="button" onClick={() => { setNote(null); setWaitKey(null); setWaitPad(null); onKeys({}); onPad({}); }} className="btn-key">
         {tr('Reset to defaults')}
       </button>

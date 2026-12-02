@@ -608,5 +608,5 @@ test('a sheet on a page with the bottom nav clears it; only the reader\'s sheets
   assert.match(code(read('components/ui.tsx')), /<div\s+ref=\{panelRef\}/, 'the measured element is not the sheet\'s panel');
   const rs = code(read('components/ReaderSettings.tsx'));
   assert.match(rs, /useLayer\('dialog', true, \{ ref: panelRef \}\);/, 'the reader settings sheet is not measured');
-  assert.match(rs, /<motion\.div\s+ref=\{panelRef\}\s+initial=\{\{ y: '100%' \}\}/, 'the measured element is not the settings panel');
+  assert.match(rs, /<div\s+ref=\{panelRef\}\s+role="dialog"/, 'the measured element is not the settings panel');
 });

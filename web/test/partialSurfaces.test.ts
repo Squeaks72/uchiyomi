@@ -38,8 +38,8 @@ test('the reader captions a missing page in both renderers, and the caption is n
   // too. The guard followed the code: the column hands each row its source's name, and the row draws the caption.
   const rowFile = code(read('components/ReaderPage.tsx'));
   const vertical = between(src, "{prefs.mode === 'vertical' ? (", 'hide-scrollbar flex h-screen-d snap-x', 'the vertical renderer');
-  // `<AnimatePresence>` is where the chrome starts; the CHROME comment itself is stripped with the rest.
-  const paged = between(src, 'hide-scrollbar flex h-screen-d snap-x', '<AnimatePresence>', 'the paged renderer');
+  // `{chrome && (` is where the chrome starts (it was `<AnimatePresence>` until the bars lost their motion, 2026-12-02).
+  const paged = between(src, 'hide-scrollbar flex h-screen-d snap-x', '{chrome && (', 'the paged renderer');
   const row = between(rowFile, 'export const ReaderPageRow = memo(', '\n});\n', 'ReaderPageRow');
   assert.match(vertical, /<ReaderPageRow [\s\S]*?missingSource=\{p\.missing \? sourceNameOf\(chapters\[p\.ci\]\?\.sourceId\) : null\}/, 'the vertical column does not name the source to a missing page\'s row');
   assert.match(row, /item\.missing && !collapsed && <MissingCaption number=\{item\.number\} source=\{missingSource\} \/>/, 'the vertical column draws no caption on a missing page');

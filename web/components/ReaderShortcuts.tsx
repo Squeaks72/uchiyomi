@@ -1,6 +1,5 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
-import { motion } from 'framer-motion';
 import { t as tr } from '@/lib/i18n';
 import { useLayer } from '@/lib/layers';
 import { READER_ACTIONS, type KeyMap } from '@/lib/readerKeys';
@@ -50,8 +49,10 @@ export function ReaderShortcuts({ keyMap, onClose }: { keyMap: KeyMap; onClose: 
     return () => opener?.focus?.();
   }, []);
   const bound = READER_ACTIONS.filter((a) => a !== 'exit' && keyMap[a].length > 0);
+  // Space starts auto-scroll only when no reader action has it (R1): by default it turns the page, and is listed there.
+  const spaceFree = !READER_ACTIONS.some((a) => keyMap[a].includes('Space'));
   return (
-    <motion.div className="fixed inset-0 z-50 grid place-items-center px-4" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
+    <div className="fixed inset-0 z-50 grid place-items-center px-4">
       <div className="absolute inset-0 bg-black/60" onClick={onClose} />
       <div ref={panelRef} role="dialog" aria-modal="true" aria-label={tr('Keyboard shortcuts')} tabIndex={-1} data-lenis-prevent
         className="relative max-h-[85dvh] w-full max-w-md overflow-y-auto overscroll-contain rounded-3xl border border-ink-700 bg-ink-900/95 px-5 py-4 backdrop-blur-xl focus-visible:outline-none">
@@ -62,15 +63,15 @@ export function ReaderShortcuts({ keyMap, onClose }: { keyMap: KeyMap; onClose: 
         <ul className="divide-y divide-ink-800">
           {bound.map((a) => <Line key={a} caps={keyMap[a].map(capLabel)} label={actionLabel(a)} />)}
           <Line caps={[capLabel('Escape')]} label={actionLabel('exit')} />
-          <Line caps={[capLabel('Space'), 'K']} label={tr('Start, pause or resume auto-scroll')} />
+          <Line caps={spaceFree ? [capLabel('Space'), 'K'] : ['K']} label={tr('Start, pause or resume auto-scroll')} />
           <Line caps={['J', 'L', '←', '→']} label={tr('Back or forward 10 seconds, or a page when paged')} />
           <Line caps={['<', '>']} label={tr('Slower or faster')} />
           <Line caps={['?']} label={tr('Show this list')} />
         </ul>
-        <p className="mt-3 text-[11px] leading-snug text-fog-500">
+        <p className="mt-3 text-xs leading-snug text-fog-500">
           {tr('With the mouse: double-click zooms in and out. Change the keys in Reader settings.')}
         </p>
       </div>
-    </motion.div>
+    </div>
   );
 }

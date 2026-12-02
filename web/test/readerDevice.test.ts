@@ -80,7 +80,9 @@ test('the colour filter is on the page images, never on the column, the track or
   const page = code(read('app/reader/page.tsx'));
   assert.match(page, /<div className="mx-auto" style=\{\{ width: colW \|\| '100%', filter: themeFilter \}\}>/, 'the column\'s filter is no longer the theme alone');
   // The theme is drawn into the pages by the server when it can be (bff lib/pageTone.ts); the column's filter is the theme otherwise.
-  assert.match(page, /const themeFilter = serverTone \? undefined : THEME_FILTER\[prefs\.theme\];/, 'the column\'s filter is no longer the theme');
+  // Page tone (lib/readerTone.ts, 2026-12-02): under this device's Invert or E-ink no theme is drawn (drawnTheme).
+  assert.match(page, /const shownTheme = drawnTheme\(prefs\.theme, device\.colorFilter\);/, 'the theme is drawn under a device filter');
+  assert.match(page, /const themeFilter = serverTone \? undefined : THEME_FILTER\[shownTheme\];/, 'the column\'s filter is no longer the theme');
   assert.match(page, /className=\{`hide-scrollbar flex h-screen-d snap-x snap-mandatory overflow-y-hidden [^`]*`\} style=\{\{ filter: themeFilter \}\}/, 'the track\'s filter is no longer the theme alone');
   assert.doesNotMatch(page, /THEME_FILTER\[[^\]]+\][^}]*COLOR_FILTER|COLOR_FILTER[^}]*THEME_FILTER/, 'the colour filter is laid over a container with the theme');
   const img = code(read('components/ReaderPage.tsx'));
@@ -117,7 +119,8 @@ test('the column width narrows the reader\'s column, and its row says it is this
   // Reintroduce the measure without it: the slider moves and the column does not.
   assert.match(code(read('app/reader/page.tsx')), /const base = \(prefs\.fitWidth \? Math\.min\(w, 860\) : w\) \* \(device\.columnWidth \/ 100\);/);
   const sheet = code(read('components/ReaderSettings.tsx'));
-  assert.match(sheet, /label=\{`\$\{tr\('Column width'\)\} · \$\{tr\('This device'\)\} · \$\{device\.columnWidth\}%`\}/);
+  // Its row is tagged where it is kept (2026-12-02: a "This device" tag beside the name, not in it).
+  assert.match(sheet, /<Row label=\{`\$\{tr\('Column width'\)\} · \$\{device\.columnWidth\}%`\} scope="device">/);
   assert.match(sheet, /onChange=\{\(e\) => setDevice\(\{ columnWidth: Number\(e\.target\.value\) \}\)\}/);
   assert.doesNotMatch(sheet, /readerWidth|useReaderWidth/, 'a second store for one device setting');
 });

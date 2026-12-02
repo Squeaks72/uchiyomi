@@ -193,38 +193,24 @@ test("the reader's cover washes are its look by default, and only their own swit
   assert.ok(guard > 0 && /^\{prefs\.coverEdges && \(\s*<>\s*$/.test(src.slice(guard, at)), 'the washes are shown on something other than their own switch');
 });
 
-test("the reader's bars leave no gap at the screen edge while they bounce in (#170)", async () => {
-  // The bars come in on framer's default spring for `y`, which overshoots -- about 8 px around 170 ms from 64 px out --
-  // and the gradient moved with them, so for that moment the page showed through between the screen edge and the bar,
-  // unshaded, behind a hard line. Each bar's dark pane runs on past its edge instead, in the gradient's own starting
-  // colour, at least as far as the spring overshoots; at rest it is off screen. The spring is framer's own, asked here
-  // rather than copied, so an upgrade that bounces further fails this instead of opening the gap again. The look
-  // stays: the bars keep the default spring. Reintroduce by dropping the top bar's `before:` pane: "the top bar's dark
-  // pane does not reach past the screen edge" fails.
-  const { getDefaultTransition, spring } = await import('framer-motion');
+test("the reader's bars appear without motion, and their dark panes still reach past the screen edge (#170)", () => {
+  // 2026-12-02: the bars no longer slide in on framer's spring -- the app has no motion. Each bar's dark pane still runs on
+  // past its edge in the gradient's own starting colour, so nothing of the page shows between the screen edge and the bar.
+  // Reintroduce the slide (`<motion.header initial=`): "the reader's top bar moves" fails; drop the top bar's `before:`
+  // pane: "the top bar's dark pane does not reach past the screen edge" fails.
   const src = code(read('app/reader/page.tsx'));
+  assert.doesNotMatch(src, /from 'framer-motion'/, 'the reader imports framer-motion again');
   for (const [tag, name, side, edge] of [['header', 'top', 'before', 'bottom-full'], ['footer', 'bottom', 'after', 'top-full']] as const) {
-    const s = src.indexOf(`<motion.${tag} initial=`);
-    assert.ok(s > 0, `the reader's ${name} bar moved`);
-    const open = src.slice(s, src.indexOf('className="', s));
+    assert.doesNotMatch(src, new RegExp(`<motion\\.${tag}\\b`), `the reader's ${name} bar moves`);
+    const s = src.indexOf(`<${tag}\n`);
+    assert.ok(s > 0, `the reader's ${name} bar is gone`);
     const classes = /className="([^"]*)"/.exec(src.slice(s))![1].split(/\s+/);
-    assert.doesNotMatch(open, /transition=/, `the ${name} bar no longer comes in on the default spring`);
-    const from = Number(/initial=\{\{ y: (-?\d+)/.exec(open)?.[1]);
-    assert.ok(from && Math.sign(from) === (name === 'top' ? -1 : 1), `the ${name} bar no longer slides in from its edge`);
-    const motion = spring({ keyframes: [from, 0], ...getDefaultTransition('y', { keyframes: [from, 0] }) });
-    let over = 0;
-    for (let ms = 0; ms <= 2000; ms++) over = Math.max(over, -Math.sign(from) * motion.next(ms).value);
-    assert.ok(over > 1, `the spring no longer overshoots (${over.toFixed(2)} px): this guard measures nothing now`);
     for (const c of ['absolute', 'inset-x-0', edge, 'bg-black/90']) {
       assert.ok(classes.includes(`${side}:${c}`), `the ${name} bar's dark pane does not reach past the screen edge (no ${side}:${c})`);
     }
     assert.ok(classes.includes('from-black/90'), `the ${name} bar's gradient no longer starts at black/90, the pane's colour`);
-    const h = classes.map((c) => new RegExp(`^${side}:h-(\\d+)$`).exec(c)).find(Boolean);
-    assert.ok(h && Number(h[1]) * 4 >= over, `the ${name} bar's pane (${h ? Number(h[1]) * 4 : 0} px) is shorter than the spring's ${over.toFixed(1)} px overshoot`);
   }
 });
-
-/* ================================================================ what the switch turns off */
 
 test('the Reduce effects rules are unlayered and turn off the fx layers, every backdrop blur and the shimmer', () => {
   // ⚠️ Unlayered is the load-bearing part. Tailwind v4 emits the 56 `backdrop-blur-*` utilities inside

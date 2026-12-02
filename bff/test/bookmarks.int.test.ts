@@ -152,6 +152,27 @@ test('page bookmarks', { skip }, async (t) => {
       assert.equal((await kind('chapter')).length, 0);
     });
 
+    // 2026-12-02: the reader's offline outbox (web lib/bookmarkOutbox.ts) sends a star with when it was made, and an
+    // un-star with `before`, so an un-star sent late does not remove a star set again afterwards on another device.
+    await t.test('a star sent late keeps its time, and a late un-star does not remove a newer star', async () => {
+      const made = Date.now() - 3_600_000;
+      assert.equal((await app.inject({ method: 'PUT', url: `/api/bookmarks/b_${OPEN}/21`, headers: auth, payload: { at: made } })).statusCode, 200);
+      const [row] = await q<{ created_at: Date }>('SELECT created_at FROM bookmarks WHERE book_id = $1 AND page = 21', [`b_${OPEN}`]);
+      assert.ok(Math.abs(new Date(row.created_at).getTime() - made) < 1000, 'the star was stored as made on arrival, not when made');
+      // A clock running ahead is held to now.
+      await app.inject({ method: 'PUT', url: `/api/bookmarks/b_${OPEN}/22`, headers: auth, payload: { at: Date.now() + 86_400_000 } });
+      const [ahead] = await q<{ created_at: Date }>('SELECT created_at FROM bookmarks WHERE book_id = $1 AND page = 22', [`b_${OPEN}`]);
+      assert.ok(new Date(ahead.created_at).getTime() <= Date.now() + 1000, 'a bookmark was stamped in the future');
+      // An un-star from before the star was set: the star stays.
+      const old = await app.inject({ method: 'DELETE', url: `/api/bookmarks/b_${OPEN}/21?before=${made - 60_000}`, headers: auth });
+      assert.equal(old.statusCode, 200);
+      assert.equal((await q('SELECT 1 FROM bookmarks WHERE book_id = $1 AND page = 21', [`b_${OPEN}`])).length, 1, 'a stale un-star removed a newer star');
+      // An un-star from after it: gone.
+      await app.inject({ method: 'DELETE', url: `/api/bookmarks/b_${OPEN}/21?before=${Date.now()}`, headers: auth });
+      await app.inject({ method: 'DELETE', url: `/api/bookmarks/b_${OPEN}/22`, headers: auth });
+      assert.equal((await q('SELECT 1 FROM bookmarks WHERE book_id = $1 AND page IN (21, 22)', [`b_${OPEN}`])).length, 0);
+    });
+
     await t.test('a book that does not exist is a 404, not a crash', async () => {
       assert.equal((await put('b_nope', 1)).statusCode, 404);
     });
