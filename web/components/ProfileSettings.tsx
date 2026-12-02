@@ -219,6 +219,9 @@ function NotificationsPane() {
               ['autofix', tr('Nightly fixes that need you'), tr('The nightly Fix everything left cards only you can decide.')],
               ['notify', tr('Notification targets switched off'), tr('A webhook or email target turned off after failing.')],
               ['requests', tr('Series requests'), tr('A reader asked for a series the library does not have.')],
+              ['health', tr('Health got worse'), tr('A Health check turned amber or red, or found clearly more than before.')],
+              ['nightly', tr('Nightly run problems'), tr('The nightly repair failed, was interrupted, is overdue, or ran the safe repair because no backup was recent.')],
+              ['engine', tr('Extension engine'), tr('The extension engine stopped answering, and when it is back.')],
             ] as const).map(([tag, label, help]) => (
               <SwitchRow key={tag} id={`health-push-${tag}`} label={label} help={help} on={!healthOff.includes(tag)} onChange={saveHealthPush(tag)} />
             ))}

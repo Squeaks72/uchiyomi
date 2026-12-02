@@ -53,8 +53,12 @@ import { behindCount, finishDownloadsOn, nextCooldownEnd as finishCooldownEnd, w
 import { refreshMissingRadars } from './lib/releaseRadar';
 import { purgeRecycled } from './lib/unmapped';
 import { runSync } from './lib/bookorbitSync';
-import { runRepair, setRepairNext, REPAIR_HOURS, repairHourOf } from './lib/repair';
-import { AFTER_NIGHTLY_AUTOFIX, autofixSettled, closeInterruptedAutofix, startAutofix } from './lib/autofix';
+import { runRepair, setRepairNext, REPAIR_HOURS, repairHourOf, recordNightlyEnd, type NightlyGate, type RepairResult } from './lib/repair';
+import { checkNightly, engineWatchTick } from './lib/healthAlerts';
+import { backupWithin, BACKUP_WARN_H, jobClocks } from './lib/healthExtra';
+import { extensionEngineCheck } from './lib/engineHealth';
+import { engineState } from './lib/sources/suwayomi/engineState';
+import { AFTER_NIGHTLY_AUTOFIX, autofixSettled, autofixState, closeInterruptedAutofix, startAutofix } from './lib/autofix';
 import { startArchive } from './lib/archive';
 import { startHeroWarmup } from './lib/autoHero';
 import { closeInterruptedFindRuns, findSettledWithin } from './lib/findSources';
@@ -536,7 +540,7 @@ async function main() {
         const bad = h.status === 'problem' || h.status === 'warn';
         if (lastBad === null ? bad : bad !== lastBad) {
           await notifyAdmins(
-            bad ? 'Cloudflare solver needs attention' : 'Cloudflare solver recovered',
+            bad ? 'Cloudflare helper needs attention' : 'Cloudflare helper recovered',
             h.summary,
             '/admin/',
             'solver',
@@ -567,6 +571,35 @@ async function main() {
   }
 
   /**
+   * The nightly's clock for the alerts (lib/healthAlerts.ts checkNightly): its last end and interval, null while it is
+   * switched off.
+   */
+  const nightlyAlerts = async () => {
+    const clock = (await jobClocks().catch(() => [])).find((j) => j.id === 'repair');
+    await checkNightly(clock ? { lastEnd: clock.last, everyMs: clock.everyMs, running: !!clock.running } : null);
+  };
+
+  /**
+   * The extension engine's watch (2026-12-02, lib/healthAlerts.ts engineWatchTick): the solver's watch above, for the
+   * engine -- a push when it stops answering or starts refusing Uchiyomi, and when it is back, under the admins' 'engine'
+   * switch. Every fifteen minutes: one memoised probe (lib/extensionEngine.ts engineProbe). The first look after a boot
+   * counts as a change when the engine is already down.
+   */
+  if (suwayomiConfigured()) {
+    const QUARTER = 15 * 60 * 1000;
+    const tick = async () => {
+      try {
+        const c = await extensionEngineCheck();
+        await engineWatchTick(suwayomiConfigured() ? engineState() : null, c?.summary ?? '');
+      } catch (e) {
+        app.log.error(e as any);
+      }
+      setTimeout(tick, QUARTER).unref();
+    };
+    setTimeout(tick, firstRunFloor(10 * 60 * 1000, 'solverHealth')).unref();
+  }
+
+  /**
    * The header's view of the Health page (#101, lib/healthSummary.ts): the checks run here every six hours so
    * an admin's header can say "something needs attention" without the page ever having been opened -- which
    * is the whole point, since the page only speaks to somebody who already went to look. Every six hours is
@@ -581,6 +614,10 @@ async function main() {
       } catch (e) {
         app.log.warn(`health summary: ${(e as Error)?.message || e}`);
       }
+      // 2026-12-02 (lib/healthAlerts.ts): a nightly that failed, was interrupted (told at the first refresh after the
+      // restart that cut it off) or is overdue is pushed to the admins, each once. The refresh itself pushes what got worse.
+      await nightlyAlerts();
+      await stampRun('healthSummary');
       setTimeout(tick, SIX_HOURS).unref();
     };
     setTimeout(tick, firstRunFloor(20 * 60 * 1000, 'healthSummary')).unref();
@@ -778,6 +815,21 @@ async function main() {
       let next = REPAIR_HOURS * 60 * 60 * 1000;
       try {
         const s = await pool.query('SELECT repair_enabled, nightly_mode FROM server_settings WHERE id = 1');
+        // The safety gate (2026-12-02): Fix everything merges, deletes and renumbers, which nothing undoes, and it runs
+        // with nobody watching. Only after a backup that succeeded in the last 26 hours; otherwise the safe repair runs
+        // in its place and says why (RepairResult.gate), and the admins are told (lib/healthAlerts.ts checkNightly).
+        let gate: NightlyGate | null = null;
+        const chosen: unknown = s.rows[0]?.nightly_mode;
+        if (s.rows[0]?.repair_enabled !== false && chosen === 'autofix') {
+          const b = await backupWithin(BACKUP_WARN_H).catch(() => ({ ok: false, lastGood: null }));
+          if (!b.ok) {
+            gate = {
+              lastBackup: b.lastGood ? new Date(b.lastGood).toISOString() : null,
+              reason: `The nightly is set to Fix everything, but no backup succeeded in the last ${BACKUP_WARN_H} hours, so the safe repair ran instead: nothing that cannot be undone.`,
+            };
+            app.log.warn(`repair: no backup in the last ${BACKUP_WARN_H} h, so the nightly runs the safe repair instead of Fix everything`);
+          }
+        }
         if (s.rows[0]?.repair_enabled === false) {
           app.log.info('repair: switched off in settings, nothing to do');
         } else if (runtime.updating && runtime.finishing) {
@@ -789,7 +841,7 @@ async function main() {
         } else if (runtime.updating) {
           app.log.info('repair: a chapter sweep is running, trying again in 10 minutes');
           next = 10 * 60 * 1000;
-        } else if (s.rows[0]?.nightly_mode === 'autofix') {
+        } else if (s.rows[0]?.nightly_mode === 'autofix' && !gate) {
           // v0.55.0: Admin → Settings chose Fix everything for the nightly (lib/autofix.ts), as if an admin had pressed it
           // on Health, with nobody's name on it -- the background view that sees everything, as the scanner's. Read every
           // tick, so the choice applies to the next night without a restart. Beside a repair, a Find or another Fix
@@ -801,9 +853,13 @@ async function main() {
           } else {
             await autofixSettled();
             // v0.60.1: then the repair steps Fix everything does not drive itself (lib/autofix.ts AFTER_NIGHTLY_AUTOFIX),
-            // as the plain nightly would have run them. A partial run: its own Tasks card, and repair_last_run left alone.
+            // as the plain nightly would have run them. A partial run: its own Tasks card.
             const rest = runRepair(app.log, { only: [...AFTER_NIGHTLY_AUTOFIX] });
-            if (rest) await rest;
+            const restResult: RepairResult | null = rest ? await rest.catch(() => null) : null;
+            // 2026-12-02: and the nightly's end is kept where a full repair's is (repair_last_run / repair_last_result), with
+            // how the Fix everything run ended beside the follow-up's result (lib/repair.ts recordNightlyEnd).
+            const last = (await autofixState().catch(() => null))?.last;
+            await recordNightlyEnd(restResult, last ? { runId: last.id, status: last.status } : null);
           }
         } else if (runtime.autofixing) {
           app.log.info('repair: Fix everything is running, trying again in 10 minutes');
@@ -811,7 +867,7 @@ async function main() {
         } else {
           // No opts at all: an automatic run honours the switch (checked again inside the job) and audits
           // with a null user, which is what tells the Activity feed nobody pressed anything.
-          const run = runRepair(app.log);
+          const run = runRepair(app.log, gate ? { gate } : {});
           if (run) await run;
           else app.log.info('repair: the previous run is still going, skipping this tick');
         }
@@ -819,6 +875,8 @@ async function main() {
         // Outside the re-arm below, so a run that threw does not end the schedule.
         app.log.error(e as any);
       }
+      // A nightly that failed or was gated is told about now, not at the next Health refresh (lib/healthAlerts.ts).
+      await nightlyAlerts().catch(() => {});
       // With a repair hour set the next run is that hour, read now so a change needs no restart. Told to the Health page
       // and the Tasks row ("next run in 21 h") every time the timer is armed.
       const atHour = await hourDelay().catch(() => null);

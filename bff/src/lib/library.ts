@@ -877,6 +877,9 @@ export const lastScanFailure = (): { at: string; message: string } | null => las
 const tracked = (run: Promise<ScanResult>): Promise<ScanResult> => run
   .catch((e: unknown) => {
     lastFailure = { at: new Date().toISOString(), message: (e as Error)?.message || String(e) };
+    // Kept in server_settings too (2026-12-02): Health's Library scan card read memory alone, so a restart turned a failed
+    // scan back into "no scan has run since the server started". Best effort.
+    void q('UPDATE server_settings SET scan_last_failure = $1::jsonb WHERE id = 1', [JSON.stringify(lastFailure)]).catch(() => {});
     throw e;
   })
   .finally(() => { progress = null; });
@@ -1296,6 +1299,8 @@ async function scanOnce(): Promise<ScanResult> {
     sharedIds: walks.reduce((n, w) => n + w.sharedIds, 0), removed,
     ...(meeting ? { nested: { root: meeting.label, folder: meeting.met! } } : {}),
   };
+  // The report a restart reads back (Health's Library scan card, lib/health.ts libraryScan), and the failure it ends.
+  await q('UPDATE server_settings SET scan_last_result = $1::jsonb, scan_last_failure = NULL WHERE id = 1', [JSON.stringify(lastScan)]).catch(() => {});
   if (loud.length) console.warn(`[scan] ${loud.length} folder(s) or file(s) were left out by the walk; Admin → Health → Library scan lists them`);
   if (skippedTotal) console.warn(`[scan] ${skippedTotal} folder(s) could not be indexed; Admin → Health → Library scan lists them`);
   return { series: seenFolders.size, books: nBooks, ms, skipped: skippedTotal };

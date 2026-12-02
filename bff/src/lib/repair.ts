@@ -291,11 +291,31 @@ export interface RepairOpts {
    * failing, switched off or cooling down -- and re-checks their series; nothing is audited as a repair.
    */
   autofix?: true;
+  /**
+   * 2026-12-02, the nightly's safety gate (server.ts): the nightly was set to Fix everything, and this safe repair ran in
+   * its place because no backup succeeded recently enough. Carried into the result, so the run's record, the Tasks line
+   * and the nightly push (lib/healthAlerts.ts) say why.
+   */
+  gate?: NightlyGate;
+}
+
+export interface NightlyGate {
+  /** The newest good backup (ISO), null for none. */
+  lastBackup: string | null;
+  /** Why, in a sentence: what the run record and the Tasks line say. */
+  reason: string;
 }
 
 export interface RepairResult {
   ok: true;
   ms: number;
+  /**
+   * The nightly's safety gate turned Fix everything into this safe repair (RepairOpts.gate): `gate` is 'backup' (the one
+   * gate there is), `gateReason` the sentence, `gateLastBackup` the newest good backup (ISO) or null.
+   */
+  gate?: 'backup';
+  gateReason?: string;
+  gateLastBackup?: string | null;
   /** Echoed when the caller asked for a subset, so the Tasks panel can say which run this was. */
   only?: RepairStep[];
   /** Chapter files whose page count was stamped this run (0 counts as counted: see lib/pageCount.ts). */
@@ -2231,7 +2251,7 @@ export async function repairLibrary(log?: Log, opts: RepairOpts = {}): Promise<R
   // The switch is honoured only for a run nobody asked for (see RepairOpts.userId).
   if (opts.userId === undefined) {
     const on = await one<{ on: boolean }>('SELECT repair_enabled AS "on" FROM server_settings WHERE id = 1').catch(() => null);
-    if (on?.on === false) return { ...r, ms: Date.now() - t0, skipped: 'disabled' };
+    if (on?.on === false) return { ...r, ms: Date.now() - t0, skipped: 'disabled', ...gateFields(opts.gate) };
   }
 
   const want = (s: RepairStep) => !opts.only?.length || opts.only.includes(s);
@@ -2304,7 +2324,10 @@ export async function repairLibrary(log?: Log, opts: RepairOpts = {}): Promise<R
   }
 
   here(null);
-  const out: RepairResult = { ...r, ms: Date.now() - t0, ...(stopped ? { stopped } : {}), ...(emptied ? { emptyFoldersRemoved: emptied } : {}) };
+  const out: RepairResult = {
+    ...r, ms: Date.now() - t0, ...(stopped ? { stopped } : {}), ...(emptied ? { emptyFoldersRemoved: emptied } : {}),
+    ...gateFields(opts.gate),
+  };
   if (live) live.notes = notes;
   // Fix everything audits its own run (`library.autofix`): its passes through these steps are parts of it.
   if (opts.autofix) return out;
@@ -2364,6 +2387,22 @@ export async function repairForAutofix(log: Log | undefined, opts: Omit<RepairOp
  * client can tell when ITS run ended -- even a 5 ms one it never saw running -- from the status route's
  * `last` and `recent`. Every run is recorded in repair_runs; only a full one moves the Tasks line.
  */
+/** A gated run's result fields (RepairResult.gate). */
+const gateFields = (g: NightlyGate | undefined) => (g ? { gate: 'backup' as const, gateReason: g.reason, gateLastBackup: g.lastBackup } : {});
+
+/**
+ * The end of a NIGHTLY Fix everything, where a full repair's end is kept (2026-12-02, the Health review's C6): a nightly
+ * set to Fix everything never wrote repair_last_run, so it read 2026-10-18 on a server that repaired every night, and
+ * anything showing "last repair" from it was wrong. `r` is the follow-up repair of the steps Fix everything does not drive
+ * (null when it could not start); `autofix` the run's id and how it ended. Never throws.
+ */
+export async function recordNightlyEnd(r: RepairResult | null, autofix: { runId: string; status: string } | null): Promise<void> {
+  const result = { ...(r ?? {}), ...(autofix ? { autofix } : {}) };
+  repairState.finishedAt = Date.now();
+  repairState.lastResult = result as RepairResult;
+  await q('UPDATE server_settings SET repair_last_run = now(), repair_last_result = $1::jsonb WHERE id = 1', [JSON.stringify(result)]).catch(() => {});
+}
+
 export function runRepair(log?: Log, opts: RepairOpts = {}): Promise<RepairResult> | false {
   // v0.55.0: never beside Fix everything either, which drives these very steps itself (repairForAutofix). Reintroduce by
   // dropping `runtime.autofixing`: "one Fix everything at a time, and never beside a repair" in autofix.int.test.ts

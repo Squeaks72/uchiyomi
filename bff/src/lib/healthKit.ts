@@ -50,3 +50,13 @@ export function withAll<C extends HealthCheck>(check: C, all: readonly HealthIte
 
 /** A check's full list: what `withAll` kept, else the rows it sends (a check that never cuts). */
 export const allRows = (c: HealthCheck): readonly HealthItem[] => c[ALL_ROWS] ?? c.items;
+
+/**
+ * The card a row's finding really belongs to (2026-12-02, root-cause grouping, lib/healthRootCause.ts): a frozen series
+ * whose only reason is the extension engine not answering is the engine's finding, not one of 373 red rows of its own.
+ * A symbol, like ALL_ROWS: it never goes on the wire and is read before the report is stored.
+ */
+export const CAUSED_BY: unique symbol = Symbol('the check whose finding this row really is');
+
+/** The cards lib/healthExtra.ts adds (2026-12-02). Here, in the leaf module, because lib/health.ts lists them as it loads. */
+export const EXTRA_CHECKS = ['backups', 'db-disk', 'db-errors', 'jobs', 'alerts', 'bookorbit', 'files-present'] as const;
