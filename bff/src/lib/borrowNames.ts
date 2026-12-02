@@ -124,7 +124,12 @@ export async function borrowNamesFor(seriesId: string, opts: { now?: number; for
     'SELECT number::float8 AS number, title FROM series_listing WHERE series_id = $1', [seriesId]).catch(() => []);
   // Fork: chapters the listing has (not downloaded) whose own source only says "Chapter 4": named too, in
   // series_borrowed_names, which the listing shows while its own title stays a bare number.
-  const genericListed = listedRows.filter((r) => isGenericName(r.title, Number(r.number))).map((r) => Number(r.number));
+  // Only the numbers no live chapter holds: a downloaded chapter is named on its own row above (chapter_name), so an
+  // overlay row for it too counted every downloaded chapter twice in `named`. Reintroduce by dropping the `held`
+  // filter: "names come from a donor..." in borrowNames.int.test.ts reads 24 named for 12 chapters.
+  const held = new Set(books.filter((b) => !b.range).map((b) => Number(b.number)));
+  const genericListed = listedRows.filter((r) => isGenericName(r.title, Number(r.number)) && !held.has(Number(r.number)))
+    .map((r) => Number(r.number));
   if (!nameless.length && !genericListed.length) return { named: 0, why: 'nothing_to_do' };
   const listed = [...new Set(listedRows.map((r) => Number(r.number)))];
   const numbers = [...new Set([...books.map((b) => Number(b.number)), ...listed])].filter((n) => Number.isFinite(n));
