@@ -12,6 +12,7 @@ import { msgOf } from '@/components/ConfirmDialog';
 interface View {
   configured: boolean; enabled: boolean; url: string; username: string; pathPrefix: string; hasPassword: boolean; hasDb: boolean;
   lastRun: string | null; lastError: string | null; running: boolean;
+  members?: { username: string; bo_username: string; enabled: boolean; last_run: string | null; last_error: string | null }[];
   lastResult: { pushed: number; pulled: number; skipped: number; superseded: number; full: boolean } | null;
 }
 const KEY = ['admin-bookorbit-sync'];
@@ -88,6 +89,20 @@ export function BookOrbitSync() {
         <button className="chip text-xs disabled:opacity-50" disabled={dirty || !!busy || !data.hasPassword || !data.hasDb} onClick={test}>{busy === 'test' ? tr('Testing…') : tr('Test connection')}</button>
         <button className="chip text-xs disabled:opacity-50" disabled={dirty || !!busy || !data.enabled} onClick={run}>{busy === 'run' ? tr('Syncing…') : tr('Sync everything now')}</button>
       </div>
+      <p className="max-w-prose text-xs text-fog-500">
+        {tr('This is the server\'s link: its address, database and folder are used for everyone. Each member links their own BookOrbit login in Profile → Connections.')}
+      </p>
+      {!!data.members?.length && (
+        <ul className="space-y-1 text-xs text-fog-400">
+          {data.members.map((m) => (
+            <li key={m.username}>
+              <span className="text-fog-200">{m.username}</span> · {tr('as {name} in BookOrbit', { name: m.bo_username || '?' })} ·{' '}
+              {!m.enabled ? tr('paused') : m.last_error ? <span className="text-amber-300">{tr('failing: {error}', { error: m.last_error })}</span>
+                : m.last_run ? tr('checked {when}', { when: relativeTime(m.last_run) }) : tr('waiting for the first check')}
+            </li>
+          ))}
+        </ul>
+      )}
       {data.enabled && (
         <p className={`text-xs ${data.lastError ? 'text-amber-300' : 'text-fog-500'}`}>
           {data.lastError

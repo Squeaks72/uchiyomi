@@ -14,6 +14,7 @@ import { Row, Section, SETTINGS_GRID, SwitchRow } from '@/components/settings';
 import { isDesktop } from '@/lib/desktop';
 import { connectProblem, testProblem, testSaid, tokenFromPaste, tokenSource, type TestResult } from '@/lib/trackerHelp';
 import { ExternalReaderSettings } from '@/components/ExternalReaderSettings';
+import { ProfileBookOrbit } from '@/components/ProfileBookOrbit';
 import { PLAN_ON_ADD_TEXT, planOnAddOf } from '@/lib/trackerPlan';
 
 /**
@@ -41,6 +42,7 @@ export function ProfileConnections({ focusTracking }: { focusTracking: boolean }
       <TrackerSection focus={focusTracking} />
       {!desktop && <OpdsSection />}
       {!desktop && <ExternalReaderSettings />}
+      {!desktop && <ProfileBookOrbit />}
       {!desktop && <TokensSection />}
     </div>
   );

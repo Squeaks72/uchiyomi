@@ -6,6 +6,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { userIdOf } from '../lib/auth';
 import { logAudit } from '../lib/audit';
+import { q } from '../lib/db';
 import { getLink, saveLink, testLink, runSync, syncRunning } from '../lib/bookorbitSync';
 
 async function view() {
@@ -14,6 +15,10 @@ async function view() {
     configured: !!l, enabled: !!l?.enabled, url: l?.url ?? '', username: l?.username ?? '', pathPrefix: l?.path_prefix ?? '/books/manga',
     hasPassword: !!l?.password, hasDb: !!l?.db_url, lastRun: l?.last_run ?? null, lastResult: l?.last_result ?? null,
     lastError: (l as any)?.last_error ?? null, running: syncRunning(),
+    // 2026-12-02: everyone else who linked their own BookOrbit login in Profile -> Connections.
+    members: l ? await q<{ username: string; bo_username: string; enabled: boolean; last_run: string | null; last_error: string | null }>(
+      `SELECT COALESCE(u.display_name, u.username) AS username, b.username AS bo_username, b.enabled, b.last_run, b.last_error
+         FROM bookorbit_link b JOIN users u ON u.id = b.user_id WHERE b.user_id <> $1 ORDER BY u.created_at`, [l.user_id]).catch(() => []) : [],
   };
 }
 
@@ -28,7 +33,8 @@ export default async function bookorbitSyncRoutes(app: FastifyInstance) {
     if (!b.success) return reply.code(400).send({ error: 'bad_request' });
     if (b.data.url && !/^https?:\/\//i.test(b.data.url.trim())) return reply.code(400).send({ error: 'bad_request', message: 'The address must start with http:// or https://.' });
     if (b.data.dbUrl && !/^postgres(ql)?:\/\//i.test(b.data.dbUrl.trim())) return reply.code(400).send({ error: 'bad_request', message: 'The database address must start with postgres://.' });
-    await saveLink(userIdOf(req)!, b.data);
+    // The server's own link, whoever set it up; the first admin to save one owns it.
+    await saveLink((await getLink())?.user_id ?? userIdOf(req)!, b.data);
     await logAudit('bookorbit_sync.settings', { userId: userIdOf(req), detail: { fields: Object.keys(b.data).filter((k) => k !== 'password' && k !== 'dbUrl'), enabled: b.data.enabled }, req });
     return view();
   });

@@ -12,6 +12,7 @@ import { scheduleEdgeMarks, runEdgeMarks } from './lib/edgeMarks';
 import { bootDelay, stampRun, stamped } from './lib/jobClock';
 import { catchUp, CATCH_UP_MS } from './lib/notify/catchUp';
 import notifyPrefsRoutes from './routes/notifyPrefs';
+import bookorbitMeRoutes from './routes/bookorbitMe';
 import { scheduleVersionKeeper } from './lib/versionKeeper';
 import { scheduleEndorser } from './lib/endorse';
 import Fastify from 'fastify';
@@ -330,6 +331,7 @@ async function main() {
   await app.register(readerEmailRoutes);
   // Quiet hours, 18+ in notifications and the last email failure (Profile -> Notifications), and the targets' quiet hours.
   await app.register(notifyPrefsRoutes);
+  await app.register(bookorbitMeRoutes);
   await app.register(edgeMarkRoutes);
   // Translated pages (v0.85.0): answers "off" until an admin downloads the engine and turns it on. Hidden on desktop
   // (DESKTOP_HIDDEN_ROUTES), whose server runs inside the app, where the engine's processes cannot (docs/DESKTOP.md).

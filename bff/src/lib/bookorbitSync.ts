@@ -84,23 +84,43 @@ export interface Link {
 const opened = (r: any): Link =>
   ({ ...r, password: r.password_enc ? unseal(r.password_enc, 'bookorbit') ?? '' : '', db_url: r.db_url_enc ? unseal(r.db_url_enc, 'bookorbit') ?? '' : '' });
 
-export async function getLink(): Promise<Link | null> {
-  const r = await one<any>('SELECT * FROM bookorbit_link LIMIT 1').catch(() => null);
+/**
+ * The SERVER's link (2026-12-02): BookOrbit's address, its read-only database role and the folder the manga is under.
+ * Set once by an admin in Admin -> Settings; the light-novel lookups and the admin page read it. It is the row that holds
+ * the database address (the admin's own), oldest account first. `getLink(userId)` is that account's own row instead.
+ */
+export async function getLink(userId?: string): Promise<Link | null> {
+  const r = userId
+    ? await one<any>('SELECT * FROM bookorbit_link WHERE user_id = $1', [userId]).catch(() => null)
+    : await one<any>(
+      `SELECT l.* FROM bookorbit_link l JOIN users u ON u.id = l.user_id
+        ORDER BY (l.db_url_enc IS NOT NULL) DESC, (u.role = 'admin') DESC, u.created_at LIMIT 1`).catch(() => null);
   return r ? opened(r) : null;
 }
 
-/** Every enabled link (one per account), oldest account first. */
+/**
+ * A member's link reads as the server's for everything but who they are: the address, the database and the folder are the
+ * server's (a member only gives their own BookOrbit login), so an admin changing the address moves everyone. The server's
+ * own row is returned as it is.
+ */
+export function withServer(link: Link, server: Link | null): Link {
+  if (!server || server.user_id === link.user_id) return link;
+  return { ...link, url: server.url, db_url: server.db_url, path_prefix: server.path_prefix };
+}
+
+/** Every enabled link (one per account), oldest account first, each with the server's address, database and folder. */
 export async function enabledLinks(): Promise<Link[]> {
   const rows = await q<any>(
     'SELECT l.* FROM bookorbit_link l JOIN users u ON u.id = l.user_id WHERE l.enabled AND NOT u.disabled ORDER BY u.created_at').catch(() => []);
-  return rows.map(opened);
+  const server = await getLink();
+  return rows.map(opened).map((l) => withServer(l, server));
 }
 
+/** Writes `userId`'s own row only (it used to UPDATE every row, which was harmless while there was one). */
 export async function saveLink(userId: string, f: {
   enabled?: boolean; url?: string; username?: string; password?: string; dbUrl?: string; pathPrefix?: string;
 }): Promise<void> {
-  const cur = await one<{ user_id: string }>('SELECT user_id FROM bookorbit_link LIMIT 1');
-  if (!cur) await q('INSERT INTO bookorbit_link (user_id) VALUES ($1)', [userId]);
+  await q('INSERT INTO bookorbit_link (user_id) VALUES ($1) ON CONFLICT (user_id) DO NOTHING', [userId]);
   const set: string[] = [];
   const vals: any[] = [];
   const add = (col: string, v: any) => { vals.push(v); set.push(`${col} = $${vals.length}`); };
@@ -112,7 +132,13 @@ export async function saveLink(userId: string, f: {
   if (f.pathPrefix !== undefined) add('path_prefix', '/' + f.pathPrefix.trim().replace(/^\/+|\/+$/g, ''));
   if (f.enabled === true || f.url !== undefined || f.username !== undefined || f.password || f.dbUrl || f.pathPrefix !== undefined) set.push('full_at = NULL');
   if (!set.length) return;
-  await q(`UPDATE bookorbit_link SET ${set.join(', ')}, user_id = COALESCE(user_id, $${vals.length + 1})`, [...vals, userId]);
+  await q(`UPDATE bookorbit_link SET ${set.join(', ')} WHERE user_id = $${vals.length + 1}`, [...vals, userId]);
+}
+
+/** Forgets `userId`'s link and what the sync remembered for them. */
+export async function removeLink(userId: string): Promise<void> {
+  await q('DELETE FROM bookorbit_sync_state WHERE user_id = $1', [userId]).catch(() => {});
+  await q('DELETE FROM bookorbit_link WHERE user_id = $1', [userId]);
 }
 
 // ---- BookOrbit ------------------------------------------------------------------------------------------------------
@@ -127,10 +153,12 @@ function boDb(dbUrl: string): Pool {
   return p;
 }
 
-let token: { key: string; value: string } | null = null;
+// One sign-in per BookOrbit account: with a link per member, a single cached token would sign in again for every person
+// on every pass.
+const tokens = new Map<string, string>();
 async function boFetch(link: Link, path: string, init: RequestInit = {}, retry = true): Promise<Response> {
   const key = `${link.url}|${link.username}|${link.password}`;
-  if (token?.key !== key) {
+  if (!tokens.has(key)) {
     const r = await fetch(`${link.url}/api/v1/auth/login`, {
       method: 'POST', headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ username: link.username, password: link.password, clientKind: 'native', deviceLabel: 'Uchiyomi sync' }),
@@ -140,12 +168,12 @@ async function boFetch(link: Link, path: string, init: RequestInit = {}, retry =
     const b: any = await r.json();
     const t = b.accessToken ?? b.access_token ?? b.token;
     if (!t) throw new Error('BookOrbit sign-in gave no token');
-    token = { key, value: t };
+    tokens.set(key, t);
   }
   const res = await fetch(`${link.url}/api/v1${path}`, {
-    ...init, headers: { ...(init.headers ?? {}), authorization: `Bearer ${token.value}`, 'content-type': 'application/json' }, signal: AbortSignal.timeout(20000),
+    ...init, headers: { ...(init.headers ?? {}), authorization: `Bearer ${tokens.get(key)}`, 'content-type': 'application/json' }, signal: AbortSignal.timeout(20000),
   });
-  if (res.status === 401 && retry) { token = null; return boFetch(link, path, init, false); }
+  if (res.status === 401 && retry) { tokens.delete(key); return boFetch(link, path, init, false); }
   return res;
 }
 
