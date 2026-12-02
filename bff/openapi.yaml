@@ -17390,3 +17390,818 @@ paths:
                 - progress
                 - percentage
                 - device
+  /api/hero:
+    get:
+      tags:
+        - library
+      summary: "Home's and Discover's big banners: the daily pick, a chapter to continue, and newly added series."
+      operationId: getApiHero
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+  /api/series/{id}/chapter:
+    get:
+      tags:
+        - library
+      summary: "One chapter of a series by its number, for a link that names a chapter rather than a book id."
+      operationId: getApiSeriesIdChapter
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+  /api/series/{id}/novels:
+    get:
+      tags:
+        - library
+      summary: "The light novels BookOrbit holds for this series (the series page's Light novel card), when BookOrbit sync is set up."
+      operationId: getApiSeriesIdNovels
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+  /api/updates/check:
+    post:
+      tags:
+        - library
+      summary: "Ask the sources for new chapters of followed series now (admins; a member gets 403 and rescans the library instead)."
+      operationId: postApiUpdatesCheck
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+  /api/follow/notify:
+    get:
+      tags:
+        - personal
+      summary: "Whether new chapters of followed series reach this person's devices and email, and whether this device has push."
+      operationId: getApiFollowNotify
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+    put:
+      tags:
+        - personal
+      summary: "Turn notifications for followed series on or off. Off keeps every series followed; on subscribes the followed series again."
+      operationId: putApiFollowNotify
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+  /api/history/{bookId}/hidden:
+    put:
+      tags:
+        - personal
+      summary: "Remove a chapter from this person's History until it is read again. Reading stats keep it."
+      operationId: putApiHistoryBookIdHidden
+      parameters:
+        - name: bookId
+          in: path
+          required: true
+          schema:
+            type: string
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+    delete:
+      tags:
+        - personal
+      summary: "Put a removed chapter back in History."
+      operationId: deleteApiHistoryBookIdHidden
+      parameters:
+        - name: bookId
+          in: path
+          required: true
+          schema:
+            type: string
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+  /api/favorites/ids:
+    get:
+      tags:
+        - personal
+      summary: "Just the ids of the followed series, for a card that only needs to know whether its series is followed."
+      operationId: getApiFavoritesIds
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+  /api/ratings/loved:
+    get:
+      tags:
+        - personal
+      summary: "The series this person most recently rated four or five stars."
+      operationId: getApiRatingsLoved
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+  /api/ignored-titles:
+    get:
+      tags:
+        - personal
+      summary: "Titles this person chose to ignore on Discover."
+      operationId: getApiIgnoredTitles
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+    put:
+      tags:
+        - personal
+      summary: "Ignore or stop ignoring a title on Discover."
+      operationId: putApiIgnoredTitles
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+  /api/collections/{id}/export:
+    get:
+      tags:
+        - personal
+      summary: "A list as a file to keep or share."
+      operationId: getApiCollectionsIdExport
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+  /api/collections/import:
+    post:
+      tags:
+        - personal
+      summary: "Make a list from an exported file."
+      operationId: postApiCollectionsImport
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+  /api/collections/{id}/wants:
+    post:
+      tags:
+        - personal
+      summary: "Save a title to a list before the library holds it."
+      operationId: postApiCollectionsIdWants
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+  /api/collections/{id}/wants/{key}:
+    delete:
+      tags:
+        - personal
+      summary: "Remove a saved title from a list."
+      operationId: deleteApiCollectionsIdWantsKey
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: key
+          in: path
+          required: true
+          schema:
+            type: string
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+  /api/me/notify-prefs:
+    get:
+      tags:
+        - personal
+      summary: "This person's quiet hours, whether 18+ series may appear in their push and email, and the last email failure."
+      operationId: getApiMeNotifyPrefs
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+    put:
+      tags:
+        - personal
+      summary: "Set quiet hours and the 18+ choice for push and email."
+      operationId: putApiMeNotifyPrefs
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+  /api/me/bookorbit:
+    get:
+      tags:
+        - personal
+      summary: "This person's own BookOrbit link: whether the server has BookOrbit sync, and whether they linked their login."
+      operationId: getApiMeBookorbit
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+    put:
+      tags:
+        - personal
+      summary: "Link or pause your BookOrbit login (username, password, enabled). The address and database are the server's."
+      operationId: putApiMeBookorbit
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+    delete:
+      tags:
+        - personal
+      summary: "Unlink your BookOrbit login and forget what the sync remembered for you. The server's own link answers 409."
+      operationId: deleteApiMeBookorbit
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+  /api/me/bookorbit/test:
+    post:
+      tags:
+        - personal
+      summary: "Try your BookOrbit login against the server's BookOrbit."
+      operationId: postApiMeBookorbitTest
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+  /api/sources/filters:
+    get:
+      tags:
+        - sources
+      summary: "A source's search filters, for browsing it by genre, status and the like."
+      operationId: getApiSourcesFilters
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+  /api/sources/browse:
+    post:
+      tags:
+        - sources
+      summary: "Browse a source by its filters; `q` may be empty, `changes` are the filters moved from their defaults."
+      operationId: postApiSourcesBrowse
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+  /api/admin/backups:
+    get:
+      tags:
+        - admin
+      summary: "The nightly backups on disk: date, size, path and files. Restoring is done by hand (docs: Backups)."
+      operationId: getApiAdminBackups
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+        "403":
+          description: "Forbidden: token scope, account permission or age limit"
+  /api/admin/users/{id}/tokens:
+    delete:
+      tags:
+        - admin
+      summary: "Revoke every API and OPDS token of an account."
+      operationId: deleteApiAdminUsersIdTokens
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+        "403":
+          description: "Forbidden: token scope, account permission or age limit"
+  /api/admin/notify-quiet:
+    get:
+      tags:
+        - admin
+      summary: "Quiet hours for the server's notification targets (webhook, ntfy, Discord, Home Assistant, email)."
+      operationId: getApiAdminNotifyQuiet
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+        "403":
+          description: "Forbidden: token scope, account permission or age limit"
+    put:
+      tags:
+        - admin
+      summary: "Set quiet hours for the server's notification targets."
+      operationId: putApiAdminNotifyQuiet
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+        "403":
+          description: "Forbidden: token scope, account permission or age limit"
+  /api/admin/bookorbit-sync:
+    get:
+      tags:
+        - admin
+      summary: "The server's BookOrbit link (address, database, folder; secrets never sent) and who else has linked their login."
+      operationId: getApiAdminBookorbitSync
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+        "403":
+          description: "Forbidden: token scope, account permission or age limit"
+    put:
+      tags:
+        - admin
+      summary: "Change the server's BookOrbit link."
+      operationId: putApiAdminBookorbitSync
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+        "403":
+          description: "Forbidden: token scope, account permission or age limit"
+  /api/admin/bookorbit-sync/test:
+    post:
+      tags:
+        - admin
+      summary: "Try the server's BookOrbit link: the login and the read-only database."
+      operationId: postApiAdminBookorbitSyncTest
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+        "403":
+          description: "Forbidden: token scope, account permission or age limit"
+  /api/admin/bookorbit-sync/run:
+    post:
+      tags:
+        - admin
+      summary: "Sync everything with BookOrbit now (a full pass over every linked account)."
+      operationId: postApiAdminBookorbitSyncRun
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+        "403":
+          description: "Forbidden: token scope, account permission or age limit"
+  /api/admin/series/{id}/sources/{sourceId}/url:
+    get:
+      tags:
+        - admin
+      summary: "The web page of this series on one source it follows, as the source reports it."
+      operationId: getApiAdminSeriesIdSourcesSourceIdUrl
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: sourceId
+          in: path
+          required: true
+          schema:
+            type: string
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+        "403":
+          description: "Forbidden: token scope, account permission or age limit"
+  /api/admin/series/{id}/chapters/fetch-missing:
+    post:
+      tags:
+        - admin
+      summary: "Download the chapters this series is missing from the sources it follows, now."
+      operationId: postApiAdminSeriesIdChaptersFetchMissing
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+        "403":
+          description: "Forbidden: token scope, account permission or age limit"
+  /api/admin/series/{id}/names/fetch:
+    post:
+      tags:
+        - admin
+      summary: "Fetch better chapter names for this series now (bounded to a minute)."
+      operationId: postApiAdminSeriesIdNamesFetch
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+        "403":
+          description: "Forbidden: token scope, account permission or age limit"
+  /api/admin/series/{id}/names/search:
+    post:
+      tags:
+        - admin
+      summary: "Every source that could name this series' chapters, for the Fetch names dialog."
+      operationId: postApiAdminSeriesIdNamesSearch
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+        "403":
+          description: "Forbidden: token scope, account permission or age limit"
+  /api/admin/series/{id}/names/apply:
+    post:
+      tags:
+        - admin
+      summary: "Write the chapter names a person approved in the Fetch names dialog."
+      operationId: postApiAdminSeriesIdNamesApply
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+        "403":
+          description: "Forbidden: token scope, account permission or age limit"
+  /api/admin/series/{id}/banner/refresh:
+    post:
+      tags:
+        - admin
+      summary: "Look the series up online again and remake its banner."
+      operationId: postApiAdminSeriesIdBannerRefresh
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+        "403":
+          description: "Forbidden: token scope, account permission or age limit"
+  /api/admin/series/bulk/genres:
+    post:
+      tags:
+        - admin
+      summary: "Add or remove genres on a selection of series."
+      operationId: postApiAdminSeriesBulkGenres
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+        "403":
+          description: "Forbidden: token scope, account permission or age limit"
+  /api/admin/libraries/{id}/consolidate:
+    post:
+      tags:
+        - admin
+      summary: "Gather a library's series under one folder (`dryRun` answers what would happen)."
+      operationId: postApiAdminLibrariesIdConsolidate
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+        "403":
+          description: "Forbidden: token scope, account permission or age limit"
+  /api/admin/libraries/{id}/relocate:
+    post:
+      tags:
+        - admin
+      summary: "Move series out of folders a library no longer holds (`dryRun` answers what would happen)."
+      operationId: postApiAdminLibrariesIdRelocate
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+        "403":
+          description: "Forbidden: token scope, account permission or age limit"
+  /api/admin/health/recheck:
+    post:
+      tags:
+        - admin
+      summary: "Run one Health check again now."
+      operationId: postApiAdminHealthRecheck
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+        "403":
+          description: "Forbidden: token scope, account permission or age limit"
+  /api/admin/trackers/remind:
+    post:
+      tags:
+        - admin
+      summary: "Ask a member to sign in to their tracker again (a push naming only the tracker)."
+      operationId: postApiAdminTrackersRemind
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+        "403":
+          description: "Forbidden: token scope, account permission or age limit"
+  /api/admin/trackers/disconnect:
+    post:
+      tags:
+        - admin
+      summary: "Drop a member's tracker connection nobody will renew. Reading progress is untouched."
+      operationId: postApiAdminTrackersDisconnect
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+        "403":
+          description: "Forbidden: token scope, account permission or age limit"
+  /api/admin/unmapped:
+    get:
+      tags:
+        - admin
+      summary: "Files in the library folders that belong to no series, and the bin of ones put aside."
+      operationId: getApiAdminUnmapped
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+        "403":
+          description: "Forbidden: token scope, account permission or age limit"
+  /api/admin/unmapped/series:
+    get:
+      tags:
+        - admin
+      summary: "A short series search for the \"map to\" picker."
+      operationId: getApiAdminUnmappedSeries
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+        "403":
+          description: "Forbidden: token scope, account permission or age limit"
+  /api/admin/unmapped/map:
+    post:
+      tags:
+        - admin
+      summary: "Move unmapped files into a series."
+      operationId: postApiAdminUnmappedMap
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+        "403":
+          description: "Forbidden: token scope, account permission or age limit"
+  /api/admin/unmapped/delete:
+    post:
+      tags:
+        - admin
+      summary: "Put unmapped files in the bin."
+      operationId: postApiAdminUnmappedDelete
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+        "403":
+          description: "Forbidden: token scope, account permission or age limit"
+  /api/admin/unmapped/restore:
+    post:
+      tags:
+        - admin
+      summary: "Take files back out of the bin."
+      operationId: postApiAdminUnmappedRestore
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+        "403":
+          description: "Forbidden: token scope, account permission or age limit"
+  /api/admin/unmapped/purge:
+    post:
+      tags:
+        - admin
+      summary: "Empty the bin now (all of it, or the ids given)."
+      operationId: postApiAdminUnmappedPurge
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+        "403":
+          description: "Forbidden: token scope, account permission or age limit"
+  /api/admin/extensions/match:
+    post:
+      tags:
+        - admin
+      summary: "Match an exported list of sources against the extension catalogue (reads only; installing is per extension)."
+      operationId: postApiAdminExtensionsMatch
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+        "403":
+          description: "Forbidden: token scope, account permission or age limit"

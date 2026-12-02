@@ -1236,6 +1236,8 @@ POST   /api/series/:id/listing-progress
 DELETE /api/series/:id/listing-progress
 GET    /api/translate             GET    /api/books/:id/translations
 POST   /api/books/:id/translations
+GET    /api/hero                               GET    /api/series/:id/chapter
+GET    /api/series/:id/novels                  POST   /api/updates/check
 ```
 
 **Find similar** (fork). `GET /api/series/:id/similar/facets` answers `{lookups, genres, tags: [{name, rank}]}`: the genres and
@@ -1544,6 +1546,7 @@ GET    /api/sources/edition-candidates
 POST   /api/sources/archive/:seriesId/pause
 POST   /api/sources/archive/:seriesId/resume
 DELETE /api/sources/archive/:seriesId
+GET    /api/sources/filters                    POST   /api/sources/browse
 ```
 
 **Filling a series' gaps.** `POST /api/sources/fill/scan` takes `{seriesId, altTitle?}` and answers with what
@@ -1752,6 +1755,15 @@ POST   /api/trackers/:provider/resync/:seriesId
 DELETE /api/trackers/:provider
 GET    /api/push/key              POST   /api/push/subscribe
 POST   /api/push/unsubscribe
+GET    /api/follow/notify                      PUT    /api/follow/notify
+PUT    /api/history/:bookId/hidden             DELETE /api/history/:bookId/hidden
+GET    /api/favorites/ids                      GET    /api/ratings/loved
+GET    /api/ignored-titles                     PUT    /api/ignored-titles
+GET    /api/collections/:id/export             POST   /api/collections/import
+POST   /api/collections/:id/wants              DELETE /api/collections/:id/wants/:key
+GET    /api/me/notify-prefs                    PUT    /api/me/notify-prefs
+GET    /api/me/bookorbit                       PUT    /api/me/bookorbit
+DELETE /api/me/bookorbit                       POST   /api/me/bookorbit/test
 ```
 
 ### Chapter comments
@@ -2088,6 +2100,20 @@ GET    /api/admin/import/batches/:id DELETE /api/admin/import/batches/:id
 POST   /api/admin/import/batches/:id/resume
 POST   /api/admin/import/batches/:id/run
 PATCH  /api/admin/import/candidates/:cid
+GET    /api/admin/backups                      DELETE /api/admin/users/:id/tokens
+GET    /api/admin/notify-quiet                 PUT    /api/admin/notify-quiet
+GET    /api/admin/bookorbit-sync               PUT    /api/admin/bookorbit-sync
+POST   /api/admin/bookorbit-sync/test          POST   /api/admin/bookorbit-sync/run
+GET    /api/admin/series/:id/sources/:sourceId/url POST   /api/admin/series/:id/chapters/fetch-missing
+POST   /api/admin/series/:id/names/fetch       POST   /api/admin/series/:id/names/search
+POST   /api/admin/series/:id/names/apply       POST   /api/admin/series/:id/banner/refresh
+POST   /api/admin/series/bulk/genres           POST   /api/admin/libraries/:id/consolidate
+POST   /api/admin/libraries/:id/relocate       POST   /api/admin/health/recheck
+POST   /api/admin/trackers/remind              POST   /api/admin/trackers/disconnect
+GET    /api/admin/unmapped                     GET    /api/admin/unmapped/series
+POST   /api/admin/unmapped/map                 POST   /api/admin/unmapped/delete
+POST   /api/admin/unmapped/restore             POST   /api/admin/unmapped/purge
+POST   /api/admin/extensions/match             POST   /api/admin/extensions/backups/keep-all
 ```
 
 **Overview.** `GET /api/admin/stats` is what the admin header and Overview show: `libraries`, `seriesTotal`,

@@ -5264,7 +5264,7 @@ as Safari always did.
 
 ### Reduce effects: the performance mode (#71, @nealhead)
 
-**Profile → Settings → Appearance → Reduce effects**, off by default. The report was "laggy, stutters when
+Profile → Settings → Appearance → Reduce effects (since removed: on 2026-11-19 effects were turned off for everyone), off by default. The report was "laggy, stutters when
 scrolling or moving between areas", on Firefox 156 and Windows 11, with a request for a performance mode —
 and this is that mode. It turns off, at once and without a reload:
 
