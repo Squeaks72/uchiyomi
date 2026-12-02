@@ -130,8 +130,14 @@ export const atHiddenNumber = (b: string): string => (handActive ? `${b}.id = AN
 const either = (notice: string | null, hand: string | null): string =>
   (notice && hand ? `(${notice} OR ${hand})` : (notice ?? hand ?? 'false'));
 
-/** Is this number a fraction? NULL is not. `real` holds 100 exactly, so floor() compares cleanly. */
-export const isFractional = (num: string): string => `(${num} IS NOT NULL AND ${num} <> floor(${num}))`;
+/**
+ * Is this number an extra's: a fraction, or 0? NULL is not. `real` holds 100 exactly, so floor() compares cleanly.
+ * Chapter 0 is what a source files a prologue, a cover page or a stray from another title under, and (owner, v0.55.7)
+ * is judged like 12.5: by its pages, unless "Only hide short ones" is off. Its JS twin isFractionalNumber and the index
+ * hint mayBeNotice say the same. (The `= 0` was lost once, in the 2026-11-10 squash onto upstream v0.107.0: "only
+ * short ones off" in noticeSurfaces.int.test.ts finds the renumbered chapter 0 counted.)
+ */
+export const isFractional = (num: string): string => `(${num} IS NOT NULL AND (${num} <> floor(${num}) OR ${num} = 0))`;
 
 /** Is a page count (an SQL expression, NULL when nobody knows) short enough for a notice? Not known is not. */
 const isShort = (pages: string): string => `COALESCE(${pages} <= ${NOTICE_MAX_PAGES}, false)`;

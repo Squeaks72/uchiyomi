@@ -987,7 +987,9 @@ test('a nightly Fix everything runs the repair steps it does not drive itself (v
   const { readFileSync } = await import('node:fs');
   const { REPAIR_STEPS } = await import('../src/lib/repair');
   const { AUTOFIX_REPAIR_STEPS, AFTER_NIGHTLY_AUTOFIX } = await import('../src/lib/autofix');
-  assert.deepEqual([...AFTER_NIGHTLY_AUTOFIX], ['groups', 'names', 'directions', 'details']);
+  // The fork's run drives the group upgrades, borrowed names and reading directions itself (autofix.ts chapters()), so
+  // after a nightly Fix everything only the details are left -- not those three a second time.
+  assert.deepEqual([...AFTER_NIGHTLY_AUTOFIX], ['details']);
   const auto = readFileSync(join(__dirname, '..', 'src', 'lib', 'autofix.ts'), 'utf8');
   const driven = [...auto.matchAll(/repairForAutofix\([^,]+,\s*\{\s*only:\s*\[([^\]]*)\]/g)]
     .flatMap((m) => [...m[1].matchAll(/'([a-z]+)'/g)].map((x) => x[1]));
