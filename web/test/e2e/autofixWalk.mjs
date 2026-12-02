@@ -146,8 +146,14 @@ export async function autofixWalk({ page, go, shot: snap, check, waitFor, sleep,
   const allSeries = async () => (await post('/api/series/search', { query: '', size: 100 })).content ?? [];
   const idOf = async (title) => (await allSeries()).find((s) => s.name === title || s.metadata?.title === title)?.id ?? null;
   const health = () => get('/api/admin/health');
-  /** The cards with a finding (an item that is not `info`), each with what it finds. */
-  const findings = async () => Object.fromEntries((await health()).checks
+  // Since 2026-11-18 opening Health reads the last STORED report (bff routes/admin.ts GET /api/admin/health): the checks run
+  // on the server's schedule, after an app change that alters a finding (scheduleHealthSummaryRefresh, coalesced), and on
+  // the page's Re-check (`run=1`, which stores what it found). This walk sets most of its findings up behind the app's
+  // back -- SQL, a fake site's script, a download that fails -- so it presses Re-check, as a person would, before it
+  // reads Health or opens the page on what it set up. Without it every card the walk made read as the report from before.
+  const recheck = () => get('/api/admin/health?run=1');
+  /** The cards with a finding (an item that is not `info`), each with what it finds -- after a Re-check. */
+  const findings = async () => Object.fromEntries((await recheck()).checks
     .filter((c) => c.status !== 'ok' && c.items.some((i) => !i.info))
     .map((c) => [c.id, c.items.filter((i) => !i.info).map((i) => i.title)]));
   const autofixState = () => get('/api/admin/health/autofix');
@@ -219,6 +225,19 @@ export async function autofixWalk({ page, go, shot: snap, check, waitFor, sleep,
     await waitFor(() => page.$('[data-fix-everything]'), 30_000, 300);
     await click('[data-fix-everything]');
     return waitFor(fix, 15_000, 200);
+  };
+  /** The run just started: the live one, or -- one that ended before this looked -- the last. */
+  const latestRun = async () => { const st = await autofixState(); return st.run?.id ?? st.last?.id ?? null; };
+  /**
+   * Give the next run something that takes a while and changes nothing: fake-b's last Test inconclusive (a row the
+   * sources phase Tests, never Replaces) and its search answering in six seconds. Once the first run has fixed what it
+   * can, a run takes half a second (repair_runs step_ms), and no Stop can land inside it.
+   */
+  const holdNextRun = async () => {
+    sql(`INSERT INTO source_health (source_id, status, live_state, live_at, live_stage, live_by)
+           VALUES ('fake-b', 'ok', 'inconclusive', now(), 'search', 'test')
+         ON CONFLICT (source_id) DO UPDATE SET live_state = 'inconclusive', live_at = now(), live_stage = 'search', live_by = 'test'`);
+    await script(FAKE_B, 'search', 'slow:6000');
   };
   const runDone = async (runId, ms = 600_000) => waitFor(async () => {
     const st = await autofixState();
@@ -353,13 +372,20 @@ export async function autofixWalk({ page, go, shot: snap, check, waitFor, sleep,
     const expect = {
       sources: ['fake-a', 'fake-c', 'fake-d'], 'frozen-series': ['Fix Search', 'Moved Walk', 'Pop Walk'], duplicates: null,
       'saved-twice': ['Twice Short', 'Twice Walk'],
-      outliers: ['Odd Mark', 'Odd Walk'], numbering: ['Number Clean', 'Number Held'], 'chapter-gaps': ['Gap Only'], 'chapter-failures': null, solver: null,
+      outliers: ['Odd Mark', 'Odd Walk'], numbering: ['Number Clean', 'Number Held'], 'chapter-failures': null, solver: null,
     };
     for (const [c, titles] of Object.entries(expect)) {
       const got = before[c];
       check(`autofix: before the run, Health's ${c} card has its finding${titles ? `: ${titles.join(', ')}` : ''}`,
         !!got?.length && (!titles || titles.every((t) => got.some((x) => x.includes(t)))), JSON.stringify(got));
     }
+    // Gap Only's 6 and 7 are listed by no source in reach (fake-b omits them; only Gap Scans, not installed, has them): since
+    // v0.77.x Chapter gaps counts only what a source lists (bff lib/health.ts chapterGaps, lib/fill.ts splitListed), so the
+    // row is there, greyed, as numbers none of its sources list -- no finding, and still the run's to fill (it asks other
+    // sites for them, below: "Gap Only is whole").
+    const gapRow = ((await health()).checks.find((c) => c.id === 'chapter-gaps')?.items ?? []).find((i) => i.title === 'Gap Only');
+    check('autofix: before the run, Chapter gaps lists Gap Only\'s 6 and 7 greyed, as numbers none of its sources list',
+      !!gapRow && gapRow.info === true && (gapRow.detailSaid ?? []).some((d) => d.code === 'gaps.notListed') && JSON.stringify(gapRow.numbers) === '[6,7]', JSON.stringify(gapRow));
     // v0.55.0 integration: an impossible number is the outliers card's, never a gap of thousands.
     check('autofix: ...and the impossible numbers are not gaps of thousands', !(before['chapter-gaps'] ?? []).some((t) => /Odd/.test(t)), JSON.stringify(before['chapter-gaps']));
     check('autofix: ...and nothing else has a finding', Object.keys(before).every((c) => c in expect), JSON.stringify(before));
@@ -599,13 +625,14 @@ export async function autofixWalk({ page, go, shot: snap, check, waitFor, sleep,
     await shot('autofix-390-1-ask');
     await click('input[data-fix-mode="auto"]');
     await sleep(300);
+    await holdNextRun();
     await click('[data-fix-start]');
     // The run, or -- a run with little left to do since the first pass finishes before the first look -- its end.
     const live390 = await waitFor(async () => { const f = await fix(); return (f?.view === 'run' && f.run === 'running' && f.phase) || f?.view === 'end' ? f : null; }, 30_000, 150);
     check('autofix @390: Start shows the run (or, already finished, its end)', !!live390, JSON.stringify(live390));
     check('autofix @390: the run has no sideways scroll', await noSideScroll());
     await shot('autofix-390-2-run');
-    const second = (await autofixState()).run?.id ?? null;
+    const second = await latestRun();
     await click('[data-fix-stop]');
     const stopping = await waitFor(async () => { const f = await fix(); return f?.view === 'run' && f.stopDisabled && f.stop === say('Stopping…') ? f : (f?.view === 'end' ? f : null); }, 10_000, 100);
     check('autofix @390: Stop says Stopping… until the safe point', !!stopping, JSON.stringify(stopping));
@@ -640,12 +667,14 @@ export async function autofixWalk({ page, go, shot: snap, check, waitFor, sleep,
     await sleep(300);
     check('autofix @390 ar: no sideways scroll', await noSideScroll());
     await shot('autofix-390ar-1-ask');
+    await holdNextRun();
     await click('[data-fix-start]');
     const liveAr = await waitFor(async () => { const f = await fix(); return f?.view === 'run' && f.run === 'running' && f.phase ? f : null; }, 30_000, 150);
     check('autofix @390 ar: Start shows the run', !!liveAr, JSON.stringify(liveAr));
     await shot('autofix-390ar-2-run');
-    const third = (await autofixState()).run?.id ?? null;
+    const third = await latestRun();
     const done3 = third ? await runDone(third) : null;
+    await script(FAKE_B, 'search', 'ok');
     check('autofix @390 ar: the third run ended, done, leaving the same four', done3?.status === 'done'
       && JSON.stringify((done3.summary?.needsYou ?? []).map((n) => n.check).sort()) === JSON.stringify([...NEEDS].sort()), JSON.stringify(done3?.summary?.needsYou));
     const endAr = await waitFor(async () => { const f = await fix(); return f?.view === 'end' ? f : null; }, 20_000, 300);
@@ -704,6 +733,7 @@ export async function autofixWalk({ page, go, shot: snap, check, waitFor, sleep,
     // again, and the admin's Clear block (the Test's canClear) lets the retry go now.
     await call('/api/admin/sources/fake-b/test', { method: 'POST', json: {} });
     await post('/api/admin/sources/fake-b/unblock', {});
+    await recheck();
     await visit('/admin/?tab=Health', 4000);
     const choose = await openFix();
     check('autofix: the question again, for Safe repair', choose?.view === 'ask', JSON.stringify(choose));
@@ -734,6 +764,7 @@ export async function autofixWalk({ page, go, shot: snap, check, waitFor, sleep,
            VALUES ('s_walk_slot', 'Webtoons.com', 'Slot Walk', 'Webtoons.com/Slot Walk', 0, ${lit(lib)}, ${lit(`sw:${WT}`)},
                    '/en/drama/walk-webtoon/list?title_no=5501', true) ON CONFLICT (id) DO NOTHING`);
     await post('/api/admin/sources/reload', {});
+    await recheck();
     await visit('/admin/?tab=Health', 4000);
     await waitFor(() => page.$('[data-health-check="frozen-series"]'), 30_000, 300);
     await page.evaluate(() => document.querySelector('[data-health-check="frozen-series"] button')?.click());
@@ -748,7 +779,7 @@ export async function autofixWalk({ page, go, shot: snap, check, waitFor, sleep,
     await shot('autofix-1280-7-free-slot');
     await page.evaluate(() => [...document.querySelectorAll('[data-health-check="frozen-series"] [data-health-item]')]
       .find((r) => r.textContent?.includes('Slot Walk'))?.querySelector('[data-health-action="free_slot"]')?.click());
-    const landed = await waitFor(() => page.evaluate((id) => (new URL(location.href).searchParams.get('tab') === 'Sources'
+    const landed = await waitFor(() => page.evaluate((id) => (new URL(location.href).searchParams.get('tab')?.toLowerCase() === 'sources'
       && !!document.querySelector(`[data-source-sheet="${id}"]`) ? location.href : null), `sw:${WT}`), 30_000, 400);
     check('autofix: Free a slot opens Admin → Sources on Webtoons.com\'s sheet', !!landed, String(await page.evaluate(() => location.href)));
     // v0.55.1 (lane A): the sheet says why it is not loaded, where Replace was, and offers no Replace.
