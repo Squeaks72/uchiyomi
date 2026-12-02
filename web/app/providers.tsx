@@ -9,8 +9,21 @@ import { AuthProvider } from '@/lib/auth';
 import { ToastProvider } from '@/components/Toast';
 import { I18nProvider } from '@/lib/I18nProvider';
 import { flushOutbox } from '@/lib/downloads';
-import { nativeHost, usesNativeCache } from '@/lib/native';
+import { nativeHost } from '@/lib/native';
 import { setSmoothScroll } from '@/lib/smoothScroll';
+import { MotionConfig, MotionGlobalConfig } from 'framer-motion';
+import { UpdateReady } from '@/components/UpdateReady';
+
+// No motion anywhere (2026-12-02). The 2026-11-19 effects removal (lib/effects.ts) left ~30 files animating through
+// framer-motion -- reader bars, sheets, the nav pill's spring, the Updates popover, cards. Rather than unpick each one
+// (and conflict with every upstream rebase), motion is switched off here, three ways, each covering what the others miss:
+// - MotionGlobalConfig.skipAnimations: every framer animation, imperative or declarative, jumps to its end state;
+// - <MotionConfig skipAnimations reducedMotion="always">: the same per component, and no transform/layout animation;
+// - transition={{ duration: 0 }}: the default for any component that names no transition of its own.
+// Exits still complete (instantly), so AnimatePresence removes what it should. CSS transitions and keyframes are
+// stopped in app/globals.css (`html.reduce-effects` block).
+MotionGlobalConfig.skipAnimations = true;
+const NO_MOTION = { duration: 0 } as const;
 
 export function Providers({ children }: { children: ReactNode }) {
   const [qc] = useState(
@@ -43,24 +56,8 @@ export function Providers({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  // Register the service worker (PWA + offline) and keep it self-updating — installed iOS PWAs are sticky,
-  // so we proactively check for a new worker on launch/foreground and reload once it takes control.
-  useEffect(() => {
-    if (usesNativeCache() || !('serviceWorker' in navigator)) return;
-    let reloaded = false;
-    const onController = () => { if (!reloaded) { reloaded = true; window.location.reload(); } };
-    navigator.serviceWorker.addEventListener('controllerchange', onController);
-    let onVis: (() => void) | null = null;
-    navigator.serviceWorker.register('/sw.js').then((reg) => {
-      reg.update().catch(() => {});
-      onVis = () => { if (document.visibilityState === 'visible') reg.update().catch(() => {}); };
-      document.addEventListener('visibilitychange', onVis);
-    }).catch(() => {});
-    return () => {
-      navigator.serviceWorker.removeEventListener('controllerchange', onController);
-      if (onVis) document.removeEventListener('visibilitychange', onVis);
-    };
-  }, []);
+  // The service worker (PWA + offline) is registered by components/UpdateReady.tsx, which also offers a new one as
+  // "Update ready -> Reload" instead of reloading the page by itself.
 
   // The device's copy of Reduce effects, before the first paint of the splash or the sign-in screen. The
   // account's own value replaces it the moment /auth/refresh answers (lib/auth.tsx).
@@ -127,12 +124,15 @@ export function Providers({ children }: { children: ReactNode }) {
   }, []);
 
   return (
-    <QueryClientProvider client={qc}>
-      <AuthProvider>
-        <I18nProvider>
-          <ToastProvider>{children}</ToastProvider>
-        </I18nProvider>
-      </AuthProvider>
-    </QueryClientProvider>
+    <MotionConfig reducedMotion="always" skipAnimations transition={NO_MOTION}>
+      <QueryClientProvider client={qc}>
+        <AuthProvider>
+          <I18nProvider>
+            <ToastProvider>{children}</ToastProvider>
+          </I18nProvider>
+        </AuthProvider>
+        <UpdateReady />
+      </QueryClientProvider>
+    </MotionConfig>
   );
 }
