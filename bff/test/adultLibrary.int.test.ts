@@ -110,6 +110,12 @@ async function setup() {
   // here is exactly this pair and a count assertion over it means something.
   registerAdapter(fakeSource(CLEAN_SRC, 'Zzz Clean Source') as any);
   registerAdapter(fakeSource(ADULT_SRC, 'Zzz Adult Source', true) as any);
+  // Since 2026-11-18 (8195bc69) an extension's own NSFW flag no longer hides a whole source from the listings -- general
+  // aggregators raise it for hosting some adult titles, and their results are judged one by one (lib/adultResults.ts).
+  // Only a source the admin RATED Adult only is left out whole and never asked, so that is what the adult source is here.
+  // The flag stays set: the age cap (sourceAllowedFor) still reads it, which "a capped account is still REFUSED" needs.
+  const { rateSourceAdult } = await import('../src/lib/visibility');
+  assert.ok(await rateSourceAdult(ADULT_SRC, true), 'the adult source could not be rated Adult only');
   await q('DELETE FROM lib_books WHERE id = ANY($1)', [[ADULT_BOOK, CLEAN_BOOK, ...FILL_BOOKS]]);
   await q('DELETE FROM lib_series WHERE id = ANY($1)', [[ADULT_SERIES, CLEAN_SERIES, FILL_SERIES]]);
   await q('DELETE FROM libraries WHERE id = ANY($1)', [[ADULT_LIB, CLEAN_LIB]]);
@@ -537,6 +543,7 @@ test('an 18+ library stays off browsing surfaces until it is revealed', { skip }
     });
   } finally {
     await app.close();
+    await (await import('../src/lib/visibility')).rateSourceAdult(ADULT_SRC, false).catch(() => {});
     await q('DELETE FROM series_seen WHERE user_id = $1', [uid]).catch(() => {});
     await q('DELETE FROM bookmarks WHERE user_id = $1', [uid]).catch(() => {});
     await q('DELETE FROM reading_events WHERE user_id = $1', [uid]).catch(() => {});

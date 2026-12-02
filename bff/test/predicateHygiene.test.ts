@@ -65,6 +65,21 @@ const REVIEWED = [
     why:'seriesIdOf duplicate fallback retains exact AddScope and excludes removed/absorbed rows; no global title-based merge is allowed',
   },
   {
+    file:'lib/endorse.ts', kind:'predicate',
+    source:"'SELECT source_id FROM lib_series WHERE id = $1 AND deleted_at IS NULL'",
+    why:'endorsePlan: an admin/background repair job reads one named series by id; a lifecycle check, no viewer and nothing returned to one',
+  },
+  {
+    file:'lib/endorse.ts', kind:'predicate',
+    source:"'SELECT id FROM lib_series WHERE endorse_pending AND deleted_at IS NULL'",
+    why:'the endorse worker picks up queued series; background job lifecycle, no viewer',
+  },
+  {
+    file:'routes/requests.ts', kind:'predicate',
+    source:'WHERE s.deleted_at IS NULL AND s.merged_into IS NULL`',
+    why:'reconcile(): gathers every live series as a CANDIDATE answer, then each request keeps only ids browsableIds() passes for its own reader',
+  },
+  {
     file:'lib/discoverIdentity.ts', kind:'viewer',
     source:'visibleIds(ids, {...ctx,libraryIds:null,maxAgeRating:null,hideAdultLibraries:false})',
     why:'shared duplicate facts keep legacy scope while real caller identity remains mandatory for private ownership; disclosed IDs/names still use request nameability',

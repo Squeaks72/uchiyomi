@@ -70,7 +70,9 @@ test('sourceBrowsableFor: named sources hide only while the switch is on, case-i
   const on = ctx([], { adultSources: ['sw:99'] });
   assert.equal(V.sourceBrowsableFor({ id: 'SW:99' }, on), false);
   assert.equal(V.sourceBrowsableFor({ id: 'sw:100' }, on), true);
-  assert.equal(V.sourceBrowsableFor({ id: 'sw:100', isNsfw: true }, on), false, 'the extension flag stopped counting');
+  // The extension's NSFW flag alone no longer hides a whole source (2026-11-18, 8195bc69): general aggregators declare
+  // themselves NSFW for hosting some adult titles, so their results are judged one by one (lib/adultResults.ts) instead.
+  assert.equal(V.sourceBrowsableFor({ id: 'sw:100', isNsfw: true }, on), true, 'an NSFW-flagged aggregator was hidden whole');
   assert.equal(V.sourceBrowsableFor({ id: 'sw:99' }, { ...on, hideAdultLibraries: false }), true);
   // The permission still wins over the reveal: an account capped below 18 never reaches an NSFW source.
   assert.equal(V.sourceBrowsableFor({ id: 'x', isNsfw: true }, { ...on, hideAdultLibraries: false, maxAgeRating: 16 }), false);

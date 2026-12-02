@@ -1,6 +1,12 @@
-import { test } from 'node:test';
+// A unit test: nothing here connects. The module imports lib/db, and env.ts validates DATABASE_URL on load, so the
+// environment is set first and the module is imported after it (a static import is hoisted above the assignments).
+process.env.DATABASE_URL ||= 'postgres://unused:unused@127.0.0.1:1/unused';
+process.env.JWT_SECRET ||= 'test-secret-at-least-16-chars';
+import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
-import { stripOf, isStamp } from '../src/lib/edgeMarks';
+let stripOf: typeof import('../src/lib/edgeMarks').stripOf;
+let isStamp: typeof import('../src/lib/edgeMarks').isStamp;
+before(async () => ({ stripOf, isStamp } = await import('../src/lib/edgeMarks')));
 
 const W = 512;
 /** Pages whose first `k` rows (from the edge) are `strip(x, row)` on every page, and noise-like art past them. */
