@@ -2653,6 +2653,11 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS notify_email_error_at timestamptz;
 ALTER TABLE server_settings ADD COLUMN IF NOT EXISTS targets_quiet_on boolean NOT NULL DEFAULT false;
 ALTER TABLE server_settings ADD COLUMN IF NOT EXISTS targets_quiet_from smallint NOT NULL DEFAULT 22;
 ALTER TABLE server_settings ADD COLUMN IF NOT EXISTS targets_quiet_to smallint NOT NULL DEFAULT 8;
+-- spread_marks.pages (2026-12-02): an install whose spread_marks table was created before the column was added to its
+-- CREATE TABLE never got it (IF NOT EXISTS skips the whole statement), so every join or split a reader made failed with
+-- 'column "pages" does not exist'. Added here, and the marks that predate it take their chapter's page count.
+ALTER TABLE spread_marks ADD COLUMN IF NOT EXISTS pages int;
+UPDATE spread_marks m SET pages = b.pages FROM lib_books b WHERE m.pages IS NULL AND b.id = m.book_id AND b.pages > 0;
 `;
 
 // Serialises migrate() across processes. CREATE TABLE IF NOT EXISTS is not safe to run concurrently:
