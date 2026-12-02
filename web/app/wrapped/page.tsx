@@ -1,7 +1,7 @@
 'use client';
 import { BackLink, Breadcrumb } from '@/components/BackLink';
 import Link from 'next/link';
-import { Suspense, useEffect, useState } from 'react';
+import { Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '@/lib/api';
@@ -13,20 +13,10 @@ import { Columns } from '@/components/charts/Columns';
 import { keys, t as tr } from '@/lib/i18n';
 import { hoursText, perChapterText, readerTz } from '@/lib/readingTime';
 
+// The year's chapter count, shown as it is (2026-12-02). It used to count up from 0 over 0.9 s, which is motion the app
+// no longer has (no animations: e-ink readers and phones), and a screenshot taken in that second showed a wrong number.
 function CountUp({ to }: { to: number }) {
-  const [n, setN] = useState(0);
-  useEffect(() => {
-    let raf = 0;
-    const start = performance.now();
-    const tick = (t: number) => {
-      const p = Math.min(1, (t - start) / 900);
-      setN(Math.round(to * (1 - Math.pow(1 - p, 3))));
-      if (p < 1) raf = requestAnimationFrame(tick);
-    };
-    raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
-  }, [to]);
-  return <>{n}</>;
+  return <>{to}</>;
 }
 
 interface Wrapped {

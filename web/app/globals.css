@@ -49,9 +49,16 @@
   --color-fog-100: #ececf2;
   --color-fog-200: #d5d5df;
   --color-fog-300: #b9b9c6;
-  --color-fog-400: #a0a0b1;
-  --color-fog-500: #8a8a9c;
-  --color-fog-600: #868698;
+  /* 2026-12-02 legibility pass: 500 and 600 were #8a8a9c and #868698 -- two names for one grey, and under 4.5:1 on the
+     Graphite and Midnight cards. The three faint shades now step evenly (about 14 levels apart) and every one of them
+     is at least 4.5:1 on the page and the card surfaces (ink-950..800) of all three tones, and on OLED ink-700:
+       fog-400 #acacbc  OLED 950 9.38 / 700 7.72 · Graphite 800 6.98 · Midnight 800 7.49
+       fog-500 #9e9eb0  OLED 950 7.97 / 700 6.56 · Graphite 800 5.93 · Midnight 800 6.36
+       fog-600 #9090a2  OLED 950 6.70 / 700 5.51 · Graphite 800 4.98 · Midnight 800 5.35
+     web/test/contrast.test.ts and web/test/tokens.test.ts hold these floors. */
+  --color-fog-400: #acacbc;
+  --color-fog-500: #9e9eb0;
+  --color-fog-600: #9090a2;
 
   /* ⚠️ `rgb(var(--accent))`, NOT the bare `var(--accent)` triplet. v3 wrote `rgb(var(--accent) /
      <alpha-value>)` and substituted the channel itself; v4 has no `<alpha-value>` and applies opacity
@@ -70,11 +77,12 @@
   --radius-4xl: 2rem;
 
   /* The two small sizes the app reaches for most (UI refresh), as tokens rather than the hundreds of text-[11px] /
-     text-[10px] it writes by hand. For new and redesigned code; the arbitrary sizes elsewhere are left alone, and
-     several tests read them. */
-  --text-2xs: 0.6875rem;
+     text-[10px] it writes by hand. 2026-12-02: 12 px is the floor for text (Tim: no text under 12 px), so 2xs is
+     12 px with a 16 px line, and 3xs -- kept as a name so nothing that uses it breaks -- is the same 12 px with a
+     tighter 14 px line for badges and tags. Do not lower either; new code should not reach for anything smaller. */
+  --text-2xs: 0.75rem;
   --text-2xs--line-height: 1rem;
-  --text-3xs: 0.625rem;
+  --text-3xs: 0.75rem;
   --text-3xs--line-height: 0.875rem;
 
   /* Reads --tile when a card sets one, so a cover's own colour lifts off the page on hover, and falls back
@@ -608,6 +616,15 @@ html.reduce-effects .frame-flicker { animation: none; }
    scrolled at 32 fps in headless Firefox, and at 59.5 with only these rings gone. Every element wearing one
    keeps its own plain border underneath, so nothing loses its edge -- only the accent glint on it. */
 html.reduce-effects .grad-border::before { display: none; }
+/* NO MOTION (2026-12-02). The effects removal left CSS transitions on ~every button, hover and sheet, and keyframe
+   animations on spinners, skeleton shimmers and pulses. All of it stops here: a hover or a state change is simply the
+   new state, at once. Spinners and loading pulses stay drawn, standing still -- a ring with its accent arc, a pulsing
+   "Loading chapter…" -- so a wait still reads as a wait. Notice and hero clocks are JavaScript (lib/notices.ts), so
+   nothing listens for animationend/transitionend. !important because components set animations inline (badge and
+   frame sheens, the hero progress bar); framer-motion is stopped separately in app/providers.tsx. */
+html.reduce-effects *,
+html.reduce-effects *::before,
+html.reduce-effects *::after { transition: none !important; animation: none !important; }
 /* The reading button's cover-coloured glow (v0.60.0) goes back to the plain accent shadow every `.btn-accent` wears. */
 html.reduce-effects .cta-glow,
 html.reduce-effects .cta-glow:hover { box-shadow: 0 8px 30px -10px rgb(var(--accent) / 0.7); }
