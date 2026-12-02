@@ -282,6 +282,47 @@ export async function pruneBackups(keep = env.BACKUP_KEEP): Promise<string[]> {
   return doomed;
 }
 
+/** One backup run as Maintenance → Tasks lists it: read-only, for the server that has no restore button. */
+export interface BackupListing {
+  name: string;
+  /** The run's start, from its folder name (UTC). */
+  at: string;
+  /** Every file in the folder; null when it could not be measured. */
+  bytes: number | null;
+  files: Array<{ name: string; bytes: number | null }>;
+}
+
+/**
+ * The runs in BACKUP_DIR, newest first: only the folders this task makes (RUN_DIR), and nothing in them is opened -- a
+ * name and a size each. An unreadable folder lists nothing rather than failing the page.
+ */
+export async function listBackups(root = env.BACKUP_DIR): Promise<{ dir: string; runs: BackupListing[] }> {
+  let names: string[];
+  try {
+    names = (await fs.readdir(root, { withFileTypes: true })).filter((e) => e.isDirectory() && RUN_DIR.test(e.name)).map((e) => e.name);
+  } catch {
+    return { dir: root, runs: [] };
+  }
+  names.sort().reverse();
+  const runs: BackupListing[] = [];
+  for (const name of names) {
+    const m = /^(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})$/.exec(name)!;
+    const at = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6])).toISOString();
+    const files: BackupListing['files'] = [];
+    try {
+      for (const e of await fs.readdir(path.join(root, name), { withFileTypes: true })) {
+        if (!e.isFile()) continue;
+        const size = await fs.stat(path.join(root, name, e.name)).then((st) => st.size, () => null);
+        files.push({ name: e.name, bytes: size });
+      }
+    } catch { /* listed with no files */ }
+    files.sort((a, b) => a.name.localeCompare(b.name));
+    const bytes = files.some((f) => f.bytes === null) ? null : files.reduce((n, f) => n + (f.bytes ?? 0), 0);
+    runs.push({ name, at, bytes, files });
+  }
+  return { dir: root, runs };
+}
+
 /** Persist a failed run where the admin UI reads it. Without this the Tasks panel keeps showing the last
  *  SUCCESSFUL backup, so an install whose backups have been broken for weeks still reports a healthy one --
  *  which is exactly how a missing pg_dump went unnoticed across two releases. */

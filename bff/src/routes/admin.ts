@@ -41,6 +41,7 @@ import { runRepair, repairState, repairLiveSnapshot, REPAIR_HOURS, REPAIR_LIMITS
 import { listRunRecords, runDigest, type RunTarget } from '../lib/repairRuns';
 import { worstCase } from '../lib/repairEstimate';
 import { authenticate, requireAdmin, userIdOf, roleOf, revokeAllSessions, revokeRefreshTokenById, passwordError } from '../lib/auth';
+import adminConsoleRoutes, { callerSession } from './adminConsole';
 import {
   DEFAULT_TRUSTED_PROXIES, PRIVATE_NETWORKS, atHome, clientIp, clientZone, localNetworks, networkConfig, networkSettingProblem,
   networkWarnings, saveNetworkSettings, tidyNetworkSetting, unnamedHop, viaCloudflare,
@@ -674,6 +675,8 @@ export default async function adminRoutes(app: FastifyInstance) {
   // Admin -> Library -> Unmapped files (routes/unmapped.ts).
   await app.register(unmappedRoutes);
   await app.register(bookorbitSyncRoutes);
+  // Backups list and member token counts/revoke for the console (routes/adminConsole.ts).
+  await app.register(adminConsoleRoutes);
 
   /** Synchronous two-sided hand-off between updateSeries and destructive route writers. */
   const claimSeriesWriter = (seriesIds: readonly string[], folders: readonly string[]) =>
@@ -719,6 +722,9 @@ export default async function adminRoutes(app: FastifyInstance) {
     // Each account's `kind` (lib/profiles.ts) and who manages it, for the profiles that open at home.
     content: (await q<ProfileRow & Record<string, unknown>>(`SELECT u.id, u.username, u.display_name, u.role, u.avatar, u.created_at, u.disabled, u.perms, u.totp_enabled,
         u.max_age_rating, u.oidc_sub IS NOT NULL AS sso, u.password_login, u.local_open, u.managed_by, u.auth_kind,
+        -- Live API and OPDS tokens, for the member card's count and its Revoke all tokens (routes/adminConsole.ts).
+        (SELECT count(*)::int FROM api_tokens t WHERE t.user_id = u.id AND (t.expires_at IS NULL OR t.expires_at > now())) AS api_tokens,
+        (SELECT count(*)::int FROM opds_tokens o WHERE o.user_id = u.id AND (o.expires_at IS NULL OR o.expires_at > now())) AS opds_tokens,
         (SELECT max(created_at) FROM reading_events e WHERE e.user_id = u.id AND NOT e.is_private AND e.origin='web' AND NOT EXISTS(SELECT 1 FROM lib_series ps WHERE ps.id=e.series_id AND ps.is_private)) AS last_active,
         -- NULL, not an empty array, when unrestricted: the UI must tell "every library, including ones
         -- added later" apart from "exactly these", and an empty array is a real setting meaning nothing.
@@ -5822,11 +5828,14 @@ export default async function adminRoutes(app: FastifyInstance) {
   });
 
   // ---- sessions across all users ----
-  app.get('/api/admin/sessions', async () => ({
-    content: await q(`SELECT r.id, r.user_id, u.username, u.display_name, r.device_name, r.ip, r.user_agent, r.created_at, r.last_seen
+  // `current` marks the caller's own session, as /auth/sessions does: the page draws "You" there instead of Revoke.
+  app.get('/api/admin/sessions', async (req) => {
+    const own = await callerSession(req);
+    const rows = await q<{ id: string }>(`SELECT r.id, r.user_id, u.username, u.display_name, r.device_name, r.ip, r.user_agent, r.created_at, r.last_seen
       FROM refresh_tokens r JOIN users u ON u.id = r.user_id
-      WHERE r.revoked_at IS NULL AND r.expires_at > now() ORDER BY r.last_seen DESC LIMIT 300`),
-  }));
+      WHERE r.revoked_at IS NULL AND r.expires_at > now() ORDER BY r.last_seen DESC LIMIT 300`);
+    return { content: rows.map((r) => ({ ...r, current: !!own && own === r.id })) };
+  });
   app.delete('/api/admin/sessions/:id', async (req) => {
     await revokeRefreshTokenById((req.params as { id: string }).id);
     await logAudit('admin.session_revoke', { userId: userIdOf(req), req });
