@@ -7,6 +7,7 @@
 // pass. Never throws.
 import { q, one } from './db';
 import { runtime } from './runtime';
+import { busyWith } from './quietGate';
 import { seriesSourcesFor } from './seriesSources';
 import { keepVersion, refreshColoredListing, type ListingCache } from './bookVersions';
 import { blockedNow, isDisabled } from './sourceHealth';
@@ -80,11 +81,12 @@ export function scheduleVersionKeeper(log: Log, delayMs = 10 * 60_000, everyMs =
       // A colored edition's own chapter list, read again every six hours (lib/bookVersions.ts refreshColoredListing).
       for (const { id } of await q<{ id: string }>(
         `SELECT id FROM lib_series WHERE colored_source = '@colored' AND (colored_ref_listed_at IS NULL OR colored_ref_listed_at < now() - interval '6 hours')`).catch(() => [])) {
-        if (runtime.stopping) break;
+        if (runtime.stopping || busyWith()) break;
         await refreshColoredListing(id).catch(() => null);
       }
       for (const { id } of ids) {
-        if (runtime.stopping) break;
+        // Gives way to the backup, a repair or a full sweep (lib/quietGate.ts); the next half-hour tick goes on.
+        if (runtime.stopping || busyWith()) break;
         const r = await keepAllVersions(id, log);
         if (r.kept) log.info(`versions: ${id}: kept ${r.kept} more cop${r.kept === 1 ? 'y' : 'ies'}${r.left ? ', more to come' : ''}`);
       }

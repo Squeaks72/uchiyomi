@@ -8,7 +8,10 @@ import requestRoutes from './routes/requests';
 import shuffleRoutes from './routes/shuffle';
 import readerEmailRoutes from './routes/readerEmail';
 import edgeMarkRoutes from './routes/edgeMarks';
-import { scheduleEdgeMarks } from './lib/edgeMarks';
+import { scheduleEdgeMarks, runEdgeMarks } from './lib/edgeMarks';
+import { bootDelay, stampRun, stamped } from './lib/jobClock';
+import { catchUp, CATCH_UP_MS } from './lib/notify/catchUp';
+import notifyPrefsRoutes from './routes/notifyPrefs';
 import { scheduleVersionKeeper } from './lib/versionKeeper';
 import { scheduleEndorser } from './lib/endorse';
 import Fastify from 'fastify';
@@ -27,8 +30,8 @@ import { DL_ROOT } from './lib/library';
 import { OWNED } from './lib/backend';
 import { migrate } from './lib/migrate';
 import { loadSources, loadCustomSites, loadBuiltins, listSources, loadSuwayomiSources, scheduleSuwayomiRetry, suwayomiConfigured } from './lib/sources';
-import { scheduleFingerprintBackfill } from './lib/fingerprintJob';
-import { schedulePageHashBackfill } from './lib/pageHashJob';
+import { scheduleFingerprintBackfill, scheduledPass as scheduledFingerprintPass } from './lib/fingerprintJob';
+import { schedulePageHashBackfill, runPageHashBackfill, RECHECK_MS as PAGE_HASH_RECHECK_MS } from './lib/pageHashJob';
 import { schedulePanelJobs } from './lib/panelJob';
 import panelRoutes from './routes/panels';
 import { solverHealth } from './lib/health';
@@ -325,6 +328,8 @@ async function main() {
   await app.register(requestRoutes);
   await app.register(shuffleRoutes);
   await app.register(readerEmailRoutes);
+  // Quiet hours, 18+ in notifications and the last email failure (Profile -> Notifications), and the targets' quiet hours.
+  await app.register(notifyPrefsRoutes);
   await app.register(edgeMarkRoutes);
   // Translated pages (v0.85.0): answers "off" until an admin downloads the engine and turns it on. Hidden on desktop
   // (DESKTOP_HIDDEN_ROUTES), whose server runs inside the app, where the engine's processes cannot (docs/DESKTOP.md).
@@ -515,6 +520,10 @@ async function main() {
    * announced, in both directions, so recovery is told too.
    * Reintroduce by pushing whenever the status is bad rather than when it changes: a solver that dies on
    * Friday sends 48 notifications by Sunday and the operator turns them off.
+   *
+   * The FIRST look counts as a change when it is bad (2026-12-02): `null` is "nothing known yet", and a solver already
+   * dead when the server started never changed from bad to bad, so it was never told at all. A first look that is fine
+   * says nothing -- there is no recovery to report.
    */
   {
     const HOUR = 60 * 60 * 1000;
@@ -523,7 +532,7 @@ async function main() {
       try {
         const h = await solverHealth();
         const bad = h.status === 'problem' || h.status === 'warn';
-        if (lastBad !== null && bad !== lastBad) {
+        if (lastBad === null ? bad : bad !== lastBad) {
           await notifyAdmins(
             bad ? 'Cloudflare solver needs attention' : 'Cloudflare solver recovered',
             h.summary,
@@ -540,6 +549,19 @@ async function main() {
       setTimeout(tick, HOUR).unref();
     };
     setTimeout(tick, firstRunFloor(10 * 60 * 1000, 'solverHealth')).unref();
+  }
+
+  /**
+   * Notifications that waited (2026-12-02, lib/notify/catchUp.ts): every ten minutes, what quiet hours held goes to whoever's
+   * hours have ended, as one catch-up, and the finishing sweep's chapters that no full sweep's digest took within six
+   * hours go out on their own. With nothing held it is one small query per channel.
+   */
+  {
+    const tick = async () => {
+      await catchUp();
+      setTimeout(tick, CATCH_UP_MS).unref();
+    };
+    setTimeout(tick, firstRunFloor(5 * 60 * 1000, 'solverHealth')).unref();
   }
 
   /**
@@ -568,7 +590,10 @@ async function main() {
    * for whatever is still unchecked. Health's Duplicate series reads only checked links (lib/health.ts), so nothing is
    * grouped -- or merged by Fix everything -- on a link this has not looked at yet.
    */
-  scheduleMatchCheck(app.log);
+  // 2026-12-02: these periodic jobs resume their rhythm from a stored last run (lib/jobClock.ts) and, when due at boot,
+  // start in their own slot over the first two hours rather than all within half an hour of every restart.
+  const SIX_HOURS_MS = 6 * 60 * 60 * 1000;
+  void bootDelay('matchCheck', SIX_HOURS_MS).then((d) => scheduleMatchCheck(app.log, d, SIX_HOURS_MS, 'matchCheck'));
 
   /**
    * Discover's name lookups (v0.56.0, lib/discoverIdentity.ts): the known names load, and the asking -- AniList, MangaDex,
@@ -587,12 +612,13 @@ async function main() {
    * The outside rating (v0.58.0, lib/anilistScores.ts): AniList's score and popularity for every series linked to its
    * entry, a few minutes after boot and then every six hours -- each round only what is missing or three days old.
    */
-  scheduleAniListScores(app.log);
-  // Fork: each series' volume list (lib/volumes), read a few minutes after boot and then every six hours.
-  scheduleVolumes(app.log);
-  // Series that keep every source's copy of a chapter (lib/versionKeeper.ts): a pass every half hour.
-  if (OWNED) scheduleVersionKeeper(app.log);
-  if (OWNED) scheduleEndorser(app.log);
+  void bootDelay('anilistScores', SIX_HOURS_MS).then((d) => scheduleAniListScores(app.log, d, SIX_HOURS_MS, 'anilistScores'));
+  // Fork: each series' volume list (lib/volumes), every six hours from its stored last run.
+  void bootDelay('volumes', SIX_HOURS_MS).then((d) => scheduleVolumes(app.log, d, SIX_HOURS_MS, 'volumes'));
+  // Series that keep every source's copy of a chapter (lib/versionKeeper.ts): a pass every half hour. The first passes of
+  // these two half-hourly jobs are spread out after boot too (they were at 10 and 12 minutes, beside everything else).
+  if (OWNED) scheduleVersionKeeper(app.log, firstRunFloor(25 * 60 * 1000, 'scout'));
+  if (OWNED) scheduleEndorser(app.log, firstRunFloor(40 * 60 * 1000, 'backups'));
 
   // Opt-in discovery continues across the whole library and after restart, without needing page views.
   const stopTitleLogoScan = startTitleLogoScan(app.log);
@@ -655,6 +681,10 @@ async function main() {
    * Daily rather than hourly because each sweep genuinely scrapes every source, and they share one
    * Cloudflare solver. The first run waits ten minutes so a restart loop cannot turn this into a flood, and
    * so a server that has just booted is answering readers before it starts checking itself.
+   *
+   * 2026-12-02: the server too counts from the stored last run (job_runs 'watchdog', lib/jobClock.ts; the newest
+   * source_health.checked_at before that existed), so a source check that ran in the last day does not run again on every
+   * boot; when it is due at boot it waits for its slot, an hour in.
    */
   {
     const DAY = 24 * 60 * 60 * 1000;
@@ -665,6 +695,7 @@ async function main() {
       } catch (e) {
         app.log.error(e as any);
       }
+      await stampRun('watchdog');
       setTimeout(tick, DAY).unref();
     };
     // Desktop: from the last check's stamp, not from boot. The server is up for weeks, so "ten minutes after
@@ -677,7 +708,12 @@ async function main() {
         const last = row?.last ? new Date(row.last).getTime() : 0;
         setTimeout(tick, stampDelay({ last, interval: DAY, floor: DESKTOP_FLOORS.watchdog, now: Date.now() })).unref();
       })();
-    } else setTimeout(tick, 10 * 60 * 1000).unref();
+    } else {
+      void bootDelay('watchdog', DAY, 'SELECT max(checked_at) AS at FROM source_health').then((d) => {
+        app.log.info(`source check: first run in ${Math.round(d / 60000)} min`);
+        setTimeout(tick, d).unref();
+      });
+    }
   }
 
   /**
@@ -809,10 +845,11 @@ async function main() {
    * run twenty minutes after boot, then daily; a series someone opens makes its own on demand meanwhile. Owned mode
    * only: it reads lib_books.
    */
-  if (OWNED) startHeroWarmup(app.log);
+  if (OWNED) void bootDelay('autoHero', 24 * 60 * 60 * 1000).then((d) => startHeroWarmup(app.log, d, 'autoHero'));
 
   // BookOrbit reading-state sync (lib/bookorbitSync.ts): a pass every BOOKORBIT_SYNC_SECONDS (30), looking only at what
-  // moved since the last one; a full look on enabling and every six hours. Nothing happens until an admin sets it up.
+  // moved since the last one; a full look on enabling and once a day from 14:00 (FULL_HOUR; it was every six hours, the night
+  // included). Every enabled link is passed over, one per account. Nothing happens until an admin sets it up.
   if (OWNED) {
     const every = Math.max(10, Number(process.env.BOOKORBIT_SYNC_SECONDS) || 30) * 1000;
     const tick = async () => {
@@ -1085,13 +1122,13 @@ async function main() {
   // everything tells a moved or renamed file from a gone one, and LIBRARY_REMATCH a moved folder, only by a
   // fingerprint taken BEFORE the move. So besides a pass a minute after boot and every six hours, a scan that meets
   // files with no fingerprint arms one a few minutes on (lib/fingerprintJob.ts, v0.55.7).
-  if (OWNED) scheduleFingerprintBackfill();
+  if (OWNED) void bootDelay('fingerprint', 6 * 60 * 60 * 1000).then((d) => scheduleFingerprintBackfill(d, 6 * 60 * 60 * 1000, stamped('fingerprint', scheduledFingerprintPass)));
 
   // Page hashes, for skipping the pages that are not the story. Started later than the fingerprint job and
   // deliberately last: it decodes every page in the library, which is the heaviest thing this process ever
   // does. Nothing breaks while it is unfinished -- an un-hashed page is simply never skipped.
-  if (OWNED) schedulePageHashBackfill();
-  if (OWNED) scheduleEdgeMarks();
+  if (OWNED) void bootDelay('pageHash', PAGE_HASH_RECHECK_MS).then((d) => schedulePageHashBackfill(d, PAGE_HASH_RECHECK_MS, stamped('pageHash', runPageHashBackfill)));
+  if (OWNED) void bootDelay('edgeMarks', 6 * 60 * 60 * 1000).then((d) => scheduleEdgeMarks(d, 6 * 60 * 60 * 1000, stamped('edgeMarks', runEdgeMarks)));
   // Panel detection (Admin -> Panel detection): nightly and on import, each only if an admin switched it on.
   stopPanelJobs = OWNED ? schedulePanelJobs() : () => {};
 }

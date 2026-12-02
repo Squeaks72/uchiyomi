@@ -66,6 +66,8 @@ before(async () => {
   for (const k of ['picky', 'plain']) {
     await q(`INSERT INTO push_subscriptions (user_id, endpoint, p256dh, auth) VALUES ($1, $2, $3, $4)`, [U[k as 'picky'].id, `https://93.184.216.34/wpush/${k}`, KEYS.p256dh, KEYS.auth]);
     await q(`INSERT INTO favorites (user_id, series_id) VALUES ($1, $2)`, [U[k as 'picky'].id, SID]);
+    // Subscribers are who hear about new chapters (2026-11-18, series_subscriptions); a favourite alone no longer does.
+    await q(`INSERT INTO series_subscriptions (user_id, series_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [U[k as 'picky'].id, SID]);
   }
 });
 

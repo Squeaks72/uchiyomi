@@ -1,7 +1,9 @@
 import { stat } from 'fs/promises';
 import { join } from 'path';
 import sharp from 'sharp';
-import { pool, q, one } from './db';
+import { q, one } from './db';
+import { tryJobLock } from './jobLock';
+import { waitQuiet } from './quietGate';
 import { cbzPageAt, LIBRARY_ROOT } from './library';
 
 /**
@@ -174,18 +176,17 @@ export async function checkFile(t: Todo): Promise<EdgeMark[] | null> {
 }
 
 export async function runEdgeMarks(opts: { max?: number } = {}): Promise<EdgeMarkProgress> {
-  const client = await pool.connect();
-  let held = false;
-  try {
-    held = !!(await client.query<{ ok: boolean }>('SELECT pg_try_advisory_lock($1) AS ok', [LOCK])).rows[0]?.ok;
-    if (!held) return emState;
-  } finally { if (!held) client.release(); }
+  // On the job-lock connection, not a pooled one held for the whole pass (lib/jobLock.ts).
+  const release = await tryJobLock(LOCK);
+  if (!release) return emState;
   Object.assign(emState, { running: true, chapters: 0, marked: 0, startedAt: Date.now(), finishedAt: null });
   const limit = opts.max ?? Infinity;
   // Files handled this pass: not asked for again until the next one.
   const skip: string[] = [];
   try {
     for (;;) {
+      // Give way to the backup, a repair or a full sweep between batches, and carry on after (lib/quietGate.ts).
+      if (!(await waitQuiet({ onPause: (why) => console.log(`[edgemarks] paused while the ${why} runs`) }))) break;
       const batch = await q<Todo>(`SELECT * FROM (${TODO}) t WHERE NOT (t.path = ANY($3::text[])) ORDER BY t.path LIMIT $2`,
         [LIBRARY_ROOT, Math.min(BATCH, Math.max(0, limit - emState.chapters)), skip]);
       if (!batch.length) break;
@@ -208,8 +209,7 @@ export async function runEdgeMarks(opts: { max?: number } = {}): Promise<EdgeMar
   } finally {
     emState.running = false;
     emState.finishedAt = Date.now();
-    await client.query('SELECT pg_advisory_unlock($1)', [LOCK]).catch(() => {});
-    client.release();
+    await release();
     if (emState.chapters) console.log(`[edgemarks] ${emState.chapters} chapters looked at, ${emState.marked} with a stamped strip`);
   }
 }

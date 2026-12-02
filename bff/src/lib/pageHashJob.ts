@@ -1,5 +1,7 @@
 import { join } from 'path';
-import { pool, q } from './db';
+import { q } from './db';
+import { tryJobLock } from './jobLock';
+import { waitQuiet } from './quietGate';
 import { eachChapterPage, LIBRARY_ROOT } from './library';
 import { catalogRootUnavailable } from './catalogRootGuard';
 import { pageHash } from './pageHash';
@@ -117,15 +119,9 @@ async function hashChapter(b: Row): Promise<{ ok: number; bad: number; retry?: b
 
 /** Hash pages for every chapter not yet looked at. Safe to call repeatedly; safe to interrupt. */
 export async function runPageHashBackfill(opts: { max?: number } = {}): Promise<PageHashProgress> {
-  const client = await pool.connect();
-  let held = false;
-  try {
-    const got = await client.query<{ ok: boolean }>('SELECT pg_try_advisory_lock($1) AS ok', [LOCK]);
-    held = !!got.rows[0]?.ok;
-    if (!held) return phState;
-  } finally {
-    if (!held) client.release();
-  }
+  // On the job-lock connection, not a pooled one held for the whole pass (lib/jobLock.ts).
+  const release = await tryJobLock(LOCK);
+  if (!release) return phState;
 
   phState.running = true;
   phState.startedAt = Date.now();
@@ -151,6 +147,8 @@ export async function runPageHashBackfill(opts: { max?: number } = {}): Promise<
       if (why) { down.push(root); console.warn(`[pagehash] ${root} cannot be read (${why}) -- is the volume mounted? Its chapters were left for a later pass`); }
     }
     for (;;) {
+      // Give way to the backup, a repair or a full sweep between batches, and carry on after (lib/quietGate.ts).
+      if (!(await waitQuiet({ onPause: (why) => console.log(`[pagehash] paused while the ${why} runs`) }))) break;
       const batch = await q<Row>(
         `SELECT b.id, b.root, b.file FROM lib_books b
           WHERE b.pruned_at IS NULL
@@ -177,8 +175,7 @@ export async function runPageHashBackfill(opts: { max?: number } = {}): Promise<
     phState.running = false;
     phState.finishedAt = Date.now();
     phState.ms = phState.finishedAt - (phState.startedAt ?? phState.finishedAt);
-    await client.query('SELECT pg_advisory_unlock($1)', [LOCK]).catch(() => {});
-    client.release();
+    await release();
     if (phState.chapters) {
       console.log(`[pagehash] ${phState.chapters} chapters, ${phState.pages} pages, ${phState.failed} unreadable, ${phState.ms}ms`);
     }

@@ -1474,9 +1474,13 @@ async function stepGroups(r: RepairResult, opts: RepairOpts, notes: Notes, log?:
  * preferred group's version appears" silent for exactly the chapter you most wanted it for. Judged by the series' own notification
  * settings like a new chapter is (notifiableCount): only for a series with "notify only for a preferred group" on (an upgrade is to a
  * preferred group by definition, so that switch passes it, and a source filter still has its say). One push per series, and one digest for the run. Never throws.
+ *
+ * 2026-12-02: told as what it is -- "Chapter 12 replaced with a better copy", tagged apart from new chapters -- never as a NEW
+ * chapter, and with the chapter numbers, so an account that hears only about its next chapter (lib/nextUp.ts) hears about an upgrade
+ * only of the chapter it would read next. In the digest it is its own line ("N chapters replaced with better copies").
  */
 async function announceUpgrades(upgraded: Map<string, { title: string; items: Array<{ number: number; scanlator: string | null; groups: string[]; source: string }> }>): Promise<void> {
-  const digest: Array<{ id: string; title: string; added: number }> = [];
+  const digest: Array<{ id: string; title: string; added: number; upgraded: number; upgradedNumbers: number[] }> = [];
   for (const [id, u] of upgraded) {
     const sp = await readSeriesPrefs(id).catch(() => null);
     // Only a series set to "notify only for a preferred group": that is the person who asked to hear about preferred groups' copies. Every
@@ -1488,9 +1492,9 @@ async function announceUpgrades(upgraded: Map<string, { title: string; items: Ar
     const names = [...new Set(keep.flatMap((i) => groupsOf({ groups: i.groups, scanlator: i.scanlator ?? undefined })))];
     const from = names.length ? ` from ${names.slice(0, 2).join(' & ')}` : '';
     const nums = [...new Set(keep.map((i) => i.number))].sort((a, b) => a - b);
-    const body = nums.length === 1 ? `Chapter ${nums[0]} is now available${from}` : `${nums.length} chapters are now available${from}`;
-    void notifyNewChapter(id, u.title, nums.length, undefined, body).catch(() => {});
-    digest.push({ id, title: u.title, added: nums.length });
+    const body = nums.length === 1 ? `Chapter ${nums[0]} replaced with a better copy${from}` : `${nums.length} chapters replaced with better copies${from}`;
+    void notifyNewChapter(id, u.title, nums.length, nums, body, 'upgrade').catch(() => {});
+    digest.push({ id, title: u.title, added: 0, upgraded: nums.length, upgradedNumbers: nums });
   }
   if (digest.length) void sendDigest(digest).catch(() => {});
 }

@@ -2613,6 +2613,35 @@ CREATE TABLE IF NOT EXISTS source_trim (
   source_id text PRIMARY KEY,
   set_at    timestamptz NOT NULL DEFAULT now()
 );
+-- Background jobs and notifications (2026-12-02, fork). When each stamped background job last ran (lib/jobClock.ts), so a
+-- restart resumes its rhythm instead of re-running it minutes after boot.
+CREATE TABLE IF NOT EXISTS job_runs (
+  job      text PRIMARY KEY,
+  last_run timestamptz NOT NULL
+);
+-- Notifications waiting to go out (lib/notify/held.ts): the finishing sweep's chapters for the next digest ('sweep'), and
+-- what quiet hours held back ('push', 'email', 'email_notice' per person; 'targets', 'target_msg' for the server's targets).
+CREATE TABLE IF NOT EXISTS notify_pending (
+  id         bigserial PRIMARY KEY,
+  user_id    uuid REFERENCES users(id) ON DELETE CASCADE,
+  channel    text NOT NULL,
+  payload    jsonb NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS notify_pending_channel ON notify_pending (channel, user_id);
+-- Quiet hours per person (push and their own email wait until the window ends), off by default; and whether 18+ series
+-- may appear in their push and email (off: hidden, as the app hides them until someone shows them).
+ALTER TABLE users ADD COLUMN IF NOT EXISTS quiet_hours_on boolean NOT NULL DEFAULT false;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS quiet_from smallint NOT NULL DEFAULT 22;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS quiet_to smallint NOT NULL DEFAULT 8;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS notify_adult boolean NOT NULL DEFAULT false;
+-- The last time a reader's own email could not be sent, and why (shown in Profile -> Notifications); cleared by a success.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS notify_email_error text;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS notify_email_error_at timestamptz;
+-- Quiet hours for the server's notification targets (webhook, ntfy, Discord, Home Assistant, email), off by default.
+ALTER TABLE server_settings ADD COLUMN IF NOT EXISTS targets_quiet_on boolean NOT NULL DEFAULT false;
+ALTER TABLE server_settings ADD COLUMN IF NOT EXISTS targets_quiet_from smallint NOT NULL DEFAULT 22;
+ALTER TABLE server_settings ADD COLUMN IF NOT EXISTS targets_quiet_to smallint NOT NULL DEFAULT 8;
 `;
 
 // Serialises migrate() across processes. CREATE TABLE IF NOT EXISTS is not safe to run concurrently:

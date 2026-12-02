@@ -17,6 +17,7 @@
 // per-chapter news of that series (lib/nextUp.ts wantsNews).
 import { q, one } from '../db';
 import { runtime } from '../runtime';
+import { stampRun } from '../jobClock';
 import { haveNumbers } from '../libraryNumbers';
 import { notifyUser } from '../push';
 import { sendVolumeNews } from '../notify';
@@ -163,7 +164,8 @@ export async function refreshDueVolumes(max = MAX_PER_ROUND): Promise<{ asked: n
   return { asked: due.length, wikipedia, names };
 }
 
-export function scheduleVolumes(log: Log, delayMs = 6 * 60_000, everyMs = 6 * 60 * 60_000): void {
+/** `stampAs`: the job_runs name its runs are stamped under (lib/jobClock.ts), so a restart resumes its six hours. */
+export function scheduleVolumes(log: Log, delayMs = 6 * 60_000, everyMs = 6 * 60 * 60_000, stampAs?: string): void {
   const tick = async () => {
     if (!runtime.stopping) {
       try {
@@ -179,6 +181,7 @@ export function scheduleVolumes(log: Log, delayMs = 6 * 60_000, everyMs = 6 * 60
       const watched = await q<{ series_id: string }>('SELECT DISTINCT series_id FROM volume_watch').catch(() => []);
       await checkCompletions(watched.map((w) => w.series_id));
     }
+    if (stampAs) await stampRun(stampAs);
     setTimeout(tick, everyMs).unref?.();
   };
   setTimeout(tick, delayMs).unref?.();

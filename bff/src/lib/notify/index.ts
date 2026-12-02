@@ -28,6 +28,7 @@ import { sendEmail } from './email';
 import { watchedAmong } from '../volumes/watch';
 import { REASON_TEXT, sendRequest, type SendOptions, type SendResult } from './send';
 import { renderDigest } from './template';
+import { hold, targetsQuietNow } from './held';
 
 /** Consecutive failed deliveries after which a target is switched off, with one notice to the admins. */
 export const AUTO_DISABLE_AFTER = 10;
@@ -187,7 +188,27 @@ async function serverName(): Promise<string> {
   return s?.server_name?.trim() || 'Uchiyomi';
 }
 
-export interface Landed { id: string; title: string; added: number; /** The numbers that landed, for an account's "only my next chapter" filter (lib/nextUp.ts). */ numbers?: number[] }
+export interface Landed {
+  id: string; title: string; added: number;
+  /** The numbers that landed, for an account's "only my next chapter" filter (lib/nextUp.ts). */
+  numbers?: number[];
+  /**
+   * Chapters already here that the nightly repair replaced with a better copy (lib/repair.ts announceUpgrades), and their
+   * numbers. Not new chapters: a digest says "N chapters replaced with better copies" for them, never "N new chapters".
+   */
+  upgraded?: number;
+  upgradedNumbers?: number[];
+}
+
+/** Everything a series entry says, for the "only my next chapter" filter: the new chapters' numbers and the upgraded ones'. */
+export const numbersOf = (s: Landed): number[] => [...(s.numbers ?? []), ...(s.upgradedNumbers ?? [])];
+
+/** The line a digest adds for upgrades, or '' with none. */
+export function upgradeLine(series: ReadonlyArray<Landed>): string {
+  const n = series.reduce((k, s) => k + (s.upgraded ?? 0), 0);
+  if (!n) return '';
+  return n === 1 ? '1 chapter replaced with a better copy' : `${n} chapters replaced with better copies`;
+}
 
 /**
  * The digest's text for one target. Discord renders markdown, and a title is scraped from a third-party site,
@@ -199,7 +220,12 @@ export interface Landed { id: string; title: string; added: number; /** The numb
  * DISCORD" in notifyTargets.int.test.ts sees the masked link arrive intact.
  */
 function digestText(t: Pick<TargetRow, 'kind' | 'template'>, series: ReadonlyArray<Landed>): string {
-  return renderDigest(t.template, t.kind === 'discord' ? series.map((s) => ({ ...s, title: discordText(s.title) })) : series);
+  // The template speaks of NEW chapters only; upgrades get a line of their own after it (renderDigest itself is shared
+  // with the web preview, and stays as it is).
+  const fresh = series.filter((s) => s.added > 0);
+  const text = fresh.length ? renderDigest(t.template, t.kind === 'discord' ? fresh.map((s) => ({ ...s, title: discordText(s.title) })) : fresh) : '';
+  const up = upgradeLine(series);
+  return [text, up].filter(Boolean).join('\n');
 }
 
 /**
@@ -224,17 +250,25 @@ let readerDigestHook: ((landed: ReadonlyArray<Landed>) => Promise<void>) | null 
 export function onDigest(fn: (landed: ReadonlyArray<Landed>) => Promise<void>): void { readerDigestHook = fn; }
 
 export async function sendDigest(landed: ReadonlyArray<Landed>, opts: SendOptions = {}): Promise<void> {
-  const moved = landed.filter((s) => s.added > 0);
+  const moved = landed.filter((s) => s.added > 0 || (s.upgraded ?? 0) > 0);
   if (!moved.length) return;
   // Readers' own email (2026-11-18, lib/notify/readerEmail.ts): each confirmed reader's subscribed series, beside the targets below.
   if (readerDigestHook) void readerDigestHook(moved).catch(() => {});
+  // The server-wide quiet hours (2026-12-02, lib/notify/held.ts): the targets' part waits, and goes as one digest when they end.
+  if (await targetsQuietNow()) { await hold('targets', null, moved); return; }
+  await digestToTargets(moved, opts);
+}
+
+/** The targets' part of the digest, now (the catch-up after quiet hours comes straight here, lib/notify/catchUp.ts). */
+export async function digestToTargets(moved: ReadonlyArray<Landed>, opts: SendOptions = {}): Promise<void> {
+  if (!moved.length) return;
   const targets = await q<TargetRow & { user_role: string | null }>(
     `SELECT ${COLS}, u.role AS user_role FROM notify_targets t LEFT JOIN users u ON u.id = t.user_id
       WHERE t.enabled AND 'new_chapters' = ANY(t.events)`).catch(() => [] as Array<TargetRow & { user_role: string | null }>);
   if (!targets.length) return;
   const title = await serverName();
   await Promise.all(targets.map(async (t) => {
-    let series = moved;
+    let series: Landed[] = [...moved];
     if (t.user_id) {
       const fav = await q<{ series_id: string }>(
         'SELECT series_id FROM series_subscriptions WHERE user_id = $1 AND series_id = ANY($2)', [t.user_id, moved.map((s) => s.id)]).catch(() => []);
@@ -243,7 +277,7 @@ export async function sendDigest(landed: ReadonlyArray<Landed>, opts: SendOption
       // An account that asked to hear only about the chapter it would read next (lib/nextUp.ts): a series whose new
       // chapters are not it is left out of this person's message.
       const keep: typeof series = [];
-      for (const s of series) if (await wantsNews(t.user_id, s.id, s.numbers)) keep.push(s);
+      for (const s of series) if (await wantsNews(t.user_id, s.id, numbersOf(s))) keep.push(s);
       series = keep;
     }
     if (!series.length) return;
@@ -269,8 +303,9 @@ export async function sendDigest(landed: ReadonlyArray<Landed>, opts: SendOption
  * server-wide target the ones anybody does. The same visibility rule as the digest -- a person's own libraries and
  * age cap, and the 18+ hide unless the target opted in -- and it fails closed the same way.
  */
-export async function sendVolumeNews(done: ReadonlyArray<{ id: string; title: string; message: string }>, opts: SendOptions = {}): Promise<void> {
+export async function sendVolumeNews(done: ReadonlyArray<{ id: string; title: string; message: string }>, opts: SendOptions = {}, ignoreQuiet = false): Promise<void> {
   if (!done.length) return;
+  if (!ignoreQuiet && await targetsQuietNow()) { await hold('target_msg', null, { kind: 'volume', done }); return; }
   const targets = await q<TargetRow & { user_role: string | null }>(
     `SELECT ${COLS}, u.role AS user_role FROM notify_targets t LEFT JOIN users u ON u.id = t.user_id
       WHERE t.enabled AND 'volume_complete' = ANY(t.events)`).catch(() => [] as Array<TargetRow & { user_role: string | null }>);
@@ -306,7 +341,8 @@ export async function sendVolumeNews(done: ReadonlyArray<{ id: string; title: st
  * Admin-only, as push's `notifyAdmins` is: a target aimed at a person who is NOT an admin never hears that a
  * source is refusing this server -- they cannot act on it.
  */
-export async function notifyTargetsOfHealth(title: string, body: string, opts: SendOptions = {}): Promise<void> {
+export async function notifyTargetsOfHealth(title: string, body: string, opts: SendOptions = {}, ignoreQuiet = false): Promise<void> {
+  if (!ignoreQuiet && await targetsQuietNow()) { await hold('target_msg', null, { kind: 'health', title, body }); return; }
   const targets = await q<TargetRow>(
     `SELECT ${COLS} FROM notify_targets t
       WHERE t.enabled AND 'health' = ANY(t.events)

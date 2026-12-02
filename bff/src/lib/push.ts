@@ -3,7 +3,8 @@ const webpush = require('web-push');
 import { parse as legacyUrlParse } from 'node:url';
 import { q } from './db';
 import { env } from '../env';
-import { viewCtxFor, seriesVisible } from './visibility';
+import { viewCtxFor, seriesVisible, browsableIds } from './visibility';
+import { hold, userQuietNow } from './notify/held';
 import { wantsNews } from './nextUp';
 import { assertPublicHost, BlockedAddress } from './ssrfGuard';
 import { conversationRecipients, conversationPush } from './comments';
@@ -55,7 +56,27 @@ export async function removeSubscription(userId: string, endpoint: string): Prom
   await q('DELETE FROM push_subscriptions WHERE user_id = $1 AND endpoint = $2', [userId, endpoint]);
 }
 
-async function sendToUser(userId: string, payload: object): Promise<void> {
+/**
+ * What a push held by quiet hours carries (lib/notify/held.ts): the payload, and for a chapter push how many chapters and of
+ * which kind, so the catch-up can say "5 new chapters in 3 series" instead of replaying five pushes.
+ */
+export interface HeldPush { p: { title: string; body: string; url: string; tag: string }; n?: number; kind?: 'new' | 'upgrade' }
+
+/**
+ * One push to every device of one account -- unless the account's quiet hours are on now (2026-12-02): then it is held
+ * and sent with the catch-up when they end (lib/notify/catchUp.ts). Only an account with a device to send to holds
+ * anything.
+ */
+async function sendToUser(userId: string, payload: HeldPush['p'], meta: Omit<HeldPush, 'p'> = {}): Promise<void> {
+  if (!enabled) return;
+  const n = await q<{ n: number }>('SELECT count(*)::int AS n FROM push_subscriptions WHERE user_id = $1', [userId]).catch(() => [{ n: 0 }]);
+  if (!n[0]?.n) return;
+  if (await userQuietNow(userId)) { await hold('push', userId, { p: payload, ...meta } satisfies HeldPush); return; }
+  await sendPushNow(userId, payload);
+}
+
+/** One push to every device of one account, now, whatever its quiet hours: the catch-up's way out. */
+export async function sendPushNow(userId: string, payload: object): Promise<void> {
   if (!enabled) return;
   const subs = await q<{ endpoint: string; p256dh: string; auth: string }>(
     'SELECT endpoint, p256dh, auth FROM push_subscriptions WHERE user_id = $1', [userId]);
@@ -98,19 +119,25 @@ export async function notifyUser(userId: string, title: string, body: string, ur
  * chapters that landed, for the accounts that only want the one they would read next (lib/nextUp.ts); without them
  * everyone who favorited it is told.
  */
-export async function notifyNewChapter(seriesId: string, title: string, addedCount: number, numbers?: readonly number[], body?: string): Promise<void> {
+export async function notifyNewChapter(
+  seriesId: string, title: string, addedCount: number, numbers?: readonly number[], body?: string,
+  /** `upgrade` (2026-12-02): chapters already here replaced with a better copy -- its own wording and tag, never "new". */
+  kind: 'new' | 'upgrade' = 'new',
+): Promise<void> {
   if (!enabled) return;
-  const fans = await q<{ user_id: string; role: string }>(
+  const fans = await q<{ user_id: string; role: string; adult: boolean }>(
     // Subscribers (2026-11-18, series_subscriptions): who asked to hear about every new chapter. Favourites no longer imply it.
-    `SELECT f.user_id, u.role FROM series_subscriptions f JOIN users u ON u.id = f.user_id WHERE f.series_id = $1 AND NOT u.disabled`, [seriesId]);
+    `SELECT f.user_id, u.role, u.notify_adult AS adult FROM series_subscriptions f JOIN users u ON u.id = f.user_id WHERE f.series_id = $1 AND NOT u.disabled`, [seriesId]);
   // Each recipient judged under their own view, at send time: a favourite says nothing about whether this member may
   // open the series now (a library taken away, an age cap lowered, a favourite planted by id), and the notification
-  // names it. visible(), the permission, not the 18+ surfacing switch: a push has no per-device switch. A failed
-  // lookup sends nothing. Reintroduce by sending to every favourite: pushGuards.int.test.ts delivers the hidden
-  // title to the member granted another library.
+  // names it. A failed lookup sends nothing. Reintroduce by sending to every favourite: pushGuards.int.test.ts delivers
+  // the hidden title to the member granted another library.
+  // 2026-12-02: and the 18+ rule the reader's own email follows: an 18+ series reaches the lock screen only of an account
+  // that chose "Include 18+ series" in Profile -> Notifications (users.notify_adult), the server's 18+ hiding allowing.
   const users: Array<{ user_id: string }> = [];
   for (const f of fans) {
-    const ok = await viewCtxFor(f.user_id, f.role).then((ctx) => seriesVisible(seriesId, ctx)).catch(() => false);
+    const ok = await viewCtxFor(f.user_id, f.role, { hideAdult: f.adult !== true })
+      .then(async (ctx) => (await seriesVisible(seriesId, ctx)) && (await browsableIds([seriesId], ctx)).has(seriesId)).catch(() => false);
     if (!ok) continue;
     // An account that asked to hear only about the chapter it would read next (lib/nextUp.ts) is told only when one of these is it.
     if (!(await wantsNews(f.user_id, seriesId, numbers))) continue;
@@ -119,11 +146,13 @@ export async function notifyNewChapter(seriesId: string, title: string, addedCou
   if (!users.length) return;
   const payload = {
     title,
-    body: body ?? (addedCount > 1 ? `${addedCount} new chapters available` : 'A new chapter is available'),
+    body: body ?? (kind === 'upgrade'
+      ? (addedCount > 1 ? `${addedCount} chapters replaced with better copies` : 'A chapter was replaced with a better copy')
+      : (addedCount > 1 ? `${addedCount} new chapters available` : 'A new chapter is available')),
     url: `/series/?id=${seriesId}`,
-    tag: `series-${seriesId}`,
+    tag: `${kind === 'upgrade' ? 'upgrade' : 'series'}-${seriesId}`,
   };
-  await Promise.all(users.map((u) => sendToUser(u.user_id, payload)));
+  await Promise.all(users.map((u) => sendToUser(u.user_id, payload, { n: addedCount, kind })));
 }
 
 /**
