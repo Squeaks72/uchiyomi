@@ -7,8 +7,14 @@
 // WHAT TRAVELS: the page, and "finished". Uchiyomi → BookOrbit goes through BookOrbit's API (PUT /reading-progress), so its
 // read status and statistics stay its own business. BookOrbit → Uchiyomi is READ from BookOrbit's database through a
 // read-only role (BookOrbit has no "what changed since" endpoint, and a poll of its lists can miss a chapter finished
-// between two looks), and written through `writeProgress`, so a chapter read in BookOrbit counts in Uchiyomi's history,
-// streaks and trackers exactly like one read there.
+// between two looks), and written as reading from another app (2026-12-02, lib/externalReading.ts writeBookOrbitPulls):
+// the place always, the history under the same opt-in KOReader's follows, never on the first pass, and dated when it
+// happened in BookOrbit. It used to go through `writeProgress` as if read in the web reader -- a first link replayed a
+// whole BookOrbit history into History and the trackers, and anything older than 90 days was dated today.
+//
+// EVERY LINK (2026-12-02): a pass goes over each enabled bookorbit_link row (one per account; the table was always keyed
+// by user), not only the first. The admin's settings still edit one link (getLink/saveLink); a link per member is a
+// settings-page change, not a sync change.
 //
 // THE RULES (`decide`, pure, tested):
 //   - each side is compared with what it looked like at the last sync (`bookorbit_sync_state`), so only a side that MOVED
@@ -21,7 +27,7 @@ import { posix } from 'path';
 import { q, one } from './db';
 import { DL_ROOT, cbzPages } from './library';
 import { open as unseal, seal } from './secretbox';
-import { writeProgress } from './progress';
+import { writeBookOrbitPulls, type BookOrbitPull } from './externalReading';
 import { reachedEnd } from './progressRules';
 
 export interface Side { page: number; done: boolean; at: number }
@@ -75,10 +81,19 @@ export interface Link {
   full_at: string | null;
 }
 
+const opened = (r: any): Link =>
+  ({ ...r, password: r.password_enc ? unseal(r.password_enc, 'bookorbit') ?? '' : '', db_url: r.db_url_enc ? unseal(r.db_url_enc, 'bookorbit') ?? '' : '' });
+
 export async function getLink(): Promise<Link | null> {
   const r = await one<any>('SELECT * FROM bookorbit_link LIMIT 1').catch(() => null);
-  if (!r) return null;
-  return { ...r, password: r.password_enc ? unseal(r.password_enc, 'bookorbit') ?? '' : '', db_url: r.db_url_enc ? unseal(r.db_url_enc, 'bookorbit') ?? '' : '' };
+  return r ? opened(r) : null;
+}
+
+/** Every enabled link (one per account), oldest account first. */
+export async function enabledLinks(): Promise<Link[]> {
+  const rows = await q<any>(
+    'SELECT l.* FROM bookorbit_link l JOIN users u ON u.id = l.user_id WHERE l.enabled AND NOT u.disabled ORDER BY u.created_at').catch(() => []);
+  return rows.map(opened);
 }
 
 export async function saveLink(userId: string, f: {
@@ -170,17 +185,67 @@ export const syncRunning = () => running;
 
 interface Row { rel: string; bookId: string; seriesId: string; pages: number; ui?: Side; bo?: Side & { fileId: number }; snap: Snap | null }
 
-/** One pass. `full` looks at every chapter either side has a place in; otherwise only what moved since the last pass. */
+/**
+ * The hour of the day the full pass runs (2026-12-02): once a day, in the afternoon. It ran every six hours at any hour --
+ * the night included -- and reads every chapter either side has a place in. The 30-second passes between are what keep
+ * the two in step; the full one only catches what they missed.
+ */
+export const FULL_HOUR = 14;
+
+/** Whether the daily full pass is due: none yet, or none since the last FULL_HOUR o'clock (server time). */
+export function fullDue(lastFull: number, now: number, hour = FULL_HOUR): boolean {
+  if (!lastFull) return true;
+  const b = new Date(now);
+  b.setHours(hour, 0, 0, 0);
+  if (b.getTime() > now) b.setDate(b.getDate() - 1);
+  return lastFull < b.getTime();
+}
+
+/** A full pass that failed waits this long before it is tried again (the passes between stay incremental). */
+const FULL_RETRY_MS = 10 * 60_000;
+const fullRetryAt = new Map<string, number>();
+
+/**
+ * A chapter's page count: lib_books.pages when it is known, else read from the archive ONCE and stored there (2026-12-02).
+ * A full pass opened a CBZ for every progress row with no count, every time.
+ */
+async function pagesOf(row: Row): Promise<number> {
+  if (row.pages || !row.bookId) return row.pages;
+  const n = (await cbzPages(posix.join(DL_ROOT, row.rel)).catch(() => [] as string[])).length;
+  if (n > 0) await q('UPDATE lib_books SET pages = $2 WHERE id = $1 AND (pages IS NULL OR pages = 0)', [row.bookId, n]).catch(() => {});
+  row.pages = n;
+  return n;
+}
+
+/**
+ * One pass over every enabled link. `full` looks at every chapter either side has a place in; otherwise only what moved
+ * since the last pass (and the daily full pass when it is due). The answer sums the links' results; an error is the first.
+ */
 export async function runSync(opts: { full?: boolean } = {}): Promise<Result | null> {
   if (running) return null;
-  const link = await getLink();
-  if (!link?.enabled || !link.url || !link.username || !link.password || !link.db_url) return null;
+  const links = (await enabledLinks()).filter((l) => l.url && l.username && l.password && l.db_url);
+  if (!links.length) return null;
   running = true;
+  try {
+    const all: Result = { pushed: 0, pulled: 0, skipped: 0, superseded: 0, ms: 0, full: false };
+    for (const link of links) {
+      const r = await syncLink(link, opts);
+      all.pushed += r.pushed; all.pulled += r.pulled; all.skipped += r.skipped; all.superseded += r.superseded; all.ms += r.ms;
+      all.full = all.full || r.full;
+      if (r.error && !all.error) all.error = r.error;
+    }
+    return all;
+  } finally {
+    running = false;
+  }
+}
+
+async function syncLink(link: Link, opts: { full?: boolean }): Promise<Result> {
   const t0 = Date.now();
   const res: Result = { pushed: 0, pulled: 0, skipped: 0, superseded: 0, ms: 0, full: false };
   try {
     const lastFull = link.full_at ? new Date(link.full_at).getTime() : 0;
-    const full = !!opts.full || !lastFull || Date.now() - lastFull > 6 * 3600_000;
+    const full = !!opts.full || (fullDue(lastFull, t0) && t0 >= (fullRetryAt.get(link.user_id) ?? 0));
     res.full = full;
     const since = full ? null : new Date((link.last_run ? new Date(link.last_run).getTime() : t0) - 20_000);
     const userId = link.user_id;
@@ -227,6 +292,7 @@ export async function runSync(opts: { full?: boolean } = {}): Promise<Result | n
     const ids = needIds.length ? await boFileIds(link, needIds) : new Map<string, number>();
 
     const pushes: Array<{ row: Row; page: number; done: boolean; fileId: number }> = [];
+    const pulls: Array<{ row: Row; pull: BookOrbitPull }> = [];
     const remember = (row: Row, uiS: Snap['uiPage'], uiD: boolean, boP: number, boD: boolean) =>
       q(`INSERT INTO bookorbit_sync_state (user_id, book_id, ui_page, ui_done, bo_page, bo_done) VALUES ($1,$2,$3,$4,$5,$6)
          ON CONFLICT (user_id, book_id) DO UPDATE SET ui_page=$3, ui_done=$4, bo_page=$5, bo_done=$6, synced_at=now()`,
@@ -245,21 +311,31 @@ export async function runSync(opts: { full?: boolean } = {}): Promise<Result | n
         const r = await one<{ page: number; completed: boolean; at: Date; incognito: boolean }>('SELECT page, completed, updated_at AS at, incognito FROM read_progress WHERE user_id = $1 AND book_id = $2', [userId, row.bookId]);
         if (r && !r.incognito) row.ui = { page: r.page, done: r.completed, at: new Date(r.at).getTime() };
       }
-      if (row.bo && !row.pages) row.pages = (await cbzPages(posix.join(DL_ROOT, row.rel)).catch(() => [] as string[])).length;
-      // A BookOrbit place with no page number: derive it from the percentage.
-      if (row.bo && !row.bo.page && row.pages) row.bo.page = Math.round(((row as any)._pct ?? 0) / 100 * row.pages);
+      // A BookOrbit place with no page number: derive it from the percentage (the archive is opened only for this, and only
+      // when the catalog has no page count for the chapter yet).
+      if (row.bo && !row.bo.page && (await pagesOf(row))) row.bo.page = Math.round(((row as any)._pct ?? 0) / 100 * row.pages);
 
       const d = decide(row.ui ?? null, row.bo ?? null, row.snap);
       if (d.action === 'pull') {
-        const page = d.done && row.pages ? Math.max(d.page, row.pages) : d.page;
-        const completed = d.done || reachedEnd(page, row.pages);
-        await writeProgress({ userId, bookId: row.bookId, seriesId: row.seriesId, page, completed, at: row.bo!.at, deviceId: 'bookorbit' });
-        await remember(row, page, completed, row.bo!.page, row.bo!.done);
-        res.pulled++;
+        const pages = await pagesOf(row);
+        const page = d.done && pages ? Math.max(d.page, pages) : d.page;
+        const completed = d.done || reachedEnd(page, pages);
+        pulls.push({ row, pull: { bookId: row.bookId, seriesId: row.seriesId, page, completed, at: row.bo!.at } });
       } else if (d.action === 'push') {
+        await pagesOf(row);
         pushes.push({ row, page: d.page, done: d.done, fileId });
       } else if (row.ui && row.bo) {
         await remember(row, row.ui.page, row.ui.done, row.bo.page, row.bo.done);
+      }
+    }
+
+    // The pulls, as one write (lib/externalReading.ts writeBookOrbitPulls), then remembered: a write that throws leaves
+    // them to the next pass.
+    if (pulls.length) {
+      await writeBookOrbitPulls(userId, pulls.map((p) => p.pull));
+      for (const { row, pull } of pulls) {
+        await remember(row, pull.page, pull.completed, row.bo!.page, row.bo!.done);
+        res.pulled++;
       }
     }
 
@@ -294,18 +370,17 @@ export async function runSync(opts: { full?: boolean } = {}): Promise<Result | n
     res.ms = Date.now() - t0;
     await q('UPDATE bookorbit_link SET last_run = $1, last_result = $2, ' + (full ? 'full_at = now(), ' : '') + 'last_error = NULL WHERE user_id = $3',
       [new Date(t0), JSON.stringify(res), link.user_id]);
+    if (full) fullRetryAt.delete(link.user_id);
     return res;
   } catch (e) {
     res.error = (e as Error).message;
     res.ms = Date.now() - t0;
-    // A FULL pass that failed would otherwise stay "due" and run again on the very next tick (every 30 s), each time reading every
-    // chapter of both sides. Stamp it as if it had run 5h50m ago: the next full pass is ten minutes away, and the ticks between are
-    // the cheap incremental ones.
-    await q(`UPDATE bookorbit_link SET last_error = $1, last_result = $2${res.full ? ", full_at = now() - interval '5 hours 50 minutes'" : ''} WHERE user_id = $3`,
+    // A FULL pass that failed would otherwise stay due and run again on the very next tick (every 30 s), each time reading every
+    // chapter of both sides: the next full try is FULL_RETRY_MS away, and the ticks between are the cheap incremental ones.
+    if (res.full) fullRetryAt.set(link.user_id, Date.now() + FULL_RETRY_MS);
+    await q('UPDATE bookorbit_link SET last_error = $1, last_result = $2 WHERE user_id = $3',
       [res.error, JSON.stringify(res), link.user_id]).catch(() => {});
     return res;
-  } finally {
-    running = false;
   }
 }
 

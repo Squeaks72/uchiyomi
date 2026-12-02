@@ -33,6 +33,8 @@ import {
   parseSeriesSearch, parseBooksSearch, UnsupportedCondition, type SeriesQuery, type BooksQuery,
 } from '../lib/komgaDto';
 import { readProgressV2, readProgressDetail, markReadUpTo } from '../lib/komgaProgress';
+import { listsFor, listFor, listItems } from '../lib/lists';
+import { writeExternalBook } from '../lib/externalReading';
 import { ghostsEnabled, ghostBooksFor, ghostBookById, isGhostId } from '../lib/komgaGhosts';
 import { deletedAsGhostsOn, deliberatelyDeleted, blockedDeletedBookIds } from '../lib/deletedGhosts';
 import { editionLabels } from '../lib/editions';
@@ -492,21 +494,75 @@ export default async function komgaCompatRoutes(app: FastifyInstance) {
     return rows.map((r) => ({ name: r.author, role: 'writer' }));
   });
 
-  // Collections and read lists answer EMPTY pages. Listing a collection would have to answer `seriesIds`,
-  // and a personal collection can name series this credential's cap or grants hide -- an id is a
-  // disclosure. The extension only uses these to populate a filter drop-down, and handles an empty one.
+  // Read lists answer EMPTY pages: there are none here. The extension only uses them to populate a filter drop-down, and
+  // handles an empty one.
   const emptyPage = (req: FastifyRequest) => {
     const parsed = parseBooksQuery(req.query as Record<string, unknown>);
     return springPage([], 0, parsed.unpaged ? 0 : parsed.page, parsed.unpaged ? 1 : parsed.size);
   };
-  app.get('/api/v1/collections', async (req) => emptyPage(req));
-  app.get('/api/v1/collections/:id/series', async (req) => emptyPage(req));
+  /**
+   * Collections are the token owner's Lists (2026-12-02, lib/lists.ts), read-only: their own and the household's shared
+   * ones, in their own order. They answered empty, because a collection's `seriesIds` could name a series this credential's
+   * cap or grants hide -- so every id here goes through the same per-viewer rule a list uses in the app (listItems: the
+   * token's libraries, age cap and 18+ choice), and a list showing this token nothing is left out. A smart list is its
+   * saved search, its first COLLECTION_MAX matches. Nothing here writes a list.
+   */
+  const COLLECTION_MAX = 500;
+  const collectionDto = async (req: FastifyRequest, l: { id: string; name: string }) => {
+    const row = await listFor(uid(req), l.id);
+    const ids = row ? (await listItems(row, vc(req), 0, COLLECTION_MAX)).items.map((s: any) => String(s.id)) : [];
+    return { id: l.id, name: l.name, ordered: true, seriesIds: ids, createdDate: new Date(0).toISOString(), lastModifiedDate: new Date(0).toISOString(), filtered: false };
+  };
+  app.get('/api/v1/collections', async (req) => {
+    const parsed = parseBooksQuery(req.query as Record<string, unknown>);
+    const lists = (await listsFor(uid(req), vc(req), 'all')).filter((l) => l.item_count > 0);
+    const size = parsed.unpaged ? Math.max(1, lists.length) : parsed.size;
+    const page = parsed.unpaged ? 0 : parsed.page;
+    const slice = lists.slice(page * size, page * size + size);
+    return springPage(await Promise.all(slice.map((l) => collectionDto(req, l))), lists.length, page, size, { unpaged: parsed.unpaged });
+  });
+  app.get('/api/v1/collections/:id/series', async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const row = await listFor(uid(req), id);
+    if (!row) return reply.code(404).send({ error: 'not_found' });
+    const parsed = parseBooksQuery(req.query as Record<string, unknown>);
+    const size = parsed.unpaged ? COLLECTION_MAX : parsed.size;
+    const page = parsed.unpaged ? 0 : parsed.page;
+    const { items, total } = await listItems(row, vc(req), page, size);
+    const labels = await editionLabels(items.map((s: any) => s.id), vc(req));
+    return springPage(items.map((s: any) => komgaSeries(labelled(s, labels.get(s.id)))), total, page, size, { unpaged: parsed.unpaged });
+  });
   app.get('/api/v1/readlists', async (req) => emptyPage(req));
   // Read lists do not exist here, so a read list's progress is not-found in both directions. The tracker only
   // asks for a read list it was bound to, and it cannot bind to one it was never listed.
   app.get('/api/v1/readlists/:id', async (_req, reply) => reply.code(404).send({ error: 'not_found' }));
   app.get('/api/v1/readlists/:id/read-progress/tachiyomi', async (_req, reply) => reply.code(404).send({ error: 'not_found' }));
   app.put('/api/v1/readlists/:id/read-progress/tachiyomi', async (_req, reply) => reply.code(404).send({ error: 'not_found' }));
+
+  /**
+   * One chapter's progress, as Komga's ReadProgressUpdateDto (2026-12-02): `{ page?, completed? }`. For clients other than
+   * Mihon's tracker, which only PUTs a series' number. The same external rules as that PUT (lib/externalReading.ts
+   * writeExternalBook, origin 'komga', the series as its scope and the chapter's number as the cursor): forward only --
+   * a page moves on, a chapter is finished, nothing is marked unread -- the first sync and a jump of more than three
+   * chapters are not counted as reading, and the history follows the account's "count reading from other apps".
+   * 404 unless the viewer may open the chapter; a ghost has nothing to read. 403 for a read-only token is the hook's.
+   */
+  app.patch('/api/v1/books/:id/read-progress', async (req, reply) => {
+    const { id } = req.params as { id: string };
+    if (isGhostId(id)) return reply.code(404).send({ error: 'not_found' });
+    const b = z.object({ page: z.number().int().min(0).max(1e6).optional(), completed: z.boolean().optional() }).safeParse(req.body ?? {});
+    if (!b.success || (b.data.page === undefined && b.data.completed === undefined)) {
+      return reply.code(400).send({ error: 'bad_request', message: 'Send page (a whole number) and/or completed (true or false).' });
+    }
+    const dto = await bookOr404(req, reply, id);
+    if (!dto) return;
+    const pages = Number(dto.media?.pagesCount ?? 0) || 0;
+    const done = b.data.completed === true;
+    const page = done && pages ? pages : Math.max(0, b.data.page ?? 0);
+    if (!done && page <= 0) return reply.code(204).send();
+    await writeExternalBook(uid(req), { id: dto.id, seriesId: dto.seriesId, pages }, page, dto.seriesId, done, 'komga', Number(dto.number ?? 0));
+    return reply.code(204).send();
+  });
 
   // ---- identity ----------------------------------------------------------------------------------------
   // Komga's UserDto, from the token's owner. `email` is the username: the extension's UI calls that field

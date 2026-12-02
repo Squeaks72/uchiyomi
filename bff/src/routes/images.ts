@@ -397,8 +397,11 @@ async function backdropRecipe(id: string, style: 'hero' | 'banner' | null, ar: H
       producer: async () => {
         let input: Buffer;
         let fromBanner = true;
-        if (ovr.banner === 'upload') input = await readFile(artFile(id, 'banner'));
-        else { try { input = await fetchCoverImage(ovr.banner!); } catch { input = await firstPageInput(id, ctx); fromBanner = false; } }
+        // A missing uploaded banner file falls back to the first page, as a banner link that will not load does (S1).
+        if (ovr.banner === 'upload') {
+          const up = await readFile(artFile(id, 'banner')).catch((e: NodeJS.ErrnoException) => { if (e?.code === 'ENOENT') return null; throw e; });
+          if (up) input = up; else { input = await firstPageInput(id, ctx); fromBanner = false; }
+        } else { try { input = await fetchCoverImage(ovr.banner!); } catch { input = await firstPageInput(id, ctx); fromBanner = false; } }
         const look = backdropLook(style, { hasUrl: true, fromBanner });
         const buffer = look === 'hero' ? await heroSharp(input, ar) : look === 'banner' ? await bannerSharp(input) : await ambientComposite(input);
         return { buffer, contentType: 'image/webp' };
@@ -751,10 +754,14 @@ export async function seriesCoverInput(id: string, ctx: ViewCtx): Promise<Buffer
   if (ovr?.cover === 'upload') {
     const path=resolve(ART_DIR,basename(artFile(id,'cover')));
     if(!path.startsWith(resolve(ART_DIR)+sep))throw Object.assign(new Error('no cover'),{statusCode:404});
-    return readFile(path);
+    // An uploaded cover whose file is gone (a restored database without its art folder, a file removed by hand) is no
+    // cover: the series falls through to the art below, as if none had been uploaded, instead of answering 500.
+    // Reintroduce by returning the read: "an uploaded cover whose file is gone" in prunedBooks.int.test.ts sees 500.
+    const bytes = await readFile(path).catch((e: NodeJS.ErrnoException) => { if (e?.code === 'ENOENT') return null; throw e; });
+    if (bytes) return bytes;
   }
-  if (ovr?.cover === FIRST_PAGE) return firstPageInput(id, ctx);
-  if (ovr?.cover) {
+  else if (ovr?.cover === FIRST_PAGE) return firstPageInput(id, ctx);
+  else if (ovr?.cover) {
     try { return await fetchCoverImage(ovr.cover); } catch { return firstPageInput(id, ctx); }
   }
   const local = await readLocalSeriesArt(id, 'cover');

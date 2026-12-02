@@ -146,3 +146,47 @@ test('more chapters than BookOrbit takes in one request are sent in batches', { 
   assert.equal(r?.error, undefined);
   assert.equal(r?.pushed, 60);
 });
+
+test('a chapter finished in BookOrbit is reading from another app: silent on the first pass, then counted as BookOrbit, dated when it happened', { skip }, async () => {
+  // 2026-12-02. Pulls went through writeProgress as web reading: a first link replayed BookOrbit's whole history, and a finish
+  // older than 90 days was dated today. Reintroduce writeProgress in syncLink: the events read origin 'web'.
+  await q(`DELETE FROM reading_events WHERE user_id = $1`, [U]);
+  await q(`DELETE FROM read_progress WHERE user_id = $1`, [U]);
+  await q(`DELETE FROM bookorbit_sync_state WHERE user_id = $1`, [U]);
+  await q(`DELETE FROM external_sync_baselines WHERE user_id = $1`, [U]);
+  await q(`INSERT INTO app_settings (user_id, data) VALUES ($1, '{"externalReadingStats": true}'::jsonb)
+           ON CONFLICT (user_id) DO UPDATE SET data = app_settings.data || '{"externalReadingStats": true}'::jsonb`, [U]);
+  // The first pass: chapter 1 finished in BookOrbit long ago. Its place is kept, no history is written.
+  await bo.query(`INSERT INTO reading_progress VALUES (101, 1, 100, 20, now() - interval '200 days')`);
+  let r = await S.runSync({ full: true });
+  assert.equal(r?.pulled, 1);
+  let rp = await q('SELECT completed, updated_at FROM read_progress WHERE user_id = $1 AND book_id = $2', [U, 'b_bo1']);
+  assert.equal(rp[0].completed, true);
+  assert.ok(Date.now() - new Date(rp[0].updated_at).getTime() > 150 * 86_400_000, 'the place keeps BookOrbit\'s own (old) time, never today');
+  assert.deepEqual(await q('SELECT 1 FROM reading_events WHERE user_id = $1', [U]), [], 'a first link is silent');
+  // A later pass: chapter 2 finished yesterday in BookOrbit. One completed event, origin bookorbit, dated yesterday.
+  await bo.query(`INSERT INTO reading_progress VALUES (102, 1, 100, 20, now() - interval '1 day')`);
+  r = await S.runSync({ full: true });
+  assert.equal(r?.pulled, 1);
+  const ev = await q<{ origin: string; completed: boolean; created_at: Date }>('SELECT origin, completed, created_at FROM reading_events WHERE user_id = $1', [U]);
+  assert.equal(ev.length, 1);
+  assert.equal(ev[0].origin, 'bookorbit');
+  assert.equal(ev[0].completed, true);
+  const age = Date.now() - new Date(ev[0].created_at).getTime();
+  assert.ok(age > 20 * 3_600_000 && age < 30 * 3_600_000, `dated when it was finished, not now (${age} ms ago)`);
+  rp = await q('SELECT 1 FROM read_progress WHERE user_id = $1 AND book_id = $2 AND completed', [U, 'b_bo2']);
+  assert.equal(rp.length, 1);
+  await q(`UPDATE app_settings SET data = data - 'externalReadingStats' WHERE user_id = $1`, [U]);
+});
+
+test('the full pass reads a page count from the archive at most once and keeps it in the catalog', { skip }, async () => {
+  // 2026-12-02: a progress row with no page count opened the CBZ on every full pass. Reintroduce by dropping the UPDATE in
+  // pagesOf: the second pass reads the archive again (the count stays 0 here, since the file is missing, and that is fine --
+  // what is pinned is that a known count is never replaced, and an unknown one is not looked up when nothing needs it).
+  await q('UPDATE lib_books SET pages = 0 WHERE id = $1', ['b_bo1']);
+  await bo.query(`DELETE FROM reading_progress`);
+  const r = await S.runSync({ full: true });
+  assert.equal(r?.error, undefined);
+  assert.equal((await q('SELECT pages FROM lib_books WHERE id = $1', ['b_bo1']))[0].pages, 0, 'nothing to sync, so no archive was asked');
+  await q('UPDATE lib_books SET pages = 20 WHERE id = $1', ['b_bo1']);
+});

@@ -3,12 +3,21 @@ import { incognitoOn } from './incognito';
 import { pushSeriesProgressAsync } from './trackers';
 import { EXTERNAL_ORIGINS } from './externalReaderSchema';
 
-export type ExternalOrigin = 'komga' | 'koreader' | 'opds';
+export type ExternalOrigin = 'komga' | 'koreader' | 'opds' | 'bookorbit';
 export const EXTERNAL_COMPLETION_CAP = 3;
-export interface ExternalReaderSettings { externalReadingStats: boolean; opdsEstimatedBookmarks: boolean }
+export interface ExternalReaderSettings {
+  externalReadingStats: boolean; opdsEstimatedBookmarks: boolean;
+  /** Why chapters read in another app do or do not show in History (2026-12-02), in words, for Profile -> Connections. */
+  historyNote: string;
+}
+/** The sentence Profile -> Connections can show beside the switch. */
+export const historyNoteFor = (on: boolean): string => on
+  ? 'Chapters you finish in KOReader, Mihon (Komga), BookOrbit or an OPDS reader count in your History, streaks and stats.'
+  : 'Chapters you finish in KOReader, Mihon (Komga), BookOrbit or an OPDS reader keep your place here, but do not show in your History, streaks or stats until you turn on counting reading from other apps.';
 export async function externalReaderSettings(userId: string): Promise<ExternalReaderSettings> {
   const row = await one<{ data: Record<string, unknown> }>('SELECT data FROM app_settings WHERE user_id=$1', [userId]);
-  return { externalReadingStats: row?.data?.externalReadingStats === true, opdsEstimatedBookmarks: row?.data?.opdsEstimatedBookmarks === true };
+  const on = row?.data?.externalReadingStats === true;
+  return { externalReadingStats: on, opdsEstimatedBookmarks: row?.data?.opdsEstimatedBookmarks === true, historyNote: historyNoteFor(on) };
 }
 export async function externalReaderCounts(userId:string):Promise<Array<{origin:ExternalOrigin;chapters:number}>>{
   return q(`SELECT origin,count(DISTINCT book_id)::int AS chapters FROM reading_events
@@ -18,7 +27,8 @@ export async function externalReaderCounts(userId:string):Promise<Array<{origin:
 export const organicEvent = (alias = 'e') => `${alias}.origin = 'web'`;
 
 type Query = Parameters<Parameters<typeof tx>[0]>[0];
-export interface ExternalCompletedBook { book_id: string; series_id: string; page: number }
+/** `at`: when it was finished, for an event dated in the past (BookOrbit's own time); now when absent. */
+export interface ExternalCompletedBook { book_id: string; series_id: string; page: number; at?: Date | null }
 /**
  * Call in the same transaction as the progress upsert. Initial links, jumps and replays stay silent. An OPDS completion
  * (#377) has no initial link to stay silent about: it is one sitting watched page by page (rememberOpdsEstimate), never
@@ -27,21 +37,22 @@ export interface ExternalCompletedBook { book_id: string; series_id: string; pag
 export async function externalCompletions(
   qq: Query, userId: string, origin: ExternalOrigin, scope: string, cursor: number,
   changed: ExternalCompletedBook[], incognito: boolean,
-): Promise<void> {
+): Promise<boolean> {
   const watched = origin === 'opds';
   const previous = watched ? [] : await qq<{ cursor: number }>(
     'SELECT cursor FROM external_sync_baselines WHERE user_id=$1 AND origin=$2 AND scope_key=$3 FOR UPDATE', [userId, origin, scope]);
   if (!watched) await qq(`INSERT INTO external_sync_baselines(user_id,origin,scope_key,cursor) VALUES($1,$2,$3,$4)
     ON CONFLICT(user_id,origin,scope_key) DO UPDATE SET cursor=GREATEST(external_sync_baselines.cursor,EXCLUDED.cursor)`, [userId, origin, scope, cursor]);
-  if (incognito || (!watched && !previous.length) || !changed.length || changed.length > EXTERNAL_COMPLETION_CAP) return;
-  if (origin === 'komga' && (cursor <= previous[0].cursor || cursor - previous[0].cursor > EXTERNAL_COMPLETION_CAP)) return;
+  if (incognito || (!watched && !previous.length) || !changed.length || changed.length > EXTERNAL_COMPLETION_CAP) return false;
+  if (origin === 'komga' && (cursor <= previous[0].cursor || cursor - previous[0].cursor > EXTERNAL_COMPLETION_CAP)) return false;
   const setting = await qq<{ on: boolean }>(`SELECT (data->'externalReadingStats'='true'::jsonb AND data->'incognito' IS DISTINCT FROM 'true'::jsonb) AS on FROM app_settings WHERE user_id=$1`, [userId]);
-  if (setting[0]?.on !== true) return;
+  if (setting[0]?.on !== true) return false;
   // A web completion, even after an explicit mark-unread, must not be reclassified as a newly synced read.
-  for (const b of changed) await qq(`INSERT INTO reading_events(user_id,series_id,book_id,page,completed,device_id,origin,is_private)
-    SELECT $1,$2,$3,$4,true,$5,$5,EXISTS(SELECT 1 FROM lib_series s WHERE s.id=$2 AND s.is_private)
+  for (const b of changed) await qq(`INSERT INTO reading_events(user_id,series_id,book_id,page,completed,device_id,origin,is_private,created_at)
+    SELECT $1,$2,$3,$4,true,$5,$5,EXISTS(SELECT 1 FROM lib_series s WHERE s.id=$2 AND s.is_private),COALESCE($6::timestamptz,now())
     WHERE NOT EXISTS(SELECT 1 FROM reading_events WHERE user_id=$1 AND book_id=$3 AND completed)
-    ON CONFLICT (user_id,book_id) WHERE origin IN (${EXTERNAL_ORIGINS}) DO NOTHING`, [userId,b.series_id,b.book_id,b.page,origin]);
+    ON CONFLICT (user_id,book_id) WHERE origin IN (${EXTERNAL_ORIGINS}) DO NOTHING`, [userId,b.series_id,b.book_id,b.page,origin,b.at ?? null]);
+  return true;
 }
 
 /** Account-wide lock also covers two simultaneous first links, where no baseline row exists to lock yet. */
@@ -62,8 +73,10 @@ export async function externalLock(qq: Query, userId: string): Promise<void> {
  */
 export async function writeExternalBook(
   userId: string, book: { id: string; seriesId: string; pages: number }, page: number, document: string,
-  explicitlyFinished = false, origin: 'koreader' | 'opds' = 'koreader',
-): Promise<void> {
+  explicitlyFinished = false, origin: 'koreader' | 'opds' | 'komga' = 'koreader',
+  /** The baseline's cursor; the page by default. A Komga book PATCH passes the chapter's number, as the series PUT does. */
+  cursor: number = page,
+): Promise<boolean> {
   let incognito = true;
   const changed = await tx(async qq => {
     await externalLock(qq, userId);
@@ -80,10 +93,64 @@ export async function writeExternalBook(
         OR (read_progress.inferred AND EXCLUDED.completed AND NOT EXCLUDED.inferred)
       RETURNING book_id,series_id,page,completed`, [userId,book.id,book.seriesId,page,explicitlyFinished || (book.pages > 0 && page >= book.pages),incognito,origin === 'opds']);
     const completed = prior[0]?.completed ? [] : rows.filter((r: any) => r.completed);
-    await externalCompletions(qq,userId,origin,document,page,completed,incognito);
+    await externalCompletions(qq,userId,origin,document,cursor,completed,incognito);
     return completed.length > 0;
   });
   if (changed && !incognito) pushSeriesProgressAsync(userId,book.seriesId);
+  return changed;
+}
+
+/** One chapter's place as BookOrbit had it, for writeBookOrbitPulls. `at`: BookOrbit's own time for it (ms). */
+export interface BookOrbitPull { bookId: string; seriesId: string; page: number; completed: boolean; at: number }
+
+/**
+ * A BookOrbit sync pass's pulls (2026-12-02, lib/bookorbitSync.ts), written as an EXTERNAL origin like KOReader's. They went
+ * through writeProgress as if read in the web reader: every pulled page an organic event, a first link replaying a
+ * whole BookOrbit history into History and the trackers, and an event more than 90 days old dated today (eventTime).
+ *
+ *   - The place: BookOrbit's page, by the newest-wins rule writeProgress uses (a page turned back is kept), never
+ *     un-finishing a chapter, dated with BookOrbit's own time -- however old -- and never later than now.
+ *   - The history: only completions, under the same opt-in KOReader's follow (Profile -> Connections, "count reading from
+ *     other apps"), and only as externalCompletions allows -- the FIRST pass for an account (no baseline yet) is silent,
+ *     and a pass finishing more than EXTERNAL_COMPLETION_CAP chapters at once is a catch-up, not reading. Dated when
+ *     they were finished in BookOrbit, never "now".
+ *   - The trackers: pushed for completions past those two gates (not on the first pass, not for a catch-up), whatever the
+ *     opt-in says -- as a KOReader completion pushes them -- and never under Incognito.
+ *
+ * Returns how many completions were recorded as reading.
+ */
+export async function writeBookOrbitPulls(userId: string, pulls: BookOrbitPull[], now: number = Date.now()): Promise<number> {
+  if (!pulls.length) return 0;
+  let incognito = true;
+  let counted = 0;
+  let tell: ExternalCompletedBook[] = [];
+  await tx(async (qq) => {
+    await externalLock(qq, userId);
+    incognito = await incognitoOn(userId);
+    const finished: ExternalCompletedBook[] = [];
+    for (const p of pulls) {
+      const at = new Date(Math.min(now, Number.isFinite(p.at) && p.at > 0 ? p.at : now));
+      const prior = await qq<{ completed: boolean }>('SELECT completed FROM read_progress WHERE user_id=$1 AND book_id=$2 FOR UPDATE', [userId, p.bookId]);
+      await qq(`INSERT INTO read_progress (user_id, book_id, series_id, page, completed, updated_at, incognito, is_private)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,EXISTS(SELECT 1 FROM lib_series s WHERE s.id=$3 AND s.is_private))
+        ON CONFLICT (user_id, book_id) DO UPDATE SET
+          page = CASE WHEN $6 >= read_progress.updated_at THEN EXCLUDED.page ELSE read_progress.page END,
+          completed = read_progress.completed OR EXCLUDED.completed,
+          inferred = read_progress.inferred AND NOT EXCLUDED.completed,
+          updated_at = GREATEST(read_progress.updated_at, $6),
+          incognito = read_progress.incognito AND EXCLUDED.incognito,
+          is_private = read_progress.is_private OR EXCLUDED.is_private`,
+        [userId, p.bookId, p.seriesId, p.page, p.completed, at, incognito]);
+      if (p.completed && !prior[0]?.completed) finished.push({ book_id: p.bookId, series_id: p.seriesId, page: p.page, at });
+    }
+    // The trackers follow the same gates as the history, without its opt-in (a KOReader completion pushes them too): not
+    // on the first pass, not for a catch-up.
+    const linked = (await qq('SELECT 1 FROM external_sync_baselines WHERE user_id=$1 AND origin=$2 AND scope_key=$3', [userId, 'bookorbit', 'bookorbit'])).length > 0;
+    if (linked && finished.length <= EXTERNAL_COMPLETION_CAP) tell = finished;
+    if (await externalCompletions(qq, userId, 'bookorbit', 'bookorbit', now, finished, incognito)) counted = finished.length;
+  });
+  if (!incognito) for (const s of new Set(tell.map((c) => c.series_id))) pushSeriesProgressAsync(userId, s);
+  return counted;
 }
 
 let clock: () => number = () => Date.now();

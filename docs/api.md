@@ -3356,6 +3356,7 @@ GET    /api/v1/series/:id/books   GET    /api/v1/series/:id/thumbnail
 GET    /api/v1/books              GET    /api/v1/books/:id
 GET    /api/v1/books/:id/pages    GET    /api/v1/books/:id/pages/:n
 GET    /api/v1/books/:id/thumbnail
+PATCH  /api/v1/books/:id/read-progress
 GET    /api/v1/genres             GET    /api/v1/tags
 GET    /api/v1/publishers         GET    /api/v1/authors
 GET    /api/v1/collections        GET    /api/v1/collections/:id/series
@@ -3469,9 +3470,13 @@ extension's Books type) lists every chapter the credential may list, a page at a
 with `search` (a chapter's or its series' name), `library_id` and `media_status=READY` (since v0.61.2, #204; it was
 always an empty page): its `totalElements` is the library's chapter count, which Homepage's Komga widget shows. `genres` and
 `authors` (each `{name, role: 'writer'}`) are real over the browsable series; `tags` and `publishers` are
-`[]`; `collections`, `collections/:id/series` and `readlists` are **empty pages** on purpose — a collection
-would name series this credential's cap or grants hide, and an id is a disclosure — and `readlists/:id` and
-its progress are **404** in both directions. `GET /api/v2/users/me` is Komga's UserDto for the token's
+`[]`; `collections` are the token owner's **Lists** (their own and the household's shared ones, read-only, since
+2026-12-02): each `seriesIds`, and `collections/:id/series`, name only the series this credential may see -- its
+libraries, age cap and 18+ choice, the rule a list follows in the app -- and a list that shows it nothing is left out.
+`readlists` is an **empty page** and `readlists/:id` and its progress are **404** in both directions.
+`PATCH /api/v1/books/:id/read-progress` `{page?, completed?}` records one chapter's progress for clients other than
+Mihon's tracker, by the series PUT's rules below: forward only, never unread, the first sync and a jump of more than
+three chapters not counted as reading (**204**; **400** with neither field; **404** for a chapter the token may not open). `GET /api/v2/users/me` is Komga's UserDto for the token's
 account: `email` is the username, `roles` `['USER']` or `['ADMIN', 'USER']`, `sharedAllLibraries` /
 `sharedLibrariesIds` from the grants, `ageRestriction` `{age, restriction: 'ALLOW_ONLY'}` from the cap or
 null.

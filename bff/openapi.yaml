@@ -16605,7 +16605,7 @@ paths:
     get:
       tags:
         - komga
-      summary: "Always an empty page: a collection would name series this credential's cap or grants hide, and an id is a disclosure."
+      summary: "The token owner's Lists (their own and the household's shared ones) as read-only collections; seriesIds only name series the token may see, and a list showing it nothing is left out."
       operationId: getApiV1Collections
       parameters:
         - { name: unpaged, in: query, required: false, schema: { type: boolean } }
@@ -16618,7 +16618,7 @@ paths:
         - komgaSession: []
       responses:
         "200":
-          description: An empty KomgaPage.
+          description: A KomgaPage of collections ({ id, name, ordered, seriesIds, createdDate, lastModifiedDate, filtered }).
         "401":
           description: Not authenticated
         "429":
@@ -16627,7 +16627,7 @@ paths:
     get:
       tags:
         - komga
-      summary: Always an empty page (see /api/v1/collections).
+      summary: One list's series as KomgaSeries, in the list's order, only those the token may see.
       operationId: getApiV1CollectionsIdSeries
       parameters:
         - name: id
@@ -16635,6 +16635,9 @@ paths:
           required: true
           schema:
             type: string
+        - { name: unpaged, in: query, required: false, schema: { type: boolean } }
+        - { name: page, in: query, required: false, schema: { type: integer, minimum: 0 } }
+        - { name: size, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 500 } }
       security:
         - komgaApiKey: []
         - komgaBearer: []
@@ -16642,11 +16645,55 @@ paths:
         - komgaSession: []
       responses:
         "200":
-          description: An empty KomgaPage.
+          description: A KomgaPage of series.
+        "404":
+          description: No such list, or another member's private list.
         "401":
           description: Not authenticated
         "429":
           description: "too_many_requests { message } with Retry-After -- ten failed credentials from this client address in five minutes; a request with no credential or with only the cookie is never counted."
+  /api/v1/books/{id}/read-progress:
+    patch:
+      tags:
+        - komga
+      summary: "One chapter's progress, as Komga's ReadProgressUpdateDto { page?, completed? }: forward only, never un-marks."
+      operationId: patchApiV1BooksIdReadProgress
+      description: >-
+        The same external rules as the series PUT (/api/v2/series/{id}/read-progress/tachiyomi): the page only moves on,
+        `completed: true` finishes the chapter, nothing is marked unread. The first sync of a series and a jump of more
+        than three chapters are not counted as reading; History follows the account's "count reading from other apps".
+        Needs the write scope. 404 unless the token's account may open the chapter (a ghost is 404).
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                page: { type: integer, minimum: 0 }
+                completed: { type: boolean }
+      security:
+        - komgaApiKey: []
+        - komgaBearer: []
+        - komgaBasic: []
+        - komgaSession: []
+      responses:
+        "204":
+          description: Recorded (or nothing to record).
+        "400":
+          description: bad_request -- neither page nor completed, or not of their types.
+        "401":
+          description: Not authenticated
+        "403":
+          description: A read-only token.
+        "404":
+          description: Not found
   /api/v1/readlists:
     get:
       tags:
