@@ -792,7 +792,25 @@ export interface HealthCheck {
   items: HealthItem[];
   /** #115, 'sources' only: how long one Test may take, for the Test key's running clock. */
   testMs?: number;
+  // ---- 2026-12-02, Health history (bff health_history). Every one absent from an older server: the page then draws as before.
+  /** When this card's current not-ok streak began; null while ok. */
+  since?: string | null;
+  /** Its finding count against the last runs: worse, better, the same; null with no history yet. */
+  trend?: 'worse' | 'better' | 'same' | null;
+  /** Snoozed at card level until this time (POST /api/admin/health/:check/snooze); null or past = not snoozed. */
+  snoozedUntil?: string | null;
+  /** While snoozed whole the server reads the card `ok`; this is the status it had. */
+  snoozedStatus?: 'warn' | 'problem';
+  /** Tonight's repair will act on all of its findings: "will be fixed", not "needs you". */
+  nightlyFixes?: boolean;
+  /** Its findings are folded under another card (the engine down, say): that card is the one to look at. */
+  rootCause?: { check: string; text: string } | null;
+  /** Changes when the card's set of findings changes (a banner dismissal remembers it). */
+  fingerprint?: string;
 }
+
+/** GET /api/admin/health/history?days=30: one row per card per run. */
+export interface HealthHistoryRow { at: string; check: string; status: 'ok' | 'warn' | 'problem'; count: number }
 
 /**
  * v0.72.0, Health's By series view (GET /api/admin/health?view=series, bff lib/health.ts groupBySeries): one series and
@@ -809,6 +827,10 @@ export interface SeriesFindings {
 export interface HealthReport {
   generatedAt: string;
   checks: HealthCheck[];
+  /** 2026-12-02: the stored report is more than 7 h old (the summary job stopped). Absent from an older server. */
+  stale?: boolean;
+  /** Changes when any card's findings change. Absent from an older server. */
+  fingerprint?: string;
   /** Only with `?view=series`. */
   bySeries?: SeriesFindings[];
 }
