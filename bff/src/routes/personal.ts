@@ -623,7 +623,9 @@ export default async function personalRoutes(app: FastifyInstance) {
     const n = Number(page);
     // 0 = the whole chapter (see GET above); a page is 1 or more.
     if (!Number.isInteger(n) || n < 0) return reply.code(400).send({ error: 'bad_page' });
-    const b = z.object({ note: z.string().max(500).nullish() }).safeParse(req.body ?? {});
+    // `at` (2026-12-02): when a star made with no connection was made, in ms -- the reader's bookmark outbox
+    // (web lib/bookmarkOutbox.ts) sends it on reconnect, and it is stored as made then, not as the moment it arrived.
+    const b = z.object({ note: z.string().max(500).nullish(), at: z.number().int().positive().optional() }).safeParse(req.body ?? {});
     if (!b.success) return reply.code(400).send({ error: 'bad_request' });
     // Resolve the book through the backend so a bookmark cannot be created against a series the viewer
     // cannot see -- which would otherwise be a write that confirms the id exists.
@@ -637,20 +639,30 @@ export default async function personalRoutes(app: FastifyInstance) {
     // star PUTs this route with an empty body, so re-starring a page you had annotated erased the note --
     // and the star re-arms itself whenever its `marks` fetch fails, which is exactly the offline case.
     const touchesNote = b.data.note !== undefined;
+    // Never in the future: a device whose clock runs ahead must not stamp a bookmark that a later un-star cannot reach.
+    const at = b.data.at !== undefined ? new Date(Math.min(b.data.at, Date.now())) : null;
     await q(
-      `INSERT INTO bookmarks (user_id, book_id, series_id, page, note)
-       VALUES ($1,$2,$3,$4,$5)
+      `INSERT INTO bookmarks (user_id, book_id, series_id, page, note, created_at)
+       VALUES ($1,$2,$3,$4,$5,COALESCE($6::timestamptz, now()))
        ON CONFLICT (user_id, book_id, page) DO UPDATE
-         SET created_at = now()${touchesNote ? ', note = EXCLUDED.note' : ''}`,
-      [userIdOf(req), bookId, book.seriesId, n, b.data.note ?? null],
+         SET created_at = COALESCE($6::timestamptz, now())${touchesNote ? ', note = EXCLUDED.note' : ''}`,
+      [userIdOf(req), bookId, book.seriesId, n, b.data.note ?? null, at],
     );
     return { ok: true };
   });
 
+  // `?before=<ms>` (2026-12-02): an un-star made with no connection and sent on reconnect (web lib/bookmarkOutbox.ts)
+  // removes the bookmark only if it was not set again after it -- on another device, while this one was offline.
   app.delete('/api/bookmarks/:bookId/:page', async (req) => {
     const { bookId, page } = req.params as { bookId: string; page: string };
-    await q('DELETE FROM bookmarks WHERE user_id = $1 AND book_id = $2 AND page = $3',
-      [userIdOf(req), bookId, Number(page)]);
+    const before = Number((req.query as { before?: string }).before);
+    if (Number.isFinite(before) && before > 0) {
+      await q('DELETE FROM bookmarks WHERE user_id = $1 AND book_id = $2 AND page = $3 AND created_at <= $4',
+        [userIdOf(req), bookId, Number(page), new Date(before)]);
+    } else {
+      await q('DELETE FROM bookmarks WHERE user_id = $1 AND book_id = $2 AND page = $3',
+        [userIdOf(req), bookId, Number(page)]);
+    }
     return { ok: true };
   });
 
