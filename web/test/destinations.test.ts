@@ -113,7 +113,7 @@ test('it covers every page of both consoles, every setting, the profile\'s cards
   }
   assert.ok(DESTINATIONS.some((d) => d.href === '/admin/import/' && d.label === 'Import a list'), 'the import page is not a destination');
   for (const name of ['Check for updates', 'Notice chapters', '18+ filter', 'Source order', 'Slow archive', 'Nightly backup', 'Delete read chapters',
-    'Scanlation groups', 'Cloudflare solver', 'Version', 'Rescan everything', 'Weekly goal', 'Translate pages', 'Tasks', 'Settings']) {
+    'Scanlation groups', 'Cloudflare helper', 'Version', 'Rescan everything', 'Weekly goal', 'Translate pages', 'Tasks', 'Settings']) {
     assert.ok(DESTINATIONS.some((d) => d.label === name), `"${name}" is not found by name`);
   }
   // The names a section had before v0.86.0 still find where it went (lib/settingsIndex.admin.ts SETTINGS_NAME_ALIASES), and

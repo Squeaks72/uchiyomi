@@ -30,7 +30,7 @@ import type { RepairCurrent, RepairEstimate, RepairLiveRun, RepairPhase, RepairR
  */
 const CHECK_TITLE_KEYS = keys(
   'Chapter gaps', 'Suspiciously short chapters', 'Chapters that would not download', 'Series that can no longer update',
-  'Source health', 'Duplicate series', 'Impossible chapter numbers', 'Cloudflare solver', 'Version',
+  'Source health', 'Duplicate series', 'Impossible chapter numbers', 'Cloudflare helper', 'Version',
   'Extension source limit', 'Library scan', 'Downloads missing from the library', 'Extension engine', 'Chapter numbering',
   'The same chapter saved twice', 'Folders scanned twice', 'Disk space and folders', 'Tracker sync', 'Chapter files',
   'Folder permissions',
