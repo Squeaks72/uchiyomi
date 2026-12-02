@@ -58,6 +58,8 @@ import { heldRecs, relatedFor, novelsFor } from '../lib/anilistRelated';
 import { findNovelSeries, novelKey, searchNovelSeries } from '../lib/bookorbitSync';
 import { seriesGaps } from '../lib/seriesGaps';
 import { favoriteOrder } from '../lib/favorites';
+import { followedIds } from '../lib/follow';
+import { runSweep } from '../lib/updater';
 import { join } from 'node:path';
 import { refreshVolumes, setManual, volumesFor } from '../lib/volumes';
 import { setWaitsForVolumes, waitsForVolumes } from '../lib/volumes/watch';
@@ -242,10 +244,15 @@ export default async function catalogRoutes(app: FastifyInstance) {
       `SELECT e.series_id FROM reading_events e LEFT JOIN lib_series s ON s.id=e.series_id WHERE e.origin='web' AND ${sharedActivitySql('s','e')} AND e.created_at > now() - interval '14 days'
        GROUP BY series_id ORDER BY count(*) DESC LIMIT 60`,
     );
+    // 2026-12-02: how many people read in the window, so Home can leave "Top 10 in your library" out in a small household
+    // -- with one or two readers it is Keep reading again. A count, never who.
+    const readers = (await one<{ n: number }>(
+      `SELECT count(DISTINCT e.user_id)::int AS n FROM reading_events e LEFT JOIN lib_series s ON s.id=e.series_id
+        WHERE e.origin='web' AND ${sharedActivitySql('s','e')} AND e.created_at > now() - interval '14 days'`).catch(() => null))?.n ?? 0;
     const ok = await browsableIds(rows.map((r) => r.series_id), vc(req));
     const ids = rows.map((r) => r.series_id).filter((id) => ok.has(id)).slice(0, 12);
     const series = (await Promise.all(ids.map((id) => komga.series(vc(req), id).catch(() => null)))).filter(Boolean) as any[];
-    return { content: await enrichSeries(req, series) };
+    return { content: await enrichSeries(req, series), readers };
   });
 
   // Weekly reading leaderboard across accounts.
@@ -475,6 +482,10 @@ export default async function catalogRoutes(app: FastifyInstance) {
 
   app.get('/api/home', async (req) => {
     const uid = userIdOf(req);
+    // `?deck=strict` (2026-12-02, the web's Keep reading): only series really being read -- at least two pages into the
+    // chapter it opens at, or a chapter of the series finished. A series opened once and left on page 1 drops out (it is
+    // still in History). Opt-in: kouchiyomi reads `onDeck` as it always was.
+    const strictDeck = (req.query as { deck?: string } | undefined)?.deck === 'strict';
     const admin = NATIVE_PROGRESS && actsAsAdmin(req);
     // The part-way-through pick is a read_progress row, which survives a prune by design, so the resolved book is checked
     // as well: Continue Reading must never hand someone a chapter with no pages.
@@ -506,7 +517,7 @@ export default async function catalogRoutes(app: FastifyInstance) {
       })
       .catch(() => []);
 
-    const [onDeck, updated, fresh, popular, pickUp, gems] = await Promise.all([
+    const [onDeckAll, updated, fresh, popular, pickUp, gems] = await Promise.all([
       onDeckP,
       komga.seriesUpdated(vc(req), 0, 20).catch(() => ({ content: [] })),
       komga.seriesNew(vc(req), 0, 20).catch(() => ({ content: [] })),
@@ -516,6 +527,14 @@ export default async function catalogRoutes(app: FastifyInstance) {
       // v0.61.0, Hidden gems (lib/ownedCatalog.ts seriesGems).
       komga.seriesGems(vc(req), 0, 20).catch(() => ({ content: [] })),
     ]);
+
+    let onDeck = onDeckAll;
+    if (strictDeck && onDeck.length) {
+      const finished = new Set((await q<{ series_id: string }>(
+        `SELECT DISTINCT series_id FROM read_progress WHERE user_id = $1 AND series_id = ANY($2) AND completed AND NOT ${noticeBook('book_id')}`,
+        [uid, [...new Set(onDeck.map((b: any) => b.seriesId))]]).catch(() => [])).map((r) => r.series_id));
+      onDeck = onDeck.filter((b: any) => finished.has(b.seriesId) || (!!b.readProgress && !b.readProgress.completed && Number(b.readProgress.page) >= 2));
+    }
 
     // Which device each in-progress book was last read on. Reading progress is already shared across devices;
     // this just says where you left it, so picking up on another screen doesn't feel like guesswork.
@@ -548,25 +567,26 @@ export default async function catalogRoutes(app: FastifyInstance) {
     const favIds = favAll.filter((id) => favShown.has(id)).slice(0, 20);
     const favorites = ((await Promise.all(favIds.map((id) => komga.series(vc(req), id).catch(() => null)))).filter(Boolean)) as any[];
 
-    // updates badge: favorites with new chapters since last seen (self-heal missing baselines). Counted in every
-    // chapter row, hidden notices included (lib/enrich.ts seenCounts), on both sides.
-    const seenMap = await seriesSeen(uid, favorites.map((s) => s.id));
-    const counts = await seenCounts(favorites);
-    const since = await newSinceSeen(seenMap, counts);
-    let updatesCount = 0;
-    for (const s of favorites) {
-      if (seenMap.has(s.id)) {
-        if ((since.get(s.id) ?? 0) > 0) updatesCount++;
-      } else {
-        await q(`INSERT INTO series_seen (user_id, series_id, seen_books_count) VALUES ($1, $2, $3) ON CONFLICT (user_id, series_id) DO NOTHING`, [uid, s.id, counts.get(s.id) ?? 0]);
-      }
-    }
+    // 2026-12-02, Home's "New in series you follow" (the `newEpisodes` rail, library-wide by file date before): the
+    // followed series (lib/follow.ts) with a chapter in the last 30 days, newest chapter first, at most 20.
+    const followAll = await followedIds(uid).catch(() => [] as string[]);
+    const followShown = await browsableIds(followAll, vc(req));
+    const followedNewRows = followShown.size ? await q<{ series_id: string }>(
+      `SELECT series_id FROM lib_books WHERE series_id = ANY($1) AND NOT ${noticeBook('lib_books.id')} AND pruned_at IS NULL
+        GROUP BY series_id HAVING max(COALESCE(published_at, to_timestamp(mtime / 1000.0))) > now() - interval '30 days'
+        ORDER BY max(COALESCE(published_at, to_timestamp(mtime / 1000.0))) DESC LIMIT 20`, [[...followShown]]).catch(() => []) : [];
+    const followedNew = ((await Promise.all(followedNewRows.map((r) => komga.series(vc(req), r.series_id).catch(() => null)))).filter(Boolean)) as any[];
+
+    // The bell's count: the same answer as GET /api/updates (followedFresh above), every followed series counted. It
+    // counted the first 20 favourites only (the rail's), so a phone's bell and a computer's disagreed.
+    const updatesCount = (await followedFresh(req, uid).catch(() => [])).length;
 
     return {
       onDeck,
       updated: await enrichSeries(req, (updated as any).content ?? []),
       new: await enrichSeries(req, (fresh as any).content ?? []),
       favorites: await enrichSeries(req, favorites),
+      followedNew: await enrichSeries(req, followedNew),
       popular: await enrichSeries(req, (popular as any).content ?? []),
       // v0.61.0: Home draws each only when it has something in it.
       pickUp,
@@ -707,28 +727,41 @@ export default async function catalogRoutes(app: FastifyInstance) {
     return out;
   });
 
-  // Updates feed: favorited series that gained chapters since you last opened them.
-  app.get('/api/updates', async (req) => {
-    const uid = userIdOf(req);
-    const favRows = (await q<{ series_id: string }>('SELECT series_id FROM favorites WHERE user_id = $1', [uid])).map((r) => r.series_id);
-    // Favourites are ids from another table, so they inherit nothing: filter them before resolving.
-    const shown = await browsableIds(favRows, vc(req));
-    const favIds = favRows.filter((id) => shown.has(id));
-    const favSeries = ((await Promise.all(favIds.map((id) => komga.series(vc(req), id).catch(() => null)))).filter(Boolean)) as any[];
-    const seenMap = await seriesSeen(uid, favSeries.map((s) => s.id));
+  /**
+   * The series this reader follows that gained chapters since they last looked (or cleared Updates), each with how many:
+   * the Updates list (GET /api/updates) and the bell's count on every screen (GET /api/home `updatesCount`) -- one
+   * answer for both (2026-12-02: the phone's bell counted the first 20 favourites only). Followed = favourites and
+   * subscriptions together (lib/follow.ts), so a series subscribed to before Follow existed is not left out. A series
+   * seen for the first time is baselined at its current count, so its back catalogue is not "new".
+   */
+  const followedFresh = async (req: FastifyRequest, uid: string): Promise<{ series: any; newCount: number }[]> => {
+    const ids = await followedIds(uid);
+    // Followed ids come from other tables, so they inherit nothing: filter them before resolving.
+    const shown = await browsableIds(ids, vc(req));
+    const list = ((await Promise.all(ids.filter((id) => shown.has(id)).map((id) => komga.series(vc(req), id).catch(() => null)))).filter(Boolean)) as any[];
+    const seenMap = await seriesSeen(uid, list.map((s) => s.id));
     // Counted in every chapter row, hidden notices included, on both sides (lib/enrich.ts seenCounts): a notice
     // switch must neither swallow a favourite's next chapters nor announce its old notices as new.
-    const counts = await seenCounts(favSeries);
+    const counts = await seenCounts(list);
     const fresh = await newSinceSeen(seenMap, counts);
     const out: { series: any; newCount: number }[] = [];
-    for (const s of favSeries) {
+    for (const s of list) {
       if (!seenMap.has(s.id)) {
         await q(`INSERT INTO series_seen (user_id, series_id, seen_books_count) VALUES ($1, $2, $3) ON CONFLICT (user_id, series_id) DO NOTHING`, [uid, s.id, counts.get(s.id) ?? 0]);
         continue;
       }
       const newCount = fresh.get(s.id) ?? 0;
-      if (newCount > 0) out.push({ series: (await enrichSeries(req, [s]))[0], newCount });
+      if (newCount > 0) out.push({ series: s, newCount });
     }
+    return out;
+  };
+
+  // Updates feed: followed series that gained chapters since you last opened them (or pressed Clear).
+  app.get('/api/updates', async (req) => {
+    const uid = userIdOf(req);
+    const fresh = await followedFresh(req, uid);
+    const enriched = await enrichSeries(req, fresh.map((o) => o.series));
+    const out: { series: any; newCount: number }[] = fresh.map((o, i) => ({ series: enriched[i], newCount: o.newCount }));
     // newest chapter date per series: source release date when stamped, else the file's mtime
     if (out.length) {
       const latest = await q<{ series_id: string; latest: string }>(
@@ -743,12 +776,14 @@ export default async function catalogRoutes(app: FastifyInstance) {
     return { content: out };
   });
 
+  // Updates' Clear (2026-12-02; "Mark all read" before, which it never did): every followed series' count starts again
+  // from now. No chapter is marked read.
   app.post('/api/updates/seen', async (req) => {
     const uid = userIdOf(req);
-    const favIds = (await q<{ series_id: string }>('SELECT series_id FROM favorites WHERE user_id = $1', [uid])).map((r) => r.series_id);
-    const favSeries = ((await Promise.all(favIds.map((id) => komga.series(vc(req), id).catch(() => null)))).filter(Boolean)) as any[];
-    const counts = await seenCounts(favSeries);
-    for (const s of favSeries) {
+    const ids = await followedIds(uid);
+    const list = ((await Promise.all(ids.map((id) => komga.series(vc(req), id).catch(() => null)))).filter(Boolean)) as any[];
+    const counts = await seenCounts(list);
+    for (const s of list) {
       await q(
         `INSERT INTO series_seen (user_id, series_id, seen_books_count) VALUES ($1, $2, $3)
          ON CONFLICT (user_id, series_id) DO UPDATE SET seen_books_count = EXCLUDED.seen_books_count, seen_at = now()`,
@@ -756,6 +791,23 @@ export default async function catalogRoutes(app: FastifyInstance) {
       );
     }
     return { ok: true };
+  });
+
+  /**
+   * Updates' "Check for new chapters" (2026-12-02). It rescanned the disk (POST /api/refresh) while the series page's key
+   * of the same name asks the sources. Now, for an admin, it starts the updater's sweep over followed series -- the
+   * existing favourites sweep (lib/updater.ts runSweep onlyFavorites, what Admin's "Update favourites" runs): every
+   * household member's favourites, one source at a time with the sweep's own politeness, its progress and Cancel on the
+   * run's card in Server downloads -- and answers at once rather than holding the request for the whole sweep. 409 while a
+   * sweep or a repair already runs. A member may not make the server ask sources, so the web offers them "Rescan
+   * library" (POST /api/refresh) instead and this answers 403.
+   */
+  app.post('/api/updates/check', async (req, reply) => {
+    if (!actsAsAdmin(req)) return reply.code(403).send({ error: 'forbidden' });
+    const run = runSweep({ onlyFavorites: true, by: userIdOf(req) }, app.log);
+    if (!run) return reply.code(409).send({ error: 'busy', message: 'A chapter sweep or a library repair is already running.' });
+    void run.catch(() => {});
+    return { started: true };
   });
 
   /**

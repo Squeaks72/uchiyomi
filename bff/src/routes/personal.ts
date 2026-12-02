@@ -32,6 +32,7 @@ import { insightsFor } from '../lib/readingInsights';
 import { externalReaderCounts } from '../lib/externalReading';
 import { FRAMES, badgeOfFrame, computeStreaks, earnedFrames, finishedDays } from '../lib/badges';
 import { favoriteOrder, orderFavorites } from '../lib/favorites';
+import { followNotifyOn, setFollowNotify, subscribeFollowed, unsubscribeFollowed } from '../lib/follow';
 
 /** A colour a member stores that other members' browsers paint (avatar, list accent): hex only (v0.69.1). */
 const HEX_COLOR = /^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
@@ -332,6 +333,8 @@ export default async function personalRoutes(app: FastifyInstance) {
         [uid, seriesId, (await seenCounts([s as any])).get(seriesId) ?? 0],
       );
     }
+    // Follow (2026-12-02, lib/follow.ts): a favourite is followed, so it is subscribed too unless notices are off.
+    await subscribeFollowed(uid, [seriesId]);
     return reply.send({ ok: true, favorite: true });
   });
 
@@ -346,7 +349,23 @@ export default async function personalRoutes(app: FastifyInstance) {
     const uid = userIdOf(req);
     const { seriesId } = req.params as { seriesId: string };
     await q('DELETE FROM favorites WHERE user_id = $1 AND series_id = $2', [uid, seriesId]);
+    // Unfollow: the subscription goes with it (lib/follow.ts).
+    await unsubscribeFollowed(uid, [seriesId]);
     return { ok: true, favorite: false };
+  });
+
+  // Follow's notices (2026-12-02, lib/follow.ts): whether following a series also tells this account about its new
+  // chapters (push to its devices and the digest). `devices`: how many devices would be told.
+  app.get('/api/follow/notify', async (req) => {
+    const uid = userIdOf(req);
+    const d = await one<{ n: number }>('SELECT count(*)::int AS n FROM push_subscriptions WHERE user_id = $1', [uid]);
+    return { on: await followNotifyOn(uid), devices: d?.n ?? 0, push: pushEnabled() };
+  });
+  app.put('/api/follow/notify', async (req, reply) => {
+    const b = z.object({ on: z.boolean() }).strict().safeParse(req.body);
+    if (!b.success) return reply.code(400).send({ error: 'bad_request' });
+    await setFollowNotify(userIdOf(req), b.data.on);
+    return { on: b.data.on };
   });
 
   // ---- ignored titles (Discover: "Ignore" on a series that is not in the library) ----
@@ -368,6 +387,7 @@ export default async function personalRoutes(app: FastifyInstance) {
   });
 
   const FAVORITES_ID = 'favorites';
+  const GEMS_ID = 'gems';
   // ---- collections (the app's Lists) ----
   //
   // v0.61.0: smart and shared lists (lib/lists.ts, lib/smartLists.ts). Reading a list -- GET of one, or the ?scope=all
@@ -479,7 +499,10 @@ export default async function personalRoutes(app: FastifyInstance) {
     const limit = raw === undefined ? undefined : Math.max(1, Math.min(200, Math.floor(Number(raw)) || 200));
     // Favorites is a list that always exists and is the viewer's own favourites, newest first. It has no row of its
     // own, so it cannot be renamed, deleted or added to here; the heart does that.
-    const builtin = id === FAVORITES_ID;
+    // 2026-12-02: two more ids of the same kind. `gems` is Home's Hidden gems in full -- the rail's own definition
+    // (lib/ownedCatalog.ts seriesGems), where its See all opened a Library sort that answered a different question.
+    const gems = id === GEMS_ID;
+    const builtin = id === FAVORITES_ID || gems;
     const list = builtin ? null : await listFor(uid, id);
     if (!builtin && !list) return reply.code(404).send({ error: 'not_found' });
     let found: any[];
@@ -491,8 +514,16 @@ export default async function personalRoutes(app: FastifyInstance) {
       total = r.total;
       // Someone else's shared list exists for a member only while it shows them something, as the listing has it.
       if (list.user_id !== uid && total === 0) return reply.code(404).send({ error: 'not_found' });
+    } else if (gems) {
+      found = (((await komga.seriesGems(vc(req), 0, limit ?? 200).catch(() => ({ content: [] }))) as any).content ?? []) as any[];
+      total = found.length;
     } else {
-      const ids = (await q<{ series_id: string }>('SELECT series_id FROM favorites WHERE user_id = $1 ORDER BY created_at DESC', [uid])).map((r) => r.series_id);
+      // Following (2026-12-02, lib/follow.ts): the favourites, and any series subscribed to before Follow merged the two.
+      const ids = (await q<{ series_id: string }>(
+        `SELECT series_id FROM (SELECT series_id, created_at FROM favorites WHERE user_id = $1
+           UNION ALL SELECT series_id, created_at FROM series_subscriptions WHERE user_id = $1
+             AND NOT EXISTS (SELECT 1 FROM favorites f WHERE f.user_id = $1 AND f.series_id = series_subscriptions.series_id)) x
+          ORDER BY created_at DESC`, [uid])).map((r) => r.series_id);
       // A collection is a listing like any other, so a title in an 18+ library stays out of it while hidden.
       const shown = await browsableIds(ids, vc(req));
       found = (await Promise.all(ids.filter((sid) => shown.has(sid)).map((sid) => komga.series(vc(req), sid).catch(() => null)))).filter(Boolean) as any[];
@@ -506,7 +537,9 @@ export default async function personalRoutes(app: FastifyInstance) {
     return {
       ...(list
         ? { ...listOut(list, uid), ...(list.user_id === uid ? {} : { owner: await ownerOf(list) }) }
-        : { id: FAVORITES_ID, name: 'Favorites', accent: null, sort_order: -1, description: null, builtin: true, kind: 'manual', shared: false, mine: true }),
+        : gems
+          ? { id: GEMS_ID, name: 'Hidden gems', accent: null, sort_order: -1, description: null, builtin: true, kind: 'smart', shared: false, mine: true }
+          : { id: FAVORITES_ID, name: 'Following', accent: null, sort_order: -1, description: null, builtin: true, kind: 'manual', shared: false, mine: true }),
       wants,
       total,
       items: items.map((s: any) => ({ ...s, lastReadAt: dates.read.get(s.id) ?? null, latestChapterAt: dates.latest.get(s.id) ?? null })),
@@ -743,11 +776,22 @@ export default async function personalRoutes(app: FastifyInstance) {
   });
 
   // ---- history & stats ----
-  app.get('/api/history', async (req) => {
-    const limit = Math.min(Number((req.query as Record<string, string>).limit) || 50, 200);
+  // Reading history: the newest event per chapter, newest first. `limit` (default 50, at most 200) is all kouchiyomi sends
+  // (/api/history?limit=50), and that answer is unchanged. 2026-12-02, opt-in: `before` (an ISO time: only chapters last
+  // read before it -- the web's Load more passes the last row's created_at) and `seriesId` (one series). A chapter the
+  // reader removed from History (history_hidden) is left out until they read it again.
+  app.get('/api/history', async (req, reply) => {
+    const qs = req.query as Record<string, string>;
+    const limit = Math.min(Number(qs.limit) || 50, 200);
+    const before = qs.before ? new Date(qs.before) : null;
+    if (before && Number.isNaN(before.getTime())) return reply.code(400).send({ error: 'bad_request' });
     const hp = new Params();
     const hctx = vc(req);
     const uid = hp.add(userIdOf(req));
+    const extra = [
+      before ? `e.created_at < ${hp.add(before.toISOString())}` : null,
+      qs.seriesId ? `e.series_id = ${hp.add(String(qs.seriesId).slice(0, 200))}` : null,
+    ].filter(Boolean).map((c) => ` AND ${c}`).join('');
     // most-recent event per book, newest first, with display titles for the history timeline
     return {
       content: await q(
@@ -765,11 +809,26 @@ export default async function personalRoutes(app: FastifyInstance) {
          JOIN lib_series s ON s.id = e.series_id AND ${browsable('s', hctx, hp)}
          -- not a notice chapter the admin hides (lib/noticeChapters.ts)
          WHERE NOT ${noticeBook('b.id')}
+           AND NOT EXISTS (SELECT 1 FROM history_hidden h WHERE h.user_id = ${uid} AND h.book_id = e.book_id AND h.hidden_at >= e.created_at)${extra}
          ORDER BY e.created_at DESC
          LIMIT ${hp.add(limit)}`,
         hp.values as any[],
       ),
     };
+  });
+
+  // "Remove from history" (2026-12-02): hides the chapter's row until it is read again. Nothing is deleted -- the reading
+  // events stay for stats, streaks, Wrapped and trackers. DELETE puts it back.
+  app.put('/api/history/:bookId/hidden', async (req) => {
+    const { bookId } = req.params as { bookId: string };
+    await q(`INSERT INTO history_hidden (user_id, book_id) VALUES ($1, $2)
+             ON CONFLICT (user_id, book_id) DO UPDATE SET hidden_at = now()`, [userIdOf(req), String(bookId).slice(0, 200)]);
+    return { ok: true, hidden: true };
+  });
+  app.delete('/api/history/:bookId/hidden', async (req) => {
+    const { bookId } = req.params as { bookId: string };
+    await q('DELETE FROM history_hidden WHERE user_id = $1 AND book_id = $2', [userIdOf(req), bookId]);
+    return { ok: true, hidden: false };
   });
 
   app.get('/api/stats', async (req) => {
@@ -1095,8 +1154,10 @@ export default async function personalRoutes(app: FastifyInstance) {
          ON CONFLICT (user_id, series_id) DO NOTHING`,
         [uid, live],
       );
+      await subscribeFollowed(uid, live);
     } else {
       await q(`DELETE FROM favorites WHERE user_id = $1 AND series_id = ANY($2)`, [uid, live]);
+      await unsubscribeFollowed(uid, live);
     }
     return { ok: true, applied: live.length, skipped: skippedOf(b.data.seriesIds, live) };
   });
@@ -1197,7 +1258,10 @@ export default async function personalRoutes(app: FastifyInstance) {
   app.get('/api/collections/:id/export', async (req, reply) => {
     const uid = userIdOf(req);
     const { id } = req.params as { id: string };
-    const builtin = id === FAVORITES_ID;
+    // 2026-12-02: two more ids of the same kind. `gems` is Home's Hidden gems in full -- the rail's own definition
+    // (lib/ownedCatalog.ts seriesGems), where its See all opened a Library sort that answered a different question.
+    const gems = id === GEMS_ID;
+    const builtin = id === FAVORITES_ID || gems;
     const col = builtin
       ? { name: 'Favorites', description: null }
       : await one<{ name: string; description: string | null }>('SELECT name, description FROM collections WHERE id = $1 AND user_id = $2', [id, uid]);

@@ -2613,6 +2613,14 @@ CREATE TABLE IF NOT EXISTS source_trim (
   source_id text PRIMARY KEY,
   set_at    timestamptz NOT NULL DEFAULT now()
 );
+-- Reading history's "Remove from history" (2026-12-02): a chapter hidden from this account's History until it is read
+-- again (a reading event after hidden_at). The reading_events rows stay -- stats, streaks, Wrapped and trackers read them.
+CREATE TABLE IF NOT EXISTS history_hidden (
+  user_id    uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  book_id    text NOT NULL,
+  hidden_at  timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (user_id, book_id)
+);
 `;
 
 // Serialises migrate() across processes. CREATE TABLE IF NOT EXISTS is not safe to run concurrently:
