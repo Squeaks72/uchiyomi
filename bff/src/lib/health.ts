@@ -2374,8 +2374,14 @@ export async function groupBySeries(checks: readonly HealthCheck[]): Promise<Ser
   }
   if (!by.size) return [];
   // A row's title is its series' on every card but Downloads missing, whose rows are titled by their folder.
-  const titles = new Map((await q<{ id: string; title: string }>('SELECT id, title FROM lib_series WHERE id = ANY($1)', [[...by.keys()]])
-    .catch(() => [])).map((r) => [r.id, r.title]));
+  // Only a series still in the library: the view is grouped from the STORED report (GET /api/admin/health), which can
+  // predate a Remove from library by a refresh's coalescing window, and a removed (or merged-away) series must leave
+  // the view at once. Reintroduce the plain lookup: "a series removed from the library leaves the view" in
+  // healthBySeries.int.test.ts finds the two removed series still listed. A failed read drops nothing.
+  const live = await q<{ id: string; title: string }>(`SELECT ls.id, ls.title FROM lib_series ls WHERE ls.id = ANY($1) AND ${visibleToAll('ls')}`, [[...by.keys()]])
+    .catch(() => null);
+  const titles = new Map((live ?? []).map((r) => [r.id, r.title]));
+  if (live) for (const id of [...by.keys()]) if (!titles.has(id)) by.delete(id);
   for (const g of by.values()) g.title = titles.get(g.seriesId) ?? g.title;
   return [...by.values()].sort((a, b) =>
     RANK[a.status] - RANK[b.status] || b.findings.length - a.findings.length || a.title.localeCompare(b.title));

@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { q, one } from './db';
-import { runHealthChecks, type HealthReport, type HealthStatus } from './health';
+import { runHealthChecks, type HealthCheck, type HealthItem, type HealthReport, type HealthStatus } from './health';
+import { ALL_ROWS, withAll } from './healthKit';
 import { runtime } from './runtime';
 import type { Said } from './said';
 
@@ -57,15 +58,29 @@ export async function storeHealthSummary(report: HealthReport): Promise<HealthSu
   const s = summarise(report);
   // The whole report beside its summary (2026-11-18): Admin -> Health and the overview read the last run instead of running the
   // checks on every visit. Without the By series grouping, which is derived from the checks on request (groupBySeries).
+  // Each check's full list (healthKit ALL_ROWS, a symbol JSON leaves out) is stored beside it as `allRows`, so the By series
+  // view grouped from the stored report still has every series past a card's cut, and Select all / Remove still act on
+  // all of them. Reintroduce the plain stringify: "a series removed from the library leaves the view" in
+  // healthBySeries.int.test.ts counts only the series on the cards' first pages.
   const { bySeries: _drop, ...whole } = report;
-  await q('UPDATE server_settings SET health_summary = $1::jsonb, health_report = $2::jsonb WHERE id = 1', [JSON.stringify(s), JSON.stringify(whole)]);
+  const checks = whole.checks.map((c) => (c[ALL_ROWS] && c[ALL_ROWS] !== c.items ? { ...c, [STORED_ALL]: c[ALL_ROWS] } : c));
+  await q('UPDATE server_settings SET health_summary = $1::jsonb, health_report = $2::jsonb WHERE id = 1', [JSON.stringify(s), JSON.stringify({ ...whole, checks })]);
   return s;
 }
+
+/** Where a stored check keeps its full list (ALL_ROWS); taken off again on read, so it never goes on the wire. */
+const STORED_ALL = 'allRows';
 
 /** The last stored Health report, or null when the checks have never run (or ran on a server older than this). */
 export async function readHealthReport(): Promise<HealthReport | null> {
   const row = await one<{ health_report: HealthReport | null }>('SELECT health_report FROM server_settings WHERE id = 1').catch(() => null);
-  return row?.health_report?.checks ? row.health_report : null;
+  const report = row?.health_report?.checks ? row.health_report : null;
+  if (!report) return null;
+  report.checks = report.checks.map((stored) => {
+    const { [STORED_ALL]: all, ...c } = stored as HealthCheck & { [STORED_ALL]?: HealthItem[] };
+    return Array.isArray(all) ? withAll(c as HealthCheck, all) : (c as HealthCheck);
+  });
+  return report;
 }
 
 export async function readHealthSummary(): Promise<HealthSummary | null> {
