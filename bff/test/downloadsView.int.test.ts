@@ -501,6 +501,9 @@ test('a starter keeps their own card when it lands where they cannot browse, tit
   assert.equal(r.statusCode, 200, r.body);
   const folder = r.json().folder as string;
   await until('the add to finish', async () => (await cardOf(folder))?.status === 'done');
+  // One row, in the library the member chose: the add's up-front row is minted in its scope (routes/sources.ts). It
+  // used to land in the default library beside keepForLater's pinned one, and the first chapter never arrived.
+  assert.deepEqual((await q('SELECT library_id FROM lib_series WHERE folder = $1', [folder])).map((x: any) => x.library_id), [LIB_A]);
   await q('UPDATE lib_series SET library_id = $2 WHERE folder = $1', [folder, LIB_B]);
   const theirs = (await jobsFor(w.member)).content.find((j: any) => j.folder === folder);
   // Reintroduce by answering `s.ok` alone for a folder with a row: the card is gone.

@@ -22,6 +22,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fakePublicDns } from './fixtures/fakePublicDns';
 
 const DSN = process.env.TEST_DATABASE_URL;
 let ROOT = '';
@@ -83,6 +84,9 @@ globalThis.fetch = (async (u: any, init?: any) => {
     inFlight.set(server, inFlight.get(server)! - 1);
   }
 }) as typeof fetch;
+
+// The image servers must resolve as public wherever the suite runs (fixtures/fakePublicDns.ts says why).
+fakePublicDns(/-rot\.com$/);
 
 function adapter(id: string, extra: Record<string, unknown> = {}) {
   return {

@@ -155,7 +155,7 @@ function ids() {
 }
 
 /** The folder of the first case's title; the other cases each have their own (see HELD_TITLES). */
-const HELD_FOLDER = 'Held Source/Already Here';
+const HELD_FOLDER = 'Already Here';
 /**
  * A second, READ-ONLY root, as an install that mounts a library it did not download. It is the root the
  * owner's 33,854 invisible chapters live under, and the reason the add's have-set cannot be a path check:
@@ -252,7 +252,7 @@ after(async () => {
   if (!DSN) return;
   await q(`DELETE FROM lib_series WHERE source_id = ANY($1)`, [[MOODY, NAMELESS, LATEST, GROUPS, NOTHING, IDS, HELD, LANG_ES, LANG_MDX]]).catch(() => {});
   // The held fixture is seeded by hand, so its row can still be unrouted (no source_id) if an add failed.
-  await q(`DELETE FROM lib_series WHERE folder LIKE 'Held Source/%'`).catch(() => {});
+  await q(`DELETE FROM lib_series WHERE folder = ANY($1)`, [Object.values(HELD_TITLES)]).catch(() => {});
   await q('DELETE FROM users WHERE username = ANY($1)', [[USER, MEMBER]]).catch(() => {});
   await q(`UPDATE server_settings SET scanlator_prefs = DEFAULT WHERE id = 1`).catch(() => {});
 });
@@ -266,7 +266,8 @@ test('an add that cannot name the series does not invent one', { skip }, async (
   });
 
   await t.test('and nothing was created under a placeholder name', async () => {
-    const rows = await q(`SELECT id, folder FROM lib_series WHERE folder LIKE '%/Series'`);
+    // Downloads land straight under the root now (no `<Source>/` level), so the placeholder would be the bare folder.
+    const rows = await q(`SELECT id, folder FROM lib_series WHERE folder = 'Series' OR folder LIKE '%/Series'`);
     assert.equal(rows.length, 0, 'a folder called "Series" is the shelf unrelated titles used to merge onto');
   });
 
@@ -302,7 +303,7 @@ test('a transient source failure is not remembered as a verdict', { skip }, asyn
  */
 test('a "latest 2 of 5" add lands 4 and 5, and floors the series at 4', { skip }, async (t) => {
   globalThis.fetch = (async () => new Response(PIXEL, { status: 200, headers: { 'content-type': 'image/png' } })) as typeof fetch;
-  const folder = 'Latest Source/Caught Up';
+  const folder = 'Caught Up';
   const books = async (): Promise<number[]> =>
     (await q(`SELECT b.number FROM lib_books b JOIN lib_series s ON s.id = b.series_id WHERE s.folder = $1 ORDER BY b.number`, [folder]))
       .map((r: any) => Number(r.number));
@@ -386,7 +387,7 @@ test('a "latest 2 of 5" add lands 4 and 5, and floors the series at 4', { skip }
  */
 test('an add from a two-group listing takes the unblocked copy, and stamps who released it', { skip }, async (t) => {
   globalThis.fetch = (async () => new Response(PIXEL, { status: 200, headers: { 'content-type': 'image/png' } })) as typeof fetch;
-  const folder = 'Groups Source/Two Groups';
+  const folder = 'Two Groups';
   await q(`UPDATE server_settings SET scanlator_prefs = $1 WHERE id = 1`,
     [JSON.stringify({ priority: [], blocked: ['Bad Group'], patienceDays: 2 })]);
   try {
@@ -572,7 +573,7 @@ test('a nothing-yet add creates the series with no chapters, a listing and a flo
   const catalogRoutes = (await import('../src/routes/catalog')).default;
   const adminRoutes = (await import('../src/routes/admin')).default;
   const { libraryIdFor, libraryRows } = await import('../src/lib/library');
-  const folder = 'Nothing Source/Announced';
+  const folder = 'Announced';
   // #148: the series' folder is under the SECOND folder of a library, and the add files it there as the scan would
   // (lib/library.ts libraryRows). Reintroduce by reading `SELECT id, path FROM libraries` in the `none` branch
   // (routes/sources.ts): the row lands in the default library, a library over from where its first chapter is filed.
@@ -583,7 +584,7 @@ test('a nothing-yet add creates the series with no chapters, a listing and a flo
   };
   await dropLib();
   await q(`INSERT INTO libraries (id, name, path) VALUES ($1, 'Announced', 'Nothing Elsewhere')`, [NOTHING_LIB]);
-  await q(`INSERT INTO library_paths (library_id, path) VALUES ($1, 'Nothing Elsewhere'), ($1, 'Nothing Source')`, [NOTHING_LIB]);
+  await q(`INSERT INTO library_paths (library_id, path) VALUES ($1, 'Nothing Elsewhere'), ($1, 'Announced')`, [NOTHING_LIB]);
   await q('DELETE FROM users WHERE username = $1', [USER]);
   const uid = (await q<{ id: string }>(
     `INSERT INTO users (username, display_name, password_hash, role, auth_kind, perms, max_age_rating)
@@ -744,7 +745,7 @@ const idOfFolder = async (folder: string): Promise<string> =>
 async function seedHeldLibrary(which: string, numbers: number[]): Promise<string> {
   const { libraryIdFor, libraryRows } = await import('../src/lib/library');
   const title = HELD_TITLES[which];
-  const folder = `Held Source/${title}`;
+  const folder = title;
   await q('DELETE FROM lib_series WHERE folder = $1', [folder]);
   rmSync(join(root, folder), { recursive: true, force: true });
   const libs = await libraryRows();
@@ -904,8 +905,8 @@ test('an add never re-downloads what the library already holds', { skip }, async
 test('every add answers with the series id it created or revived', { skip }, async (t) => {
   globalThis.fetch = (async () => new Response(PIXEL, { status: 200, headers: { 'content-type': 'image/png' } })) as typeof fetch;
   const idOf = idOfFolder;
-  const ANNOUNCED = 'Ids Source/Announced Title';
-  const FETCHED = 'Ids Source/Fetched Title';
+  const ANNOUNCED = 'Announced Title';
+  const FETCHED = 'Fetched Title';
   try {
     let announced = '';
     await t.test('a nothing-yet add answers with the id it minted', async () => {
@@ -966,8 +967,8 @@ test('POST /api/sources/add forwards the series id, and only to someone who may 
   const Fastify = (await import('fastify')).default;
   const jwt = (await import('@fastify/jwt')).default;
   const sourceRoutes = (await import('../src/routes/sources')).default;
-  const CARDED = 'Ids Source/Carded Title';
-  const ANNOUNCED = 'Ids Source/Announced Title';
+  const CARDED = 'Carded Title';
+  const ANNOUNCED = 'Announced Title';
   const OTHER_LIB = 'add-lib-other';
   await q('DELETE FROM users WHERE username = ANY($1)', [[USER, MEMBER]]);
   const uid = (await q<{ id: string }>(
@@ -1029,8 +1030,8 @@ test('POST /api/sources/add forwards the series id, and only to someone who may 
     });
 
     await t.test('a download add puts the series id on its job card once chapter one is scanned', async () => {
-      // The only branch that cannot answer with the id: the reply goes out before persistScan has minted
-      // the row. Since v0.49.0 the id reaches the card two ways: the add stamps it after the scan, and GET
+      // Once the only branch that could not answer with the id (the reply went out before persistScan minted the
+      // row; the add now writes the row first). Since v0.49.0 the id reaches the card two ways: the add stamps it after the scan, and GET
       // /api/sources/jobs fills it from the folder's row for any card that has none. Reintroduce by dropping
       // both -- the `card.seriesId = seriesId` line in addSeriesFromSource and `j.seriesId ?? seen.row(folder)?.id`
       // in the route: the card never carries an id and the dialog is back to guessing by title. Either alone
@@ -1038,7 +1039,10 @@ test('POST /api/sources/add forwards the series id, and only to someone who may 
       const r = await app.inject({ method: 'POST', url: '/api/sources/add', headers,
         payload: { source: IDS, sourceId: `${IDS}-3` } });
       assert.equal(r.statusCode, 200, r.body);
-      assert.deepEqual([r.json().started, r.json().seriesId], [true, undefined], `no row exists yet: ${r.body}`);
+      // Since the fork's add writes the row before the first chapter downloads (routes/sources.ts keepForLater,
+      // "The row is written NOW"), even this branch answers with the id -- the one the scan later lands on.
+      assert.equal(r.json().started, true, r.body);
+      assert.ok(r.json().seriesId, `the add minted the row before downloading: ${r.body}`);
       const until = Date.now() + 15_000;
       let card: any;
       while (Date.now() < until) {
@@ -1048,6 +1052,7 @@ test('POST /api/sources/add forwards the series id, and only to someone who may 
         await new Promise((res) => setTimeout(res, 100));
       }
       assert.equal(card?.seriesId, await idOfFolder(CARDED), `the card the dialog is already polling: ${JSON.stringify(card)}`);
+      assert.equal(r.json().seriesId, await idOfFolder(CARDED), 'the id the add answered with is the row the scan filed into');
     });
   } finally {
     await app.close();

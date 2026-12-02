@@ -127,7 +127,8 @@ export async function borrowNamesFor(seriesId: string, opts: { now?: number; for
   // Only numbers no live chapter holds: a held chapter is named on its own row above (or keeps the name it has), and the
   // listing reads the borrowed name only for a row it shows as not downloaded. Without this every held chapter was
   // written to series_borrowed_names too and counted twice in `named`, as the hand-picked path (below) already avoids.
-  // Reintroduce by keeping held numbers: "borrowed chapter names come from a donor..." in altTitles.int.test.ts reads 20.
+  // Reintroduce by keeping held numbers: "borrowed chapter names come from a donor..." in altTitles.int.test.ts reads 20,
+  // and "names come from a donor..." in borrowNames.int.test.ts reads 24 named for 12 chapters.
   const held = books.map((b) => Number(b.number));
   const genericListed = listedRows.filter((r) => isGenericName(r.title, Number(r.number)))
     .map((r) => Number(r.number)).filter((n) => !held.some((h) => Math.abs(h - n) < 0.0005));

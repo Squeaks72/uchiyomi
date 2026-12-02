@@ -1812,7 +1812,9 @@ async function stepNames(r: RepairResult, log?: Log): Promise<RepairResult['stop
              -- Fork: or listed chapters whose own title is only the number (borrowNames names them in series_borrowed_names).
              OR EXISTS (SELECT 1 FROM series_listing l WHERE l.series_id = s.id
                            AND (l.title IS NULL OR l.title ~* '^[^[:alnum:]]*([[:alpha:]]{2,12}[.]?)?[[:space:].]*[0-9]+([.][0-9]+)?[[:space:]]*$')
-                           AND NOT EXISTS (SELECT 1 FROM series_borrowed_names n WHERE n.series_id = s.id AND n.number = l.number)))
+                           AND NOT EXISTS (SELECT 1 FROM series_borrowed_names n WHERE n.series_id = s.id AND n.number = l.number)
+                           -- A number a live chapter holds is named on that row (the clause above), never in the overlay.
+                           AND NOT EXISTS (SELECT 1 FROM lib_books lb WHERE lb.series_id = s.id AND lb.pruned_at IS NULL AND lb.number = l.number)))
         AND COALESCE((s.name_donor->>'none')::bigint, 0) <= $1
       ORDER BY s.latest_mtime DESC NULLS LAST
       LIMIT $2`,

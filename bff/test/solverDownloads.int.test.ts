@@ -17,6 +17,7 @@ import type { AddressInfo } from 'node:net';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fakePublicDns } from './fixtures/fakePublicDns';
 
 const DSN = process.env.TEST_DATABASE_URL;
 let ROOT = '';
@@ -48,6 +49,8 @@ const HOST: Record<string, string> = {
   [CF]: 'img-a.sd553cdn.com', [PLAIN]: 'img-b.sd553cdn.com', [OTHER]: 'img-x.sdother553.com',
   [BUSY_IMG]: 'img.sdbusy553.com', [LISTED]: 'img.sdlisted553.com', [REFUSED]: 'img.sdrefused553.com',
 };
+// The image servers must resolve as public wherever the suite runs (fixtures/fakePublicDns.ts says why).
+fakePublicDns(/sd[a-z]*553(cdn)?\.com$/);
 const pagesOf = (id: string, ch: string) => Array.from({ length: PAGES }, (_, i) => `https://${HOST[id]}/${ch}/p${i}.png`);
 
 let q: any, downloadChapter: any, pace: typeof import('../src/lib/pace'), solver: typeof import('../src/lib/sources/flaresolverr');
