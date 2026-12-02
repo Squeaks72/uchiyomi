@@ -28,7 +28,7 @@ export interface DevicePrefs {
    */
   columnWidth: number;
   /**
-   * Fit pages to my screen (#234): each page asked for at the width it is drawn at (lib/readerFit.ts), not as scanned. A
+   * Load pages at screen size (#234; "Fit pages to my screen" until 2026-12-02): each page asked for at the width it is drawn at (lib/readerFit.ts), not as scanned. A
    * phone on a slow connection wants it; off -- every page as scanned, the reader as it always was -- until chosen.
    */
   fitPages: boolean;

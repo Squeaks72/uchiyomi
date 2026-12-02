@@ -9,7 +9,8 @@
 // reading (a turn onto the last page of a chapter marks the chapter finished).
 //
 // One window governs both here: a tap is acted on only once a second one can no longer arrive. That is the
-// whole invariant, and `singleTapDelay` returning TAP_WINDOW_MS is how a test pins it.
+// whole invariant, and `singleTapDelay` returning TAP_WINDOW_MS for the middle is how a test pins it. Only the middle can be
+// half of a double (readTap), so a tap anywhere else acts at once.
 //
 // A MOUSE is deliberately not double-detected by this module. The interval that decides what counts as a
 // double-click belongs to the operating system -- Windows defaults to 500 ms, twice this window -- and a web
@@ -111,9 +112,14 @@ export function tapZone(x: number, y: number, width: number, height: number, lay
   return col === 0 ? 'prev' : 'next';
 }
 
-/** The delay before a single tap may act. Equal to the double window, which is the point of this module. */
-export function singleTapDelay(): number {
-  return TAP_WINDOW_MS;
+/**
+ * The delay before a single tap on `zone` may act. In the middle -- the only place a double tap zooms -- it is the whole
+ * double window, which is the point of this module. Anywhere else a second tap is a second tap, never half of a double
+ * (readTap), so there is nothing to wait for: an edge turns the page at once (2026-12-02; it used to wait 300 ms on every
+ * turn). A mouse's slow double-click on an edge is still taken back by the reader's `dblclick` (undoWindow).
+ */
+export function singleTapDelay(zone: TapZone = 'chrome'): number {
+  return zone === 'chrome' ? TAP_WINDOW_MS : 0;
 }
 
 /**
@@ -150,7 +156,7 @@ export function readTap(args: {
   // apart are two taps. Before this they zoomed the page, which in paged mode could not be panned.
   const near = !lastTapPoint || (Math.abs(to.x - lastTapPoint.x) <= DOUBLE_TAP_SLOP_PX && Math.abs(to.y - lastTapPoint.y) <= DOUBLE_TAP_SLOP_PX);
   if (doubleDetect && lastTapAt > 0 && to.t - lastTapAt < TAP_WINDOW_MS && near && zone === 'chrome') return { kind: 'double' };
-  return { kind: 'single', zone, after: singleTapDelay() };
+  return { kind: 'single', zone, after: singleTapDelay(zone) };
 }
 
 /** Whether a `dblclick` arriving at `now` should take back a single click's action from `at`. */

@@ -33,6 +33,12 @@ export interface ReaderPrefs {
   autoScroll: number; // px/frame, 0 = off
   /** Paged mode's auto-advance: seconds each page stays up before the next turns by itself. 0 = off. */
   autoPage: number;
+  /**
+   * Auto-scroll / auto-advance was switched on in the reader's sheet (2026-12-02). Only then does it start by itself when a
+   * chapter opens: K (or Space, when it is not a page key) starts a run for the session only and never writes a speed here.
+   * Before this, Space started auto-scroll AND saved its speed, so every chapter opened afterwards scrolled by itself.
+   */
+  autoChosen?: boolean;
   fitWidth: boolean;
   /** Paged mode: fill the slide width and scroll inside it. Whole-page fitting remains the default. */
   pagedFitWidth: boolean;
@@ -52,8 +58,8 @@ export interface ReaderPrefs {
    */
   skipJunk: boolean;
   /**
-   * The cover's colour washed across the top and bottom of the reader (#170). On by default: it is part of the
-   * reader's look, and the look is switched off only by the person reading, never for them (the rule #71 set). Off
+   * The cover's colour washed across the top and bottom of the reader (#170). Off for a new reader since 2026-12-02 (a tint
+   * over the page is not what most want); a reader whose settings were stored before keeps what they had (migratePrefs). Off
    * removes both bands, so a gold cover no longer lays a yellow edge over a white page. One setting for every title:
    * it is not a title's look (LOOK_KEYS), so the reader's sheet changes the default, as Profile → Settings → Reading
    * does. Stored settings without the key pick up the default through the spread in `migratePrefs`.
@@ -99,7 +105,7 @@ export const DEFAULT_PREFS: ReaderPrefs = {
   theme: 'amoled',
   spread: false,
   pagedDirection: 'series',
-  coverEdges: true,
+  coverEdges: false,
   widePages: 'whole',
   cropBorders: false,
   joinSplit: false,
@@ -145,8 +151,9 @@ export function migratePrefs(raw: unknown): ReaderPrefs {
   const p = { ...DEFAULT_PREFS, ...r };
   if (!chosen) p.junkPages = r.skipJunk === false ? 'show' : DEFAULT_PREFS.junkPages;
   if (!PAGED_DIRECTIONS.includes(p.pagedDirection)) p.pagedDirection = DEFAULT_PREFS.pagedDirection;
-  // Only a real `false` turns the edges off: anything else out of storage keeps the default look.
-  if (typeof p.coverEdges !== 'boolean') p.coverEdges = DEFAULT_PREFS.coverEdges;
+  // The edges: a stored choice is kept. A row with no choice in it was stored before the switch existed, when the edges were
+  // always there, so it keeps them; only a reader with nothing stored (a new one) gets the new default, off.
+  if (typeof r.coverEdges !== 'boolean') p.coverEdges = Object.keys(r).length > 0;
   // v0.61.0: anything but a known value (an older build's row has none) is the default, which is today's reader.
   if (!WIDE_PAGES.includes(p.widePages)) p.widePages = DEFAULT_PREFS.widePages;
   // Only a real `true` crops: an older row, or junk, reads as the default -- off.
@@ -157,6 +164,16 @@ export function migratePrefs(raw: unknown): ReaderPrefs {
   if (p.pagedFitWidth !== true) p.pagedFitWidth = false;
   // Seconds per page, or off: an older row has none, and anything outside the slider's range reads as off.
   if (typeof p.autoPage !== 'number' || !Number.isFinite(p.autoPage) || p.autoPage < 2 || p.autoPage > 60) p.autoPage = 0;
+  if (typeof p.autoScroll !== 'number' || !Number.isFinite(p.autoScroll) || p.autoScroll < 0 || p.autoScroll > 6) p.autoScroll = 0;
+  // 2026-12-02: Space used to start auto-scroll at 2 (auto-advance at 8 s) AND save it, so it then started by itself on every
+  // chapter. A speed nobody switched on in the sheet that is exactly the key's is taken for that and switched off; any other
+  // speed was set on the sheet's slider and is kept (and counts as chosen from now on).
+  if (p.autoChosen !== true) {
+    if (p.autoScroll === 2) p.autoScroll = 0;
+    if (p.autoPage === 8) p.autoPage = 0;
+    if (p.autoScroll > 0 || p.autoPage > 0) p.autoChosen = true;
+    else delete p.autoChosen;
+  }
   p.skipJunk = p.junkPages !== 'show';
   return p;
 }
@@ -277,10 +294,14 @@ export function claimReaderPrefs(userId: string): void {
   } catch { /* storage unavailable: nothing is kept here to mix up */ }
 }
 
-// ---- per-series memory (mode/theme/zoom remembered per title) ----
+// ---- per-series memory (mode/theme/spread/direction remembered per title) ----
 export interface SeriesPrefs {
   mode?: ReaderPrefs['mode'];
   theme?: ReaderTheme;
+  /**
+   * @deprecated Never read since 2026-12-02: a zoom is one look at one page, reset on the next page and chapter, and a
+   * stored one opened the series zoomed in, where paged mode could not be swiped. Kept in the type so old rows load.
+   */
   zoom?: number;
   spread?: boolean;
   /** double spreads shifted by one page (page 1 pairs with page 2), remembered per title like the zoom. */
