@@ -1187,6 +1187,8 @@ export async function frozenSeries(
   // Reintroduce `source: r.source_id`: "a switched-off source is said to be switched off" and "the engine is the
   // reason" in health.int.test.ts read the id.
   const named = (r: typeof rows[number]): string => (r.source_id ? sourceLabel(r.source_id, r.engine_name) : '');
+  const withFind = (k: { sourceId?: string; actions?: HealthAction[]; findSeries?: number }) =>
+    ({ ...k, actions: [...(k.actions ?? []), 'remove_series' as const, 'find_sources' as const] as HealthAction[] });
   // v0.81.0: the scout's last look, ending the row of a series it looked for (scoutLines).
   const scouted = await scoutLines(frozen.map((r) => r.id));
   const found: HealthItem[] = frozen.map((r) => {
@@ -1200,7 +1202,16 @@ export async function frozenSeries(
         : engineWhy(r)
           ? say(engine === 'unreachable' ? 'frozen.engineDown' : engine === 'incompatible' ? 'frozen.engineIncompatible' : 'frozen.engineOff', p)
           : why(r, p), scouted.get(r.id)]),
-      ...keysFor(r, ['replace_source', 'find_sources']),
+      // v0.56.0 (fork): every frozen series can be searched for another source, whatever the reason -- one with no source
+      // at all, or whose engine is the reason, included -- and the run is over THIS series (`findScope: 'series'`,
+      // web/lib/findSources.ts findScopeOf), not every series of its source. Replace is not offered per series: it moves
+      // EVERY series of the source (Admin -> Sources and the source's own Health row have it); Remove from library is.
+      // Lost when the fork's patches were re-squashed onto upstream v0.95.0, which brought back upstream's keys.
+      // Reintroduce the source-wide key by dropping `findScope`: "the find key of a frozen row is for that series alone"
+      // in findSources.int.test.ts fails; adding 'replace_source' here: "the engine being off is the reason" in
+      // health.int.test.ts finds it.
+      ...withFind(keysFor(r, [])),
+      findScope: 'series' as const,
     };
   });
   const ignored = applyIgnores('frozen-series', found, ctx, !readFailed);
