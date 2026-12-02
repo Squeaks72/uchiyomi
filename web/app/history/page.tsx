@@ -1,13 +1,15 @@
 'use client';
+import { useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { useQuery } from '@tanstack/react-query';
+import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import { api, img } from '@/lib/api';
 import { relativeTime } from '@/lib/format';
 import { Img } from '@/components/ui';
 import { EmptyState } from '@/components/EmptyState';
 import { ART } from '@/lib/art';
-import { IcCheck, IcPlay, IcChevronLeft } from '@/components/icons';
+import { IcCheck, IcPlay, IcChevronLeft, IcX } from '@/components/icons';
+import { useToast } from '@/components/Toast';
 import { keys, t as tr } from '@/lib/i18n';
 
 interface HistoryRow {
@@ -28,10 +30,42 @@ const dayLabel = (iso: string) => {
   return d.toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' });
 };
 
+const PAGE = 100;
+
 export default function HistoryPage() {
   const router = useRouter();
-  const { data, isLoading } = useQuery({ queryKey: ['history'], queryFn: () => api<{ content: HistoryRow[] }>('/api/history?limit=200') });
-  const rows = data?.content ?? [];
+  const qc = useQueryClient();
+  const toast = useToast();
+  // 2026-12-02: 100 at a time with Load more (it stopped at 200), one series at a time if chosen, and a row can be removed.
+  const [seriesId, setSeriesId] = useState('');
+  const { data, isLoading, hasNextPage, fetchNextPage, isFetchingNextPage } = useInfiniteQuery({
+    queryKey: ['history', seriesId],
+    initialPageParam: '',
+    queryFn: ({ pageParam }) => {
+      const p = new URLSearchParams({ limit: String(PAGE) });
+      if (pageParam) p.set('before', pageParam);
+      if (seriesId) p.set('seriesId', seriesId);
+      return api<{ content: HistoryRow[] }>(`/api/history?${p}`);
+    },
+    getNextPageParam: (last) => (last.content.length < PAGE ? undefined : last.content[last.content.length - 1]?.created_at),
+  });
+  const rows = useMemo(() => data?.pages.flatMap((p) => p.content) ?? [], [data]);
+  // The series to filter by: those on the rows loaded so far, A to Z, and the one chosen (kept while it is filtering).
+  const [seen, setSeen] = useState<Map<string, string>>(new Map());
+  const choices = useMemo(() => {
+    const m = new Map(seen);
+    for (const r of rows) if (!m.has(r.series_id)) m.set(r.series_id, r.series_title);
+    return [...m].sort((a, b) => a[1].localeCompare(b[1]));
+  }, [rows, seen]);
+  const pickSeries = (id: string) => { setSeen(new Map(choices)); setSeriesId(id); };
+  // Removed until it is read again; the reading itself still counts in stats and Wrapped.
+  const remove = async (r: HistoryRow) => {
+    try {
+      await api(`/api/history/${encodeURIComponent(r.book_id)}/hidden`, { method: 'PUT' });
+      toast(tr('Removed from history. Reading it again brings it back.'), 'success');
+      void qc.invalidateQueries({ queryKey: ['history'] });
+    } catch { toast(tr('Could not do that'), 'error'); }
+  };
 
   // group by calendar day (rows arrive newest-first)
   const groups: Array<{ label: string; items: HistoryRow[] }> = [];
@@ -49,6 +83,13 @@ export default function HistoryPage() {
           <IcChevronLeft width={22} height={22} className="rtl:-scale-x-100" />
         </button>
         <h1 className="font-display text-2xl font-bold lg:text-3xl">{tr('Reading history')}</h1>
+        {choices.length > 1 || seriesId ? (
+          <select value={seriesId} onChange={(e) => pickSeries(e.target.value)} aria-label={tr('Series')} data-history-series
+            className="field ms-auto w-auto max-w-[45%] py-1.5 text-sm">
+            <option value="">{tr('All series')}</option>
+            {choices.map(([id, title]) => <option key={id} value={id}>{title || tr('Unknown series')}</option>)}
+          </select>
+        ) : null}
       </header>
 
       {isLoading ? (
@@ -89,11 +130,22 @@ export default function HistoryPage() {
                       className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-accent-soft text-accent transition hover:bg-accent hover:text-black">
                       <IcPlay width={15} height={15} />
                     </Link>
+                    <button type="button" onClick={() => void remove(r)} aria-label={tr('Remove from history')} title={tr('Remove from history')}
+                      data-history-remove className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-fog-400 hover:bg-ink-800 hover:text-fog-100">
+                      <IcX width={15} height={15} />
+                    </button>
                   </div>
                 ))}
               </div>
             </section>
           ))}
+          {hasNextPage && (
+            <div className="flex justify-center pb-8">
+              <button type="button" onClick={() => void fetchNextPage()} disabled={isFetchingNextPage} className="btn-key" data-history-more>
+                {isFetchingNextPage ? tr('Loading…') : tr('Load more')}
+              </button>
+            </div>
+          )}
         </div>
       )}
     </div>

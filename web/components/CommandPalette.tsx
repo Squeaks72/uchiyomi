@@ -25,46 +25,45 @@ import { useLayer } from '@/lib/layers';
 import { canDownload, useAuth } from '@/lib/auth';
 import { downloadsHref } from '@/lib/libraryView';
 import { useSeriesMenu } from './SeriesMenu';
+import { SurpriseHost, openSurprise } from './SurpriseMe';
 
 export interface Action { key: string; label: string; hint?: string; icon: React.ReactNode; run: () => void | Promise<void> }
 
 /**
- * The palette's actions (Surprise me, Updates, Moments, Server downloads, Offline downloads, Refresh ...), as a hook so the
- * phone's search page lists the same ones: a phone has no palette hotkey, and these were desktop-only before.
- * `go` navigates (and closes whatever called it); `onClose` closes it before an action that stays on the page.
+ * The palette's actions (Surprise me, Updates, Lists, Following, History, Moments, Wrapped, Server downloads, Offline,
+ * Rescan ...) -- the ONE list (2026-12-02: the palette had a second copy of its own, and the two disagreed), as a hook so
+ * the phone's search page lists the same ones: a phone has no palette hotkey. `go` navigates (and closes whatever called
+ * it); `onClose` closes it before an action that stays on the page.
  */
 export function usePaletteActions(go: (href: string) => void, onClose: () => void): Action[] {
   const toast = useToast();
   const { user, status } = useAuth();
-  // What the server is fetching is Library -> Downloads, a view the route behind it opens only to a viewer
+  // What the server is fetching is Library -> Server downloads, a view the route behind it opens only to a viewer
   // who may download: nobody else is offered the way in.
   const mayDownload = status === 'authed' && canDownload(user);
   // Labels and hints through tr(): they are what the list shows and what a typed query is matched against, so
   // an English-only list could neither be read nor found in the reader's language.
   const actions: Action[] = useMemo(() => ([
-    {
-      key: 'surprise', label: tr('Surprise me'), hint: tr('random series'), icon: <IcSparkle width={16} height={16} />,
-      run: async () => {
-        try { const r = await api<{ seriesId: string | null }>('/api/random'); if (r.seriesId) go(`/series/?id=${r.seriesId}`); }
-        catch { toast(tr('Couldn’t pick one. Try again.'), 'error'); }
-      },
-    },
+    // The app's one Surprise me (components/SurpriseMe.tsx): Open a series, or Start shuffle read.
+    { key: 'surprise', label: tr('Surprise me'), hint: tr('random series or shuffle read'), icon: <IcSparkle width={16} height={16} />, run: () => { onClose(); openSurprise(); } },
     { key: 'updates', label: tr('Updates'), hint: tr('new chapters'), icon: <IcBell width={16} height={16} />, run: () => { onClose(); openUpdates(); } },
     { key: 'lists', label: tr('Lists'), hint: tr('your reading lists'), icon: <IcBookmark width={16} height={16} />, run: () => go('/collections/') },
-    { key: 'favorites', label: tr('Favorites'), icon: <IcHeart width={16} height={16} />, run: () => go('/collection/?id=favorites') },
+    { key: 'favorites', label: tr('Following'), hint: tr('series you follow'), icon: <IcHeart width={16} height={16} />, run: () => go('/collection/?id=favorites') },
     { key: 'history', label: tr('Reading history'), icon: <IcClock width={16} height={16} />, run: () => go('/history/') },
     { key: 'moments', label: tr('Moments'), hint: tr('pages you saved'), icon: <IcMoments width={16} height={16} />, run: () => go('/moments') },
-    // What the SERVER is fetching (v0.49.0), beside this device's copies: two different promises, two entries.
+    { key: 'wrapped', label: tr('Wrapped'), hint: tr('your reading year'), icon: <IcSparkle width={16} height={16} />, run: () => go('/wrapped/') },
+    // What the SERVER is fetching (v0.49.0), beside this device's copies: two different promises, two names.
     // Kept on desktop, where it is the only "downloads" there is.
     ...(mayDownload ? [{ key: 'server-downloads', label: tr('Server downloads'), hint: tr('what the server is fetching'), icon: <IcCloudDownload width={16} height={16} />, run: () => go(downloadsHref()) }] : []),
-    { key: 'downloads', label: tr('Offline downloads'), icon: <IcDownload width={16} height={16} />, run: () => go('/downloads') },
+    { key: 'downloads', label: tr('Offline'), hint: tr('copies on this device'), icon: <IcDownload width={16} height={16} />, run: () => go('/downloads') },
     // Genres are a filter now, not a page. The palette still gets you there in one keystroke.
     { key: 'genres', label: tr('Filter by genre'), icon: <IcGrid width={16} height={16} />, run: () => go('/library') },
     {
-      key: 'refresh', label: tr('Refresh library'), hint: tr('scan for new chapters'), icon: <IcRefresh width={16} height={16} />,
+      // Says what it does (2026-12-02): it rescans the library's folders; asking the sources is Updates' check, or a series'.
+      key: 'refresh', label: tr('Rescan library'), hint: tr('pick up new files'), icon: <IcRefresh width={16} height={16} />,
       run: async () => { onClose(); toast(tr('Refreshing…'), 'info', { busy: true, key: 'refresh' }); await triggerRefresh(); toast(tr('Refresh started'), 'success', { key: 'refresh' }); },
     },
-  ] as Action[]).filter((a) => !hiddenOnDesktop(DESKTOP_HIDDEN.paletteKeys, a.key)), [go, onClose, toast, mayDownload]); // no Offline downloads on desktop (lib/desktop.ts)
+  ] as Action[]).filter((a) => !hiddenOnDesktop(DESKTOP_HIDDEN.paletteKeys, a.key)), [go, onClose, toast, mayDownload]); // no Offline on desktop (lib/desktop.ts)
   return actions;
 }
 
@@ -142,7 +141,7 @@ export function CommandPalette({ open, seed = '', onClose }: { open: boolean; se
       // The chapter (lib/chapterHit.ts): beside the normal search, never instead.
       const chapter = fetchChapterHit(query).catch(() => null);
       try {
-        const [r, hit] = await Promise.all([api<Page<Series>>('/api/series/search', { json: { query, size: 12 } }), chapter]);
+        const [r, hit] = await Promise.all([api<Page<Series>>('/api/series/search', { json: { query, size: 12, collapseEditions: true } }), chapter]);
         if (seq.current === my) { setResults(r.content ?? []); setChapterHit(hit); }
       } catch { if (seq.current === my) { setResults([]); setChapterHit(null); } }
       if (seq.current === my) setSearching(false);
@@ -167,31 +166,8 @@ export function CommandPalette({ open, seed = '', onClose }: { open: boolean; se
     }
   }, [onClose, router]);
 
-  // Labels and hints through tr(): they are what the list shows and what a typed query is matched against, so
-  // an English-only list could neither be read nor found in the reader's language.
-  const actions: Action[] = useMemo(() => ([
-    {
-      key: 'surprise', label: tr('Surprise me'), hint: tr('random series'), icon: <IcSparkle width={16} height={16} />,
-      run: async () => {
-        try { const r = await api<{ seriesId: string | null }>('/api/random'); if (r.seriesId) go(`/series/?id=${r.seriesId}`); }
-        catch { toast(tr('No luck — try again'), 'error'); }
-      },
-    },
-    { key: 'updates', label: tr('Updates'), hint: tr('new chapters'), icon: <IcBell width={16} height={16} />, run: () => { onClose(); openUpdates(); } },
-    { key: 'moments', label: tr('Moments'), hint: tr('pages you saved'), icon: <IcMoments width={16} height={16} />, run: () => go('/moments') },
-    // The sidebar's Lists (UI refresh), here too: a phone has no sidebar, and Profile's "See all" was the only way in.
-    { key: 'lists', label: tr('Lists'), icon: <IcBookmark width={16} height={16} />, run: () => go('/collections') },
-    // What the SERVER is fetching (v0.49.0), beside this device's copies: two different promises, two entries.
-    // Kept on desktop, where it is the only "downloads" there is.
-    ...(mayDownload ? [{ key: 'server-downloads', label: tr('Server downloads'), hint: tr('what the server is fetching'), icon: <IcCloudDownload width={16} height={16} />, run: () => go(downloadsHref()) }] : []),
-    { key: 'downloads', label: tr('Offline downloads'), icon: <IcDownload width={16} height={16} />, run: () => go('/downloads') },
-    // Genres are a filter now, not a page. The palette still gets you there in one keystroke.
-    { key: 'genres', label: tr('Filter by genre'), icon: <IcGrid width={16} height={16} />, run: () => go('/library') },
-    {
-      key: 'refresh', label: tr('Refresh library'), hint: tr('scan for new chapters'), icon: <IcRefresh width={16} height={16} />,
-      run: async () => { onClose(); toast(tr('Refreshing…'), 'info', { busy: true, key: 'refresh' }); await triggerRefresh(); toast(tr('Refresh started'), 'success', { key: 'refresh' }); },
-    },
-  ] as Action[]).filter((a) => !hiddenOnDesktop(DESKTOP_HIDDEN.paletteKeys, a.key)), [go, onClose, toast, mayDownload]); // no Offline downloads on desktop (lib/desktop.ts)
+  // The one action list (usePaletteActions above), shared with the phone's search page.
+  const actions = usePaletteActions(go, onClose);
 
   const query = q.trim().toLowerCase();
   const shownActions = query.length < 2 ? actions : actions.filter((a) => a.label.toLowerCase().includes(query) || a.key.includes(query));
@@ -213,6 +189,8 @@ export function CommandPalette({ open, seed = '', onClose }: { open: boolean; se
     () => [
       ...(wholeTitle ? [] : chapterRows),
       ...results.map((s) => ({ kind: 'series' as const, series: s })),
+      // The palette lists twelve; the Search page every match, paged (2026-12-02). Ctrl/Cmd+Enter goes there too.
+      ...(results.length > 0 ? [{ kind: 'all' as const, term: q.trim() }] : []),
       ...(wholeTitle ? chapterRows : []),
       ...places.map((p) => ({ kind: 'place' as const, place: p })),
       ...shownActions.map((a) => ({ kind: 'action' as const, action: a })),
@@ -234,12 +212,14 @@ export function CommandPalette({ open, seed = '', onClose }: { open: boolean; se
     else if (r.kind === 'chapter') { if (r.how === 'read') go(`/reader/?book=${r.bookId}`); else go(`/series/?id=${r.series.id}&ch=${r.number}`); }
     else if (r.kind === 'place') goTo(r.place.href);
     else if (r.kind === 'discover') go(`/discover/?q=${encodeURIComponent(r.term)}`);
+    else if (r.kind === 'all') go(`/search/?q=${encodeURIComponent(r.term)}`);
     else r.action.run();
   };
 
   const onKey = (e: React.KeyboardEvent) => {
     if (e.key === 'ArrowDown') { e.preventDefault(); setSel((s) => Math.min(rows.length - 1, s + 1)); }
     else if (e.key === 'ArrowUp') { e.preventDefault(); setSel((s) => Math.max(0, s - 1)); }
+    else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && q.trim().length >= 2) { e.preventDefault(); go(`/search/?q=${encodeURIComponent(q.trim())}`); }
     else if (e.key === 'Enter') { e.preventDefault(); activate(sel); }
     else if (e.key === 'Escape') { e.preventDefault(); onClose(); }
     else if ((e.shiftKey && e.key === 'F10') || e.key === 'ContextMenu') {
@@ -249,6 +229,10 @@ export function CommandPalette({ open, seed = '', onClose }: { open: boolean; se
   };
 
   return (
+    <>
+    {/* The app's one Surprise me sheet (components/SurpriseMe.tsx) lives beside the palette, which is mounted for every
+        signed-in page: openSurprise() from anywhere opens it. */}
+    <SurpriseHost />
     <AnimatePresence>
       {open && (
         <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: still ? 0 : 0.15 }}
@@ -309,6 +293,13 @@ export function CommandPalette({ open, seed = '', onClose }: { open: boolean; se
                   <PaletteSeriesRow key={`s:${r.series.id}`} series={r.series} id={optId(i)} selected={sel === i}
                     onOpen={() => activate(i)} onHover={() => setSel(i)}
                     register={(fn) => { if (fn) menuOpeners.current.set(r.series.id, fn); else menuOpeners.current.delete(r.series.id); }} />
+                ) : r.kind === 'all' ? (
+                  <button key="all" type="button" role="option" id={optId(i)} aria-selected={sel === i} tabIndex={-1} data-palette-all onClick={() => activate(i)} onMouseEnter={() => setSel(i)}
+                    className={`flex w-full items-center gap-3 px-4 py-2.5 text-start ${sel === i ? 'bg-accent-soft' : ''}`}>
+                    <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-ink-700 text-fog-400"><IcGrid width={16} height={16} /></span>
+                    <span className="min-w-0 truncate text-sm text-accent">{tr('See all results for “{query}”', { query: `\u2068${r.term}\u2069` })}</span>
+                    <kbd aria-hidden className="ms-auto hidden shrink-0 rounded-md border border-ink-700 px-1.5 py-0.5 text-xs text-fog-400 lg:block">⌘↵</kbd>
+                  </button>
                 ) : r.kind === 'discover' ? (
                   <button key="discover" type="button" role="option" id={optId(i)} aria-selected={sel === i} tabIndex={-1} data-palette-discover onClick={() => activate(i)} onMouseEnter={() => setSel(i)}
                     className={`flex w-full items-center gap-3 px-4 py-2.5 text-start ${sel === i ? 'bg-accent-soft' : ''}`}>
@@ -338,6 +329,7 @@ export function CommandPalette({ open, seed = '', onClose }: { open: boolean; se
         </motion.div>
       )}
     </AnimatePresence>
+    </>
   );
 }
 

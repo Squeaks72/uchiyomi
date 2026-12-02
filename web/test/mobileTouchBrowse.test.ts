@@ -28,8 +28,13 @@ test('history headings clear the status bar on a phone and keep the desktop offs
   assert.match(src, /lg:top-\[var\(--topbar-h\)\]/);
 });
 
-test('the search page palette route is a full-width key on a phone', () => {
-  assert.match(read('app/search/page.tsx'), /data-search-palette className="btn-key mt-2 h-11 w-full justify-center text-sm lg:hidden"/);
+test('the search page keeps its query in the address and pages its results', () => {
+  // 2026-12-02: the palette key went (the page lists pages and actions itself); Back restores the query; Load more pages.
+  const src = read('app/search/page.tsx');
+  assert.match(src, /u\.searchParams\.set\('q', debounced\)/, 'the query is not written to the address');
+  assert.match(src, /window\.history\.replaceState/, 'every keystroke would be a Back step');
+  assert.match(src, /collapseEditions: true/, 'language editions are listed twice');
+  assert.match(src, /data-search-more/, 'no way past the first 60 results');
 });
 
 test('the add dialog shows a small cover beside the source on a phone', () => {

@@ -15,7 +15,9 @@
 // Pure, so the rules are unit-tested (test/homeRails.test.ts) rather than looked for in a browser.
 import { keys } from './i18n';
 
-const LABELS = keys('Keep reading', 'For you', 'Because you read…', 'New episodes', 'Your favorites', 'Your lists',
+// 2026-12-02: `newEpisodes` is the followed series' new chapters now and says so; `favorites` is "Following" (Follow merged
+// Favourite and Subscribe). The keys stay: they are stored.
+const LABELS = keys('Keep reading', 'For you', 'Because you read…', 'New in series you follow', 'Following', 'Your lists',
   'Pick back up', 'Recently added', 'Most popular in your library', 'Hidden gems', 'Top 10 in your library');
 
 /** Every rail Home can draw, in the owner's order. `label` is a keys() entry: rendered as tr(label). */

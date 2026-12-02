@@ -93,14 +93,16 @@ test('the title preview escapes descriptions and offers source selection before 
     saved: false, busy: false, canChange: true, onClose() {}, onFind() {}, onSave() {}, onHide() {} }));
   assert.match(html, /role="dialog"/); assert.match(html, /&lt;script&gt;bad\(\)&lt;\/script&gt;/);
   assert.doesNotMatch(html, /<script>/); assert.match(html, /Because you read A/);
-  assert.match(html, />Find a source</); assert.match(html, />Save for later</); assert.match(html, />Not interested</);
+  // 2026-12-02: a title is kept on a list (its "waiting to be added"), not in Discover's own Saved for later.
+  assert.match(html, />Find a source</); assert.match(html, />Save to a list</); assert.match(html, />Not interested</);
   assert.doesNotMatch(html, />Download|all chapters available/i);
 });
 
 test('an unavailable personal state disables feedback while source preview remains usable', () => {
   const html = renderToStaticMarkup(createElement(DiscoveryPreview, { item: item(1, { description: '' }), saved: true, busy: false, canChange: false,
     onClose() {}, onFind() {}, onSave() {}, onHide() {} }));
-  assert.match(html, /aria-pressed="true" disabled=""/); assert.match(html, />Saved</);
+  // A title saved here before lists held them is offered the move; the list picker needs no discovery state.
+  assert.match(html, />Move to a list</); assert.doesNotMatch(html, /data-discovery-save-list[^>]*disabled=""/);
   assert.match(html, /No synopsis is available/);
   const find = html.slice(html.indexOf('>Find a source<') - 300, html.indexOf('>Find a source<'));
   assert.doesNotMatch(find, /disabled=""/);

@@ -637,7 +637,7 @@ function DiscoverInner() {
               onKeyDown={(e) => { if (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'Home' || e.key === 'End') {
                 e.preventDefault(); const next = e.key === 'Home' ? 'for-you' : e.key === 'End' ? 'sources' : key === 'for-you' ? 'sources' : 'for-you';
                 chooseTab(next); document.getElementById(`discover-tab-${next}`)?.focus();
-              } }}>{key === 'for-you' ? tr('For you') : tr('Sources')}</button>)}
+              } }}>{key === 'for-you' ? tr('Picks') : tr('Sources')}</button>)}
           </div>
           <AdultToggle alsoWhen={showAdultChip} className="shrink-0 text-xs" />
         </div>

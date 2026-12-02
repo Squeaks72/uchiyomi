@@ -1,15 +1,14 @@
 'use client';
 import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { useQuery } from '@tanstack/react-query';
+import { useInfiniteQuery } from '@tanstack/react-query';
 import { chapterHrefs, useChapterHit } from '@/lib/chapterHit';
 import { api } from '@/lib/api';
 import { Page, Series } from '@/lib/types';
 import { SeriesTile } from '@/components/cards';
-import { IcPlay, IcRows, IcSearch, IcSparkle, IcX } from '@/components/icons';
+import { IcPlay, IcRows, IcSearch, IcX } from '@/components/icons';
 import Link from 'next/link';
 import { PlaceRow, usePaletteActions } from '@/components/CommandPalette';
-import { openPalette } from '@/lib/palette';
 import { t as tr } from '@/lib/i18n';
 import { useAdultFilterConfigured, useAdultShown, useLibraries } from '@/components/AdultToggle';
 import { canDownload, useAuth } from '@/lib/auth';
@@ -24,6 +23,8 @@ function useDebounced<T>(value: T, ms: number) {
   }, [value, ms]);
   return v;
 }
+
+const PAGE = 60;
 
 function SearchInner() {
   const router = useRouter();
@@ -40,11 +41,27 @@ function SearchInner() {
     } catch {}
   }, [initial]);
 
-  const { data, isFetching } = useQuery({
+  // 2026-12-02: the query lives in the address (`?q=`, replaced as you type, not pushed), so Back from a series comes back
+  // to these results; the results come 60 at a time with Load more; and a work in several languages is one tile, as the
+  // Library draws it (collapseEditions).
+  useEffect(() => {
+    try {
+      const u = new URL(window.location.href);
+      if (debounced) u.searchParams.set('q', debounced); else u.searchParams.delete('q');
+      if (u.href !== window.location.href) window.history.replaceState(window.history.state, '', `${u.pathname}${u.search}${u.hash}`);
+    } catch { /* the search still works without history access */ }
+  }, [debounced]);
+  const results = useInfiniteQuery({
     queryKey: ['search', debounced],
     enabled: debounced.length >= 2,
-    queryFn: () => api<Page<Series>>('/api/series/search', { json: { query: debounced, size: 60 } }),
+    initialPageParam: 0,
+    queryFn: ({ pageParam }) => api<Page<Series>>('/api/series/search', { json: { query: debounced, page: pageParam, size: PAGE, collapseEditions: true } }),
+    getNextPageParam: (last) => (last.last || (last.content?.length ?? 0) < PAGE ? undefined : last.number + 1),
   });
+  const { isFetching } = results;
+  const data = useMemo(() => (results.data
+    ? { content: results.data.pages.flatMap((p) => p.content ?? []), totalElements: results.data.pages[0]?.totalElements ?? 0 }
+    : undefined), [results.data]);
   // v0.55.4: the pages and settings the query names, as the palette lists them (a phone has no palette): under the
   // series, admins' only for admins, none of Desktop's missing ones there (lib/destinations.ts).
   const { isAdmin, user, status } = useAuth();
@@ -112,10 +129,8 @@ function SearchInner() {
             </button>
           )}
         </div>
-        {/* A phone has no Ctrl+K or "/": this opens the same command palette (pages, settings, actions). The desktop's top bar has its own. */}
-        <button type="button" onClick={() => openPalette(q)} data-search-palette className="btn-key mt-2 h-11 w-full justify-center text-sm lg:hidden">
-          <IcSparkle width={14} height={14} aria-hidden />{tr('Search pages, settings and actions')}
-        </button>
+        {/* No "Search pages, settings and actions" key here (2026-12-02): this page lists the pages, settings and actions a
+            query names itself, under the series -- the key opened the same thing a second way. */}
       </header>
 
       {debounced.length < 2 && recent.length > 0 && (
@@ -185,6 +200,13 @@ function SearchInner() {
               <div className="grid grid-cols-3 gap-x-3 gap-y-5 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-7 lg:gap-x-4 xl:grid-cols-8 2xl:grid-cols-9 3xl:grid-cols-10">
                 {data?.content.map((s, i) => <SeriesTile key={s.id} series={s} eager={i < 12} />)}
               </div>
+              {results.hasNextPage && (
+                <div className="mt-5 flex justify-center">
+                  <button type="button" onClick={() => void results.fetchNextPage()} disabled={results.isFetchingNextPage} className="btn-key" data-search-more>
+                    {results.isFetchingNextPage ? tr('Loading…') : tr('Load more')}
+                  </button>
+                </div>
+              )}
             </>
           )}
           {places.length > 0 && (

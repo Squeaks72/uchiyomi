@@ -43,10 +43,6 @@ import { isDesktop } from '@/lib/desktop';
  * across the top, in full above You and as a band above the other pages on a computer, and on a phone above the list.
  */
 
-/** 12.3k rather than 12345: six digits overflow a stat pill, and nobody reads the last three anyway. */
-const compact = (n: number): string =>
-  n < 10_000 ? String(n) : n < 1_000_000 ? `${(n / 1000).toFixed(1)}k` : `${(n / 1_000_000).toFixed(1)}M`;
-
 interface HistoryRow { series_id: string; series_title: string; completed: boolean; created_at: string }
 interface LeaderRow { id: string; display_name: string; avatar?: { emoji?: string; color?: string } | null; week: number; total: number }
 interface HomePayload { onDeck: { id: string; seriesId: string }[]; new: { id: string; name: string }[] }
@@ -101,7 +97,8 @@ function ProfileInner() {
 
   const year = new Date().getFullYear();
   const { data: stats } = useQuery({ queryKey: ['stats'], queryFn: () => api<Stats>('/api/stats') });
-  const { data: home } = useQuery({ queryKey: ['home'], queryFn: () => api<HomePayload>('/api/home') });
+  // The same request as Home's (one cache entry under ['home']).
+  const { data: home } = useQuery({ queryKey: ['home'], queryFn: () => api<HomePayload>('/api/home?deck=strict') });
   const { data: history } = useQuery({ queryKey: ['history', 60], queryFn: () => api<{ content: HistoryRow[] }>('/api/history?limit=60') });
   const { data: wrapped } = useQuery({ queryKey: ['wrapped', year], queryFn: () => api<Wrapped>(`/api/wrapped?year=${year}`), staleTime: 30 * 60_000 });
   // Last-resort hero art, so a library with series but no reading still opens washed in its own covers.
@@ -260,17 +257,17 @@ function ProfileHero({ mode, stats, anchorId, onDeckBook, shelf, onGoal, onQuick
           </dd>
         </div>
       )}
+      {/* 2026-12-02: the counts went (Insights, the Reading studio and Wrapped each said them again); the hero keeps the
+          weekly goal and points to the two pages that tell the story. */}
       {stats && (
-        <>
-          <div className={`glass inline-flex items-baseline gap-2 rounded-full ${pill}`}>
-            <dd className="font-display text-lg font-bold tabular-nums text-fog-50">{compact(stats.chapters_completed)}</dd>
-            <dt className={label}>{tr('Chapters')}</dt>
-          </div>
-          <div className={`glass inline-flex items-baseline gap-2 rounded-full ${pill}`}>
-            <dd className="font-display text-lg font-bold tabular-nums text-fog-50">{compact(stats.series_touched)}</dd>
-            <dt className={label}>{tr('Series')}</dt>
-          </div>
-        </>
+        <div className={`glass inline-flex items-center gap-3 rounded-full ${pill}`} data-profile-hero-links>
+          <dt className="sr-only">{tr('Your reading')}</dt>
+          <dd className="flex items-center gap-3 text-sm font-medium">
+            <Link href="/profile/?tab=insights" className="text-fog-100 hover:text-accent">{tr('Insights')}</Link>
+            <span aria-hidden className="text-fog-500">·</span>
+            <Link href="/wrapped/" className="text-fog-100 hover:text-accent">{tr('Wrapped')}</Link>
+          </dd>
+        </div>
       )}
     </motion.dl>
   );

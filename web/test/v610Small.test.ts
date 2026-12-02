@@ -90,10 +90,11 @@ test("Home draws Pick back up and Hidden gems only when they hold something, in 
   const at = (k: string) => { const i = order.indexOf(k as never); assert.ok(i >= 0, `not a rail: ${k}`); return i; };
   const owner = ['continue', 'forYou', 'newEpisodes', 'favorites', 'lists', 'pickUp', 'recentlyAdded', 'popular', 'gems', 'top10'].map(at);
   assert.deepEqual([...owner].sort((a, b) => a - b), owner, 'the rails are out of the owner\'s order');
-  // Pick back up says when the reading stopped; a gem says AniList's score; See all is the Library's own answer.
-  assert.match(home, /<ContinueCard key=\{b\.id\} book=\{b\} note=\{b\.stoppedAt \? tr\('Read \{when\}', \{ when: relativeTime\(b\.stoppedAt\) \}\) : undefined\} \/>/);
+  // Pick back up says when the reading stopped (and has the hide menu, 2026-12-02); a gem says AniList's score; See all
+  // is the same list in full (the built-in list `gems`, 2026-12-02), not a Library sort that answered another question.
+  assert.match(home, /<ContinueCard key=\{b\.id\} book=\{b\} keepReading hideLabel=\{tr\('Remove from Pick back up'\)\}\s*note=\{b\.stoppedAt \? tr\('Read \{when\}', \{ when: relativeTime\(b\.stoppedAt\) \}\) : undefined\} \/>/);
   assert.match(home, /<SeriesCard key=\{s\.id\} series=\{s\} note=\{sortValue\(s, 'score'\)\} \/>/);
-  assert.match(home, /href="\/library\?sort=score&read=UNREAD"/);
+  assert.match(home, /href="\/collection\/\?id=gems"/);
   const cards = code(read('components/cards.tsx'));
   assert.match(cards, /\{note && <span className="text-fog-500" data-continue-note> · \{note\}<\/span>\}/, 'the card does not say its note');
 });

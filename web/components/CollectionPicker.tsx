@@ -16,10 +16,12 @@ export const useCollections = () =>
   useQuery({ queryKey: ['collections'], queryFn: () => api<{ content: CollectionRow[] }>('/api/collections') });
 
 /** Add `seriesIds` to a list, creating it first when `newName` is given. Resolves to the list's name. */
-export async function addToList(seriesIds: string[], pick: { id: string } | { newName: string }, want?: SavedTitle): Promise<string> {
+export async function addToList(seriesIds: string[], pick: { id: string } | { newName: string }, want?: SavedTitle | SavedTitle[]): Promise<string> {
   const c = 'id' in pick ? null : await api<CollectionRow>('/api/collections', { json: { name: pick.newName.trim() } });
   const id = 'id' in pick ? pick.id : c!.id;
-  if (want) await api(`/api/collections/${id}/wants`, { json: { title: want.title, coverUrl: want.coverUrl ?? null } });
+  // One title, or several (Discover's Saved for later moving onto a list, 2026-12-02), one request each.
+  const wants = want ? (Array.isArray(want) ? want : [want]) : null;
+  if (wants) for (const w of wants) await api(`/api/collections/${id}/wants`, { json: { title: w.title, coverUrl: w.coverUrl ?? null } });
   else await api(`/api/collections/${id}/items/bulk`, { json: { seriesIds } });
   return c?.name ?? '';
 }
@@ -27,7 +29,8 @@ export async function addToList(seriesIds: string[], pick: { id: string } | { ne
 /** A title the library does not hold yet, kept on a list to be added later. */
 export interface SavedTitle { title: string; coverUrl?: string | null }
 
-export function CollectionPickerModal({ seriesIds, want, onClose, onDone }: { seriesIds: string[]; want?: SavedTitle; onClose: () => void; onDone?: () => void }) {
+export function CollectionPickerModal({ seriesIds, want: one, wants, onClose, onDone }: { seriesIds: string[]; want?: SavedTitle; wants?: SavedTitle[]; onClose: () => void; onDone?: () => void }) {
+  const want = wants?.length ? wants : one;
   const toast = useToast();
   const qc = useQueryClient();
   const [name, setName] = useState('');

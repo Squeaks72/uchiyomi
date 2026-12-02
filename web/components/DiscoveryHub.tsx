@@ -5,7 +5,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useSearchParams } from 'next/navigation';
 import { api, getCurrentUser } from '@/lib/api';
 import { keys, t as tr } from '@/lib/i18n';
-import { catalogItem, discoveryFiltersFrom, discoveryKey, EMPTY_DISCOVERY_STATE, filterDiscovery, isHiddenPick, mixCatalog, NO_DISCOVERY_FILTERS, recommendationItems, surprisePick, titleKey, writeDiscoveryFilters,
+import { catalogItem, discoveryFiltersFrom, discoveryKey, EMPTY_DISCOVERY_STATE, filterDiscovery, isHiddenPick, mixCatalog, NO_DISCOVERY_FILTERS, recommendationItems, titleKey, writeDiscoveryFilters,
   type DiscoveryCountry, type DiscoveryFilters, type DiscoveryItem, type DiscoveryState } from '@/lib/discoveryHub';
 import type { Pick } from '@/lib/forYou';
 import { DiscoverHero, TrendingCard, type Trending } from './DiscoverHero';
@@ -14,8 +14,10 @@ import { Modal, msgOf } from './ConfirmDialog';
 import { ScrollRail } from './ScrollRail';
 import { Img } from './ui';
 import { sourceCover } from './cards';
-import { IcBookmark, IcCheck, IcEyeOff, IcSearch, IcSliders, IcSparkle, IcX } from './icons';
+import { IcBookmark, IcEyeOff, IcSearch, IcSliders, IcSparkle, IcX } from './icons';
 import type { CardWhy } from './DiscoverHero';
+import { CollectionPickerModal, type SavedTitle } from './CollectionPicker';
+import { openSurprise } from './SurpriseMe';
 
 const MOODS = keys('All genres', 'Fantasy', 'Action', 'Romance', 'Mystery', 'Comedy', 'Sports');
 const COUNTRY_LABELS = keys('All', 'Manga', 'Manhwa', 'Manhua');
@@ -47,7 +49,8 @@ export function DiscoveryHub({ heroTarget, owner, state, stateLoading, stateErro
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
   const [undo, setUndo] = useState<DiscoveryItem | null>(null);
-  const lastSurprise = useRef<string | null>(null);
+  // Save to a list (2026-12-02): the titles a list picker is open for, and the old Saved for later items they move out of.
+  const [listing, setListing] = useState<{ wants: SavedTitle[]; from: DiscoveryItem[] } | null>(null);
   const ownState = state ?? EMPTY_DISCOVERY_STATE;
   const hidden = useMemo(() => new Set(ownState.hidden), [ownState.hidden]);
   const saved = useMemo(() => new Set(ownState.saved.flatMap((it) => [discoveryKey(it), titleKey(it.title)])), [ownState.saved]);
@@ -109,10 +112,18 @@ export function DiscoveryHub({ heroTarget, owner, state, stateLoading, stateErro
     } catch (e) { if (isCurrent()) setError(msgOf(e, tr('Could not save your choice.'))); }
     finally { if (isCurrent()) setBusy(false); }
   };
-  const surprise = () => {
-    const n = new Uint32Array(1); crypto.getRandomValues(n);
-    const item = surprisePick(filtered, lastSurprise.current, n[0] / 0x100000000);
-    if (item) { lastSurprise.current = discoveryKey(item); setPreview(item); }
+  // The app's one Surprise me (components/SurpriseMe.tsx): Open a series or Start shuffle read, as everywhere else.
+  const surprise = () => openSurprise();
+  // Saved for later is a list's "waiting to be added" now (2026-12-02): one way to keep a title the library lacks. An
+  // item saved here before is moved -- added to the chosen list, then taken off this page's own saved titles. The
+  // discovery state's saved rows are only ever removed once the list holds the title.
+  const toList = (items: DiscoveryItem[]) => setListing({ wants: items.map((it) => ({ title: it.title, coverUrl: it.cover ?? null })), from: items.filter((it) => isHiddenPick(it, saved)) });
+  const moved = async (from: DiscoveryItem[]) => {
+    if (!from.length || !isCurrent()) return;
+    for (const item of from) {
+      await api(`/api/discover/items/${encodeURIComponent(discoveryKey(item))}`, { method: 'PUT', json: { saved: false, item }, expectedOwnerId: owner }).catch(() => {});
+    }
+    void qc.invalidateQueries({ queryKey: stateKey });
   };
   const openPick = (p: Pick) => {
     const item = personal.find((it) => discoveryKey(it) === discoveryKey(p));
@@ -127,7 +138,7 @@ export function DiscoveryHub({ heroTarget, owner, state, stateLoading, stateErro
       {heroTarget && createPortal(<DiscoverHero slides={hero} waiting={waiting && !hero.length} onPick={(t) => setPreview(t as DiscoveryItem)} actionLabel={tr('Explore this title')} underChrome={false} />, heroTarget)}
       <section className="py-4" aria-label={tr('Your discovery interests')}>
         <DiscoveryFilterBar filters={filters} open={filtersOpen} onOpen={() => setFiltersOpen(true)} onClear={() => setFilters(NO_DISCOVERY_FILTERS)}
-          onSurprise={surprise} surpriseDisabled={!filtered.length} />
+          onSurprise={surprise} surpriseDisabled={false} />
         {stateError && <div className="mt-4 rounded-xl border border-amber-500/30 bg-amber-500/5 p-3 text-sm" role="status">
           <p>{tr('Your saved picks could not be loaded. You can still browse.')}</p>
           <button type="button" className="btn-ghost mt-2 min-h-11 px-3 text-xs" onClick={onRetryState}>{tr('Try again')}</button>
@@ -139,15 +150,15 @@ export function DiscoveryHub({ heroTarget, owner, state, stateLoading, stateErro
         </div>
       </section>
       {filteredPicks.length > 0 && <ForYouBand picks={filteredPicks} whyOf={whyOf} onPick={openPick} actionLabel={tr('Explore this title')} />}
-      <section className="mb-5 mt-2 rounded-2xl border border-ink-700/70 bg-ink-900/30 p-4 lg:p-5" aria-label={tr('Saved for later')} data-discovery-saved>
-        <div className="flex items-center gap-2"><IcBookmark width={18} height={18} className="text-accent" /><h2 className="font-display text-lg font-semibold">{tr('Saved for later')}</h2></div>
-        <p className="mt-1 text-xs text-fog-500">{tr('Only you can see these picks. Saving does not download chapters.')}</p>
-        {stateLoading ? <div className="mt-3 h-14 animate-pulse rounded-xl bg-ink-800/60" aria-label={tr('Loading…')} />
-          : savedItems.length ? <ScrollRail label={tr('Saved for later')} className="mt-3 flex gap-3 pb-3 pt-2 [scroll-snap-type:x_mandatory]">
-            {savedItems.map((item) => <TrendingCard key={discoveryKey(item)} t={item} onPick={setPreview} />)}
-          </ScrollRail>
-          : !stateError && <p className="py-4 text-sm text-fog-400">{tr('Open a title and save it here for another day.')}</p>}
-      </section>
+      {/* Titles saved here before Saved for later became a list's (2026-12-02): shown until they are moved to a list. */}
+      {savedItems.length > 0 && <section className="mb-5 mt-2 rounded-2xl border border-ink-700/70 bg-ink-900/30 p-4 lg:p-5" aria-label={tr('Saved for later')} data-discovery-saved>
+        <div className="flex flex-wrap items-center gap-2"><IcBookmark width={18} height={18} className="text-accent" /><h2 className="font-display text-lg font-semibold">{tr('Saved for later')}</h2>
+          <button type="button" className="btn-key ms-auto" disabled={!canChange} onClick={() => toList(savedItems)} data-discovery-saved-move>{tr('Move to a list')}</button></div>
+        <p className="mt-1 text-xs text-fog-400">{tr('Titles you save now go on one of your lists, under “waiting to be added”. Move these there too.')}</p>
+        <ScrollRail label={tr('Saved for later')} className="mt-3 flex gap-3 pb-3 pt-2 [scroll-snap-type:x_mandatory]">
+          {savedItems.map((item) => <TrendingCard key={discoveryKey(item)} t={item} onPick={setPreview} />)}
+        </ScrollRail>
+      </section>}
       {waiting && !available.length ? <div aria-label={tr('Loading…')} className="grid grid-cols-3 gap-3 pb-8 sm:grid-cols-5 lg:grid-cols-7">
         {Array.from({ length: 7 }, (_, i) => <div key={i} className="skeleton aspect-[2/3] rounded-2xl" />)}
       </div> : <>
@@ -164,8 +175,10 @@ export function DiscoveryHub({ heroTarget, owner, state, stateLoading, stateErro
         hiddenCount={ownState.hidden.length} canResetHidden={canChange} onResetHidden={() => void resetHidden()} />}
       {previewItem && <DiscoveryPreview item={previewItem} saved={isHiddenPick(previewItem, saved)} busy={busy} canChange={canChange}
         onClose={() => setPreview(null)} onFind={() => { const item = previewItem; setPreview(null); onFind(item); }}
-        error={error} onSave={() => void feedback(previewItem, { saved: !isHiddenPick(previewItem, saved) })}
+        error={error} onSave={() => toList([previewItem])}
         onHide={() => void feedback(previewItem, { hidden: true })} />}
+      {listing && <CollectionPickerModal seriesIds={[]} wants={listing.wants} onClose={() => setListing(null)}
+        onDone={() => { const from = listing.from; setListing(null); void moved(from); }} />}
     </div>
   );
 }
@@ -288,8 +301,9 @@ export function DiscoveryPreview({ item, saved, busy, canChange, error, onClose,
       {error && <p role="alert" className="mt-3 text-sm text-amber-300">{error}</p>}
       <div className="mt-4 flex flex-wrap gap-2">
         <button type="button" className="btn-accent min-h-11 flex-1 px-4 py-3 text-sm" onClick={onFind}><IcSearch width={17} height={17} />{tr('Find a source')}</button>
-        <button type="button" className="btn-ghost min-h-11 px-4 py-3 text-sm disabled:opacity-50" aria-pressed={saved} disabled={!canChange} onClick={onSave}>
-          {saved ? <IcCheck width={17} height={17} /> : <IcBookmark width={17} height={17} />}{saved ? tr('Saved') : tr('Save for later')}
+        {/* Save to a list (2026-12-02, "Save for later" before): the title waits on a list until the library has it. */}
+        <button type="button" className="btn-ghost min-h-11 px-4 py-3 text-sm" onClick={onSave} data-discovery-save-list>
+          <IcBookmark width={17} height={17} />{saved ? tr('Move to a list') : tr('Save to a list')}
         </button>
       </div>
       <button type="button" className="mt-2 flex min-h-11 items-center gap-2 px-2 text-xs text-fog-400 hover:text-fog-100 disabled:opacity-50" disabled={!canChange} onClick={onHide}>

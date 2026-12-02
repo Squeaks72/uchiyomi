@@ -8,7 +8,7 @@ import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { t as tr } from '@/lib/i18n';
 import { HERO_DEFAULT, HERO_SOURCES, heroRows, heroSetting, moveHero, setHeroOn, type HeroKind, type HeroSetting } from '@/lib/heroBanner';
-import { setBannersOn } from '@/lib/bannerPref';
+import { useBanners } from '@/lib/bannerPref';
 import { IcChevronLeft, IcChevronRight, IcSettings } from './icons';
 import { Switch } from './Switch';
 import { useToast } from './Toast';
@@ -34,6 +34,7 @@ export function HeroGear({ className = '' }: { className?: string }) {
 
 function HeroSheet({ onClose }: { onClose: () => void }) {
   const { user, setSettings } = useAuth();
+  const [, setBannersOn] = useBanners();
   const toast = useToast();
   const qc = useQueryClient();
   const s = heroSetting(user?.settings?.heroBanner);
@@ -117,7 +118,7 @@ function HeroSheet({ onClose }: { onClose: () => void }) {
         </div>
         <div className="border-t border-ink-800/70 pt-3">
           <button type="button" className="btn-key" data-hero-off onClick={() => { setBannersOn(false); onClose(); }}>{tr('Turn the banner off')}</button>
-          <p className="mt-1.5 text-[11px] text-fog-500">{tr('You can turn it back on in Settings → General → Big banners.')}</p>
+          <p className="mt-1.5 text-[11px] text-fog-500">{tr('You can turn it back on in Home → Customize.')}</p>
         </div>
       </div>
     </Sheet>

@@ -109,20 +109,25 @@ export default function HomePage() {
   const on = (k: HomeRailKey) => shown.includes(k);
   // Keep reading's length is the reader's (Customize, lib/homeRails.ts keepReadingLimit): 8 unless they chose otherwise.
   const deckLimit = keepReadingLimit(user?.settings?.keepReadingLimit);
-  const { data, isLoading } = useQuery({ queryKey: ['home'], queryFn: () => api<HomePayload>('/api/home') });
+  // `deck=strict` (2026-12-02): Keep reading holds only series really being read -- two pages into the chapter, or a
+  // chapter finished; one opened once and left on page 1 is in History, not here. kouchiyomi asks without it.
+  const { data, isLoading } = useQuery({ queryKey: ['home'], queryFn: () => api<HomePayload & { followedNew?: Series[] }>('/api/home?deck=strict') });
+  // The bell's count is the Updates list's own (GET /api/updates), the same request and number as the computer's top bar.
+  const { data: updates } = useQuery({ queryKey: ['updates'], queryFn: () => api<{ content: unknown[] }>('/api/updates'), staleTime: 120000, enabled: authStatus !== 'offline' });
   const { data: foryou } = useQuery({ queryKey: ['foryou'], queryFn: () => api<{ genres: string[]; content: Series[] }>('/api/foryou'), staleTime: 600000, enabled: on('forYou') });
-  const { data: trending } = useQuery({ queryKey: ['trending'], queryFn: () => api<{ content: Series[] }>('/api/trending'), staleTime: 300000, enabled: on('top10') });
+  const { data: trending } = useQuery({ queryKey: ['trending'], queryFn: () => api<{ content: Series[]; readers?: number }>('/api/trending'), staleTime: 300000, enabled: on('top10') });
   // The banner is the reader's own (the gear on it, lib/heroBanner.ts): which kinds of slide, in what order, how many. The key
   // carries the choice, so a change refetches; the answer's slides are the series, with what each one is (`heroMeta`).
   const heroCfg = heroSetting(user?.settings?.heroBanner);
   const heroKey = heroQuery(heroCfg);
-  const { data: hero, isPending: featuredPending } = useQuery({ queryKey: ['hero', heroKey], queryFn: () => api<{ content: { kind: HeroKind; series: Series; chapter: HeroMeta['chapter'] }[] }>(`/api/hero?${heroKey}`), staleTime: 300000 });
+  // Asked only while the banner is on (2026-12-02): off, nothing is fetched for it and no skeleton stands in for it.
+  const { data: hero, isPending: featuredPending } = useQuery({ queryKey: ['hero', heroKey], queryFn: () => api<{ content: { kind: HeroKind; series: Series; chapter: HeroMeta['chapter'] }[] }>(`/api/hero?${heroKey}`), staleTime: 300000, enabled: banners });
   const featured = useMemo(() => (hero ? { content: hero.content.map((h) => h.series) } : undefined), [hero]);
   const heroMeta = useMemo(() => Object.fromEntries((hero?.content ?? []).map((h) => [h.series.id, { kind: h.kind, chapter: h.chapter } as HeroMeta])), [hero]);
   const refetchTitleArt = useCallback(() => qc.refetchQueries({ queryKey: ['hero', heroKey], exact: true }), [qc, heroKey]);
   // The hero's title logo is a computer's (v0.102.2, components/HeroTitle.tsx `logo`): a phone has none to wait for.
   const wideHero = useWideViewport();
-  useTitleArtPolling(`hero:${heroKey}`, featured?.content ?? [], refetchTitleArt, authStatus !== 'offline' && wideHero);
+  useTitleArtPolling(`hero:${heroKey}`, featured?.content ?? [], refetchTitleArt, authStatus !== 'offline' && wideHero && banners);
 
   // "Because you read X" — seed a named recommendation rail from what you're currently reading (else a top favorite)
   const seed = data?.onDeck?.[0]
@@ -174,7 +179,8 @@ export default function HomePage() {
         // For you
         return (foryou?.content?.length ?? 0) > 0 && (
           <section className="rail-section pt-8">
-            <SectionTitle action={<Link href="/library" className="text-xs text-accent pointer-coarse:-my-3 pointer-coarse:py-3 pointer-coarse:ps-3">{tr('Library')}</Link>}>{tr('For you')}</SectionTitle>
+            {/* No "Library" link (2026-12-02): it opened the whole, unfiltered Library, which is not more of this. */}
+            <SectionTitle>{tr('For you')}</SectionTitle>
             <ScrollRail label={tr('For you')} className={CARD_RAIL}>
               {foryou!.content.map((s) => <SeriesCard key={s.id} series={s} />)}
             </ScrollRail>
@@ -191,13 +197,15 @@ export default function HomePage() {
           </section>
         );
       case 'newEpisodes':
-        // New episodes
-        return (
-          <section className="rail-section pt-8">
-            <SectionTitle action={<Link href="/library?sort=updated" className="text-xs text-accent pointer-coarse:-my-3 pointer-coarse:py-3 pointer-coarse:ps-3">{tr('See all')}</Link>}>{tr('New episodes')}</SectionTitle>
+        // New in series you follow (2026-12-02; "New episodes" before, which was every series by file date, followed or
+        // not): the followed series with a chapter in the last 30 days, newest first (GET /api/home `followedNew`). Only
+        // with something in it; See all is the Following list.
+        return (isLoading || (data?.followedNew?.length ?? 0) > 0) && (
+          <section className="rail-section pt-8" data-home-followed-new>
+            <SectionTitle action={<Link href="/collection/?id=favorites" className="text-xs text-accent pointer-coarse:-my-3 pointer-coarse:py-3 pointer-coarse:ps-3">{tr('See all')}</Link>}>{tr('New in series you follow')}</SectionTitle>
             {isLoading ? <RailSkeleton /> : (
-              <ScrollRail label={tr('New episodes')} className={CARD_RAIL}>
-                {(data?.updated ?? []).map((s, i) => <SeriesCard key={s.id} series={s} eager={i < 8} />)}
+              <ScrollRail label={tr('New in series you follow')} className={CARD_RAIL}>
+                {(data?.followedNew ?? []).map((s, i) => <SeriesCard key={s.id} series={s} eager={i < 8} />)}
               </ScrollRail>
             )}
           </section>
@@ -207,8 +215,8 @@ export default function HomePage() {
         return (data?.favorites?.length ?? 0) > 0 && (
           <section className="rail-section pt-8">
             {/* Manage opens the order and the list (v0.97.0, components/FavoritesSheet.tsx); it went to Profile, which had nothing for them. */}
-            <SectionTitle action={<FavoritesManage />}>{tr('Your favorites')}</SectionTitle>
-            <ScrollRail label={tr('Your favorites')} className={CARD_RAIL}>
+            <SectionTitle action={<FavoritesManage />}>{tr('Following')}</SectionTitle>
+            <ScrollRail label={tr('Following')} className={CARD_RAIL}>
               {data!.favorites.map((s) => <SeriesCard key={s.id} series={s} />)}
             </ScrollRail>
           </section>
@@ -224,7 +232,9 @@ export default function HomePage() {
             <SectionTitle>{tr('Pick back up')}</SectionTitle>
             <ScrollRail label={tr('Pick back up')} className={CARD_RAIL}>
               {data!.pickUp!.map((b) => (
-                <ContinueCard key={b.id} book={b} note={b.stoppedAt ? tr('Read {when}', { when: relativeTime(b.stoppedAt) }) : undefined} />
+                // The same hide menu as Keep reading's (2026-12-02): off Home until it is read again.
+                <ContinueCard key={b.id} book={b} keepReading hideLabel={tr('Remove from Pick back up')}
+                  note={b.stoppedAt ? tr('Read {when}', { when: relativeTime(b.stoppedAt) }) : undefined} />
               ))}
             </ScrollRail>
           </section>
@@ -256,18 +266,20 @@ export default function HomePage() {
         );
       case 'gems':
         // Hidden gems (v0.61.0): well-rated series nobody here has opened, each saying AniList's score. Only with
-        // something in it. See all is the Library's own answer to the same question, best first and not started.
+        // something in it. See all is the same list in full (2026-12-02: the built-in list `gems`, the rail's own
+        // definition -- it opened a Library sort before, unread by you rather than by anyone, and any score).
         return (data?.gems?.length ?? 0) > 0 && (
           <section className="rail-section pt-8" data-home-gems>
-            <SectionTitle action={<Link href="/library?sort=score&read=UNREAD" className="text-xs text-accent pointer-coarse:-my-3 pointer-coarse:py-3 pointer-coarse:ps-3">{tr('See all')}</Link>}>{tr('Hidden gems')}</SectionTitle>
+            <SectionTitle action={<Link href="/collection/?id=gems" className="text-xs text-accent pointer-coarse:-my-3 pointer-coarse:py-3 pointer-coarse:ps-3">{tr('See all')}</Link>}>{tr('Hidden gems')}</SectionTitle>
             <ScrollRail label={tr('Hidden gems')} className={CARD_RAIL}>
               {data!.gems!.map((s) => <SeriesCard key={s.id} series={s} note={sortValue(s, 'score')} />)}
             </ScrollRail>
           </section>
         );
       case 'top10':
-        // Trending across accounts — Netflix-style Top 10 with big rank numerals
-        return (trending?.content?.length ?? 0) > 0 && (
+        // Trending across accounts — Netflix-style Top 10 with big rank numerals. Not in a household where fewer than
+        // three people read in the window (2026-12-02): with one or two readers it is Keep reading again.
+        return (trending?.content?.length ?? 0) > 0 && (trending?.readers ?? 3) >= 3 && (
           <section className="rail-section pt-8">
             <SectionTitle>{tr('Top 10 in your library')}</SectionTitle>
             <ScrollRail label={tr('Top 10 in your library')} className={CARD_RAIL}>
@@ -292,7 +304,7 @@ export default function HomePage() {
       <header className="safe-top sticky top-0 z-30 flex items-center justify-between px-5 pb-3 lg:hidden">
         <Lockup className="text-2xl" markSize={36} />
         <div className="flex items-center gap-2">
-          <UpdatesBell count={data?.updatesCount ?? 0} className="relative grid h-10 w-10 place-items-center rounded-full border border-ink-700 bg-ink-850/70 text-fog-300 backdrop-blur" />
+          <UpdatesBell count={updates?.content?.length ?? 0} className="relative grid h-10 w-10 place-items-center rounded-full border border-ink-700 bg-ink-850/70 text-fog-300 backdrop-blur" />
           <button type="button" aria-label={tr('You')} aria-haspopup="dialog" onClick={() => setQuickOpen(true)} className="grid h-10 w-10 place-items-center rounded-full transition active:opacity-80">
             <Avatar avatar={user?.avatar} size={40} />
           </button>
@@ -307,9 +319,13 @@ export default function HomePage() {
       {/* The banner is a setting (Profile -> Settings, off by default): off, a page still needs its one heading, so
           the carousel and its skeleton give way to a screen-reader-only "Home". The welcome is not a banner -- it
           is what an empty library shows, and stays. */}
-      {(featured?.content?.length ?? 0) > 0 ? (
-        banners ? <HeroCarousel slides={featured!.content} meta={heroMeta} seconds={heroCfg.seconds} /> : <h1 className="sr-only" data-no-banner>{tr('Home')}</h1>
-      ) : isLoading || featuredPending ? (
+      {/* 2026-12-02: with the banner off nothing waits for it -- no request, no skeleton; an empty library is told by
+          Recently added (every series this viewer may see, newest first), which Home asks for anyway. */}
+      {banners && (featured?.content?.length ?? 0) > 0 ? (
+        <HeroCarousel slides={featured!.content} meta={heroMeta} seconds={heroCfg.seconds} />
+      ) : !banners && (isLoading || (data?.new?.length ?? 0) > 0) ? (
+        <h1 className="sr-only" data-no-banner>{tr('Home')}</h1>
+      ) : banners && (isLoading || featuredPending) ? (
         <div data-home-hero-skeleton className="skeleton bleed-lg under-topbar under-phone-header h-[min(150vw,82svh)] lg:h-[72vh]" />
       ) : (
         <div className="bleed-lg under-topbar under-phone-header relative h-[58vh] min-h-[420px] overflow-hidden lg:h-[70vh]">
