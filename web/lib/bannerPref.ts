@@ -6,9 +6,10 @@ import { useAuth } from './auth';
 /**
  * The big hero banners on Home (the daily pick) and Discover (trending now): off by default.
  *
- * 2026-12-02: an account setting (`settings.showBanners`, through PUT /api/settings), chosen in Home's Customize with
+ * 2026-12-02: an account setting (`settings.homeBanners`, through PUT /api/settings), chosen in Home's Customize with
  * the rails -- it was this device's alone (localStorage) while every other Home choice followed the account. A device
- * that chose before then keeps its choice as the starting value until the account has one of its own.
+ * that chose before then keeps its choice as the starting value until the account has one of its own. Named `homeBanners`, not
+ * `showBanners`: an older version stored `showBanners` on accounts, and reading that stale value turned banners on unasked.
  */
 const KEY = 'uchiyomi.showBanners';
 const listeners = new Set<() => void>();
@@ -34,12 +35,12 @@ export function useBanners(): [boolean, (on: boolean) => void] {
   const device = useSyncExternalStore(
     (cb) => { listeners.add(cb); window.addEventListener('storage', cb); return () => { listeners.delete(cb); window.removeEventListener('storage', cb); }; },
     bannersOn, () => false);
-  const on = bannersFrom(user?.settings?.showBanners, device);
+  const on = bannersFrom(user?.settings?.homeBanners, device);
   const set = (next: boolean) => {
-    const before = user?.settings?.showBanners;
+    const before = user?.settings?.homeBanners;
     setDeviceBanners(next);
-    setSettings({ showBanners: next });
-    api('/api/settings', { method: 'PUT', json: { showBanners: next } }).catch(() => setSettings({ showBanners: before }));
+    setSettings({ homeBanners: next });
+    api('/api/settings', { method: 'PUT', json: { homeBanners: next } }).catch(() => setSettings({ homeBanners: before }));
   };
   return [on, set];
 }
@@ -47,5 +48,5 @@ export function useBanners(): [boolean, (on: boolean) => void] {
 /** Turn the banners off from outside a component that holds the hook (the banner's own gear). */
 export function setBannersOn(on: boolean): void {
   setDeviceBanners(on);
-  void api('/api/settings', { method: 'PUT', json: { showBanners: on } }).catch(() => {});
+  void api('/api/settings', { method: 'PUT', json: { homeBanners: on } }).catch(() => {});
 }
