@@ -208,6 +208,7 @@ test('chapters at their retry cap make a series worth scouting, and get their tr
   }
 });
 
+let savedLimit: number | null = null;
 test('a broken follower does not hold the series at its limit, and is kept', { skip }, async () => {
   const { registerAdapter, unregisterAdapter } = await import('../src/lib/sources');
   for (const b of BROKE) registerAdapter(adapter(b) as any);
@@ -216,8 +217,13 @@ test('a broken follower does not hold the series at its limit, and is kept', { s
       await q(`INSERT INTO series_sources (series_id, source_id, source_series_id) VALUES ($1, $2, $3)`, [SER, b, `${b}-series`]);
       await breakIt(b);
     }
-    const { followerLimit } = await import('../src/lib/followLimit');
-    assert.equal(await followerLimit(), 3, 'PREMISE: three by default (lib/followLimit.ts)');
+    // Three, as the admin's choice: the test runner sets MAX_FOLLOWED_SOURCES=2 (package.json, run-shards.mjs), which is
+    // only the starting value while no choice is saved, so the test saves one rather than leaning on either default.
+    const { followerLimit, forgetFollowerLimit } = await import('../src/lib/followLimit');
+    savedLimit = (await q('SELECT max_followed_sources AS n FROM server_settings WHERE id = 1'))[0]?.n ?? null;
+    await q('UPDATE server_settings SET max_followed_sources = 3 WHERE id = 1');
+    forgetFollowerLimit();
+    assert.equal(await followerLimit(), 3, 'PREMISE: a limit of three (lib/followLimit.ts)');
     const out = await sc.runScout(SER);
     // Reintroduce by counting every follower (runScout's check, or followJudged's `notCounted`): `cap`.
     assert.equal(out.verdict, 'followed', JSON.stringify(out));
@@ -232,6 +238,8 @@ test('a broken follower does not hold the series at its limit, and is kept', { s
   } finally {
     await q('DELETE FROM series_sources WHERE series_id = $1', [SER]);
     for (const b of BROKE) unregisterAdapter(b);
+    await q('UPDATE server_settings SET max_followed_sources = $1 WHERE id = 1', [savedLimit]);
+    (await import('../src/lib/followLimit')).forgetFollowerLimit();
   }
 });
 
