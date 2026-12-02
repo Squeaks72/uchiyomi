@@ -254,6 +254,10 @@ export async function autofixWalk({ page, go, shot: snap, check, waitFor, sleep,
     // A real public site has no place in a run over fake series; put back at the end, as walk491 does.
     await post('/api/admin/sources/mangadex/disable');
     mangadexOff = true;
+    // Health alerts (2026-12-02) asks for a way to reach the admin; give it one, as a real server has, so it stays green.
+    sql(`INSERT INTO notify_targets (kind, name, config, events, enabled)
+         SELECT 'webhook', 'Walk alerts', '{"url":"http://alerts.invalid/hook"}'::jsonb, ARRAY['health']::text[], true
+          WHERE NOT EXISTS (SELECT 1 FROM notify_targets WHERE name = 'Walk alerts')`);
     // The rig's own read library: two series of local files, no source, updating by default -- "no source recorded" on
     // the frozen card of a fresh instance. Not this walk's; paused, as a person keeping such a series would.
     for (const s of await allSeries()) {
@@ -590,6 +594,13 @@ export async function autofixWalk({ page, go, shot: snap, check, waitFor, sleep,
     check('autofix @1280: Health after has no sideways scroll', await noSideScroll());
     await shot('autofix-1280-4-health-after');
     // v0.55.3: Chapters that would not download, opened: fake-c's row, greyed, with Moved Walk's chapters waiting on it.
+    // A green card sits in the "N checks OK" fold (2026-12-02): open the fold when the card is not drawn.
+    await page.evaluate(() => {
+      if (document.querySelector('[data-health-check="chapter-failures"]')) return;
+      const f = document.querySelector('[data-health-fold="ok"] button');
+      if (f && f.getAttribute('aria-expanded') !== 'true') f.click();
+    });
+    await sleep(400);
     await page.evaluate(() => {
       const c = document.querySelector('[data-health-check="chapter-failures"]');
       const b = c?.querySelector('button');
