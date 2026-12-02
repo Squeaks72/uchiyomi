@@ -40,7 +40,7 @@ test('the scheduled check and the nightly repair start on an install that never 
   // The gate itself: both blocks in server.ts are `if (OWNED)`, and OWNED is true with the variable unset.
   const server = readFileSync(join(SRC, 'server.ts'), 'utf8');
   const sweep = server.indexOf('runSweep({ maxNew: 5 }');
-  const repair = server.indexOf('runRepair(app.log)');
+  const repair = server.indexOf('runRepair(app.log, gate ? { gate } : {})');
   assert.ok(sweep > 0 && repair > 0, 'the sweep or repair tick moved; update this test');
   // The gate is the `if (` that opens the block holding the call's own `tick`.
   const openerOf = (at: number) => {
