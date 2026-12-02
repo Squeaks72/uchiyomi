@@ -2,6 +2,7 @@
 import{randomUUID}from'node:crypto';
 import{q,one,tx}from'./db';
 import{runtime}from'./runtime';
+import{busyWith}from'./quietGate';
 import{SYSTEM_CTX,visibleToAll,visible,Params,type ViewCtx}from'./visibility';
 import{FIRST_PAGE}from'./seriesArt';
 import{readTitleLogo,queueTitleLogos,titleLogoQueueState,titleLogoProviderRetryAt}from'./titleArt';
@@ -10,7 +11,11 @@ import{titleExtractorHealth,ExtractionError}from'./titleExtractionWorker';
 import{titleExtractionCapabilities,titleExtractionCover,createTitleExtraction,titleExtractionsSettled,titleExtractionJobSettled,titleExtractionWorkerBusy,
   titleExtractionJobInFlight,titleExtractionVerificationContext,warmTitleExtractionAliases,recoverCompletedBatchJob,cancelBatchTitleExtraction,collectBatchTitleExtractions,BATCH_RETENTION_DAYS,type JobRow}from'./titleExtraction';
 
-const LOCK=91826525,HOUR=3,MAX_ATTEMPTS=3;
+const LOCK=91826525,MAX_ATTEMPTS=3;
+/** The nightly batch's hour: two hours after the backup (server_settings.backup_hour), wrapping, so the two never start together.
+ *  It was a fixed 03:00 -- the default backup hour. */
+export const coverTitleHour=(backupHour:unknown)=>{const h=backupHour==null||backupHour===''?NaN:Number(backupHour);return((Number.isInteger(h)&&h>=0&&h<=23?h:3)+2)%24;};
+const batchHour=async()=>coverTitleHour((await one<{backup_hour:number|null}>('SELECT backup_hour FROM server_settings WHERE id=1').catch(()=>null))?.backup_hour);
 type ItemStatus='pending'|'processing'|'ready'|'applied'|'skipped'|'failed'|'cancelled';
 interface RunRow{id:string;origin:'manual'|'nightly';status:'running'|'completed'|'cancelled'|'error';started_at:Date;finished_at:Date|null;retry_errors:boolean}
 interface ItemRow{id:string;run_id:string;series_id:string|null;status:ItemStatus;job_id:string|null;attempts:number;retry_at:Date;reason:string|null}
@@ -31,7 +36,7 @@ let clock=()=>Date.now(),model=async()=>(await titleExtractorHealth())?.modelFin
 let warmAliases=warmTitleExtractionAliases;
 /** Deterministic time/model seams; production never supplies metadata or identity from a request. */
 export function setTitleExtractionBatchForTests(deps?:{now?:()=>number;model?:()=>Promise<string|null>;warmAliases?:typeof warmAliases}){clock=deps?.now??(()=>Date.now());model=deps?.model??(async()=>(await titleExtractorHealth())?.modelFingerprint??null);warmAliases=deps?.warmAliases??warmTitleExtractionAliases;}
-export const nextTitleExtractionNight=(now=Date.now())=>new Date(now+msUntilHour(HOUR,new Date(now)));
+export const nextTitleExtractionNight=(now=Date.now(),hour=coverTitleHour(3))=>new Date(now+msUntilHour(hour,new Date(now)));
 export const titleExtractionBatchSettled=()=>driving??Promise.resolve();
 
 export async function titleExtractionBatchStatus(viewer:ViewCtx=SYSTEM_CTX):Promise<TitleExtractionBatchStatus>{
@@ -75,7 +80,7 @@ export async function titleExtractionBatchStatus(viewer:ViewCtx=SYSTEM_CTX):Prom
    WHERE r.code NOT IN('automatic_verification_unvalidated','verifier_profile_mismatch'))
    SELECT code,count(DISTINCT id)::int count FROM reasons GROUP BY code ORDER BY count DESC,code LIMIT 64`,p.values);
  return{enabled:!!s?.automatic_cover_title_generation,applyEnabled:!!s?.automatic_cover_title_apply,available:cap.available,checkedApplyAvailable:cap.checkedApplyAvailable,
-  running:run?.status==='running',schedule:{hour:HOUR,timezone:Intl.DateTimeFormat().resolvedOptions().timeZone,nextRunAt:s?.automatic_cover_title_generation?iso(s.cover_title_next_run_at):null},
+  running:run?.status==='running',schedule:{hour:await batchHour(),timezone:Intl.DateTimeFormat().resolvedOptions().timeZone,nextRunAt:s?.automatic_cover_title_generation?iso(s.cover_title_next_run_at):null},
   run:detail,retentionDays:BATCH_RETENTION_DAYS,nextRetryAt,pausedReason,online,reviewReasons,reviewCount:reviews[0]?.total??0,reviewSeries:reviews.map(({id,title,jobId})=>({id,title,jobId}))};
 }
 
@@ -239,6 +244,8 @@ export function wakeTitleExtractionBatch(){
   while(!stopped&&!runtime.stopping){
    if(titleExtractionWorkerBusy())await titleExtractionsSettled();
    if(stopped||runtime.stopping||!(await titleExtractionCapabilities()).available)break;
+   // Gives way to the backup, a repair or a full sweep (lib/quietGate.ts); the 30-second tick wakes it again after.
+   if(busyWith())break;
    if(await one(`SELECT i.id FROM title_extraction_items i JOIN title_extraction_runs r ON r.id=i.run_id WHERE r.status='running'
     AND i.status='pending' AND i.reason='extraction_storage_full' AND i.retry_at>now() LIMIT 1`))break;
    const item=await claim();if(!item)break;
@@ -270,17 +277,20 @@ export async function initializeTitleExtractionBatch(){
  await q(`UPDATE title_extraction_items i SET status='pending',reason='interrupted',retry_at=now() WHERE i.status='processing'
   AND NOT EXISTS(SELECT 1 FROM series_title_extractions j WHERE j.id=i.job_id AND j.status IN('ready','applied'))`);
  const s=await settings();if(s?.automatic_cover_title_generation&&!s.cover_title_next_run_at)
-  await q('UPDATE server_settings SET cover_title_next_run_at=$1 WHERE id=1',[nextTitleExtractionNight(clock())]);
+  await q('UPDATE server_settings SET cover_title_next_run_at=$1 WHERE id=1',[nextTitleExtractionNight(clock(),await batchHour())]);
  stopped=false;
 }
 export async function titleExtractionBatchTick(){
  if(stopped||runtime.stopping)return;
  const s=await settings();
  if(s?.automatic_cover_title_generation){
-  if(!s.cover_title_next_run_at)await q('UPDATE server_settings SET cover_title_next_run_at=$1 WHERE id=1',[nextTitleExtractionNight(clock())]);
+  const hour=await batchHour();
+  // A stored next run at another hour (set under the old fixed 03:00, or before the backup hour changed) moves to the hour now.
+  const moved=s.cover_title_next_run_at&&new Date(s.cover_title_next_run_at).getTime()>clock()&&new Date(s.cover_title_next_run_at).getHours()!==hour;
+  if(!s.cover_title_next_run_at||moved)await q('UPDATE server_settings SET cover_title_next_run_at=$1 WHERE id=1',[nextTitleExtractionNight(clock(),hour)]);
   else if(new Date(s.cover_title_next_run_at).getTime()<=clock()&&(await titleExtractionCapabilities()).available){
    await runTitleExtractionBatch(null,{origin:'nightly'});
-   await q('UPDATE server_settings SET cover_title_next_run_at=$1 WHERE id=1',[nextTitleExtractionNight(clock())]);
+   await q('UPDATE server_settings SET cover_title_next_run_at=$1 WHERE id=1',[nextTitleExtractionNight(clock(),hour)]);
   }
  }else{
   const run=await one<RunRow>("SELECT * FROM title_extraction_runs WHERE status='running' AND origin='nightly'");if(run)await cancelTitleExtractionBatch(run.id);

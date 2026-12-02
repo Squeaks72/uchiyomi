@@ -25,6 +25,7 @@ import { useToast } from '@/components/Toast';
 import { ConfirmDialog, Modal, msgOf } from '@/components/ConfirmDialog';
 import { Switch } from '@/components/Switch';
 import { IcPlus } from '@/components/icons';
+import { TargetsQuietHours } from '@/components/TargetsQuietHours';
 import { LinkRow, RowGroup, SaveState, Segmented, useAutosave, useRowPad } from '@/components/settings';
 
 type Kind = 'webhook' | 'home_assistant' | 'ntfy' | 'discord' | 'email';
@@ -131,6 +132,7 @@ export function NotificationsSection({ mine = false }: { mine?: boolean } = {}) 
         </RowGroup>
       )}
       {!mine && <ReaderEmailRow />}
+      {!mine && <TargetsQuietHours />}
       {/* One group of targets (v0.86.0) under the category's own title, Add above its end, and the note about them under it. */}
       <RowGroup id={mine ? 'my-notify-targets' : 'notify-targets'} title={mine ? tr('Other places to tell you') : tr('Server-wide targets')}
         description={mine

@@ -93,7 +93,8 @@ test('a push endpoint must be a public https URL', { skip }, async () => {
 
 test('a stored internal endpoint is skipped at send time, not dialled and not deleted', { skip }, async () => {
   await q(`INSERT INTO push_subscriptions (user_id, endpoint, p256dh, auth) VALUES ($1,'https://127.0.0.1:9/old',$2,$3)`, [open, KEYS.p256dh, KEYS.auth]);
-  await q(`INSERT INTO favorites (user_id, series_id) VALUES ($1,'s_pg_b') ON CONFLICT DO NOTHING`, [open]);
+  // Subscribers are who hear about new chapters (2026-11-18, series_subscriptions); a favourite alone no longer does.
+  await q(`INSERT INTO series_subscriptions (user_id, series_id) VALUES ($1,'s_pg_b') ON CONFLICT DO NOTHING`, [open]);
   sent = [];
   await push.notifyNewChapter('s_pg_b', 'Hidden Title B', 1);
   assert.deepEqual(sent.map((s) => s.endpoint), ['https://93.184.216.34/wpush/v2/open']);
@@ -104,7 +105,7 @@ test('a stored internal endpoint is skipped at send time, not dialled and not de
 test('a new-chapter push reaches only members who may open the series', { skip }, async () => {
   // Reintroduce by sending to every favourite: the fenced member's device receives "Hidden Title B".
   await q(`INSERT INTO push_subscriptions (user_id, endpoint, p256dh, auth) VALUES ($1,'https://93.184.216.34/wpush/v2/fenced',$2,$3)`, [fenced, KEYS.p256dh, KEYS.auth]);
-  await q(`INSERT INTO favorites (user_id, series_id) VALUES ($1,'s_pg_b') ON CONFLICT DO NOTHING`, [fenced]);
+  await q(`INSERT INTO series_subscriptions (user_id, series_id) VALUES ($1,'s_pg_b') ON CONFLICT DO NOTHING`, [fenced]);
   sent = [];
   await push.notifyNewChapter('s_pg_b', 'Hidden Title B', 2);
   const to = sent.map((s) => s.endpoint).sort();
@@ -126,7 +127,7 @@ test('a shared browser endpoint receives private chapter notices bound only to t
   await q(`INSERT INTO lib_series(id,source,title,folder,library_id,owner_user_id,is_private)
     VALUES('s_pg_private','Fixture','Private owner-only title',$1,$2,$3,true)`,[`${scope.folderPrefix}/Fixture/Private title`,scope.libraryId,open]);
   // A retained/stale favourite from B must not make B an eligible recipient.
-  for(const uid of [open,fenced])await q("INSERT INTO favorites(user_id,series_id) VALUES($1,'s_pg_private')",[uid]);
+  for(const uid of [open,fenced])await q("INSERT INTO series_subscriptions(user_id,series_id) VALUES($1,'s_pg_private')",[uid]);
   sent=[];
   await push.notifyNewChapter('s_pg_private','Private owner-only title',1);
   const shared=sent.filter(item=>item.endpoint===endpoint);
@@ -136,6 +137,43 @@ test('a shared browser endpoint receives private chapter notices bound only to t
     'the authorized new worker receives unchanged detailed content inside its owner envelope');
   assert.ok(sent.every(item=>JSON.parse(item.body).recipientId===open),'no private payload is addressed to the other subscriber');
   assert.ok(!sent.some(item=>item.endpoint.endsWith('/fenced')));
+});
+
+test('an 18+ series reaches only the lock screens of accounts that include 18+; quiet hours hold a push for one catch-up', { skip }, async () => {
+  // 2026-12-02. Reintroduce by judging with seriesVisible alone (the permission): the open member's device is told about
+  // "Adult Title" with the switch off. Reintroduce by sending inside quiet hours: the push arrives at 23:00.
+  const held = await import('../src/lib/notify/held');
+  await q(`INSERT INTO libraries (id, name, path, age_rating) VALUES ('lib_pg_adult','lib_pg_adult','/lib_pg_adult',18) ON CONFLICT (id) DO UPDATE SET age_rating = 18`);
+  await q(`INSERT INTO lib_series (id, source, title, folder, books_count, library_id) VALUES ('s_pg_adult','T!pg','Adult Title','T!pg/adult',1,'lib_pg_adult') ON CONFLICT (id) DO NOTHING`);
+  await q(`INSERT INTO series_subscriptions (user_id, series_id) VALUES ($1,'s_pg_adult') ON CONFLICT DO NOTHING`, [open]);
+  try {
+    sent = [];
+    await push.notifyNewChapter('s_pg_adult', 'Adult Title', 1);
+    assert.deepEqual(sent, [], 'hidden while the account has not included 18+');
+    await q('UPDATE users SET notify_adult = true WHERE id = $1', [open]);
+    await push.notifyNewChapter('s_pg_adult', 'Adult Title', 1);
+    assert.ok(sent.length >= 1, 'told once the account includes 18+');
+
+    await q('UPDATE users SET quiet_hours_on = true, quiet_from = 22, quiet_to = 8 WHERE id = $1', [open]);
+    held.setQuietClock(() => new Date(2026, 11, 2, 23, 0));
+    sent = [];
+    await push.notifyNewChapter('s_pg_b', 'Hidden Title B', 1);
+    await push.notifyNewChapter('s_pg_adult', 'Adult Title', 2);
+    assert.deepEqual(sent, [], 'nothing during quiet hours');
+    const { catchUp } = await import('../src/lib/notify/catchUp');
+    held.setQuietClock(() => new Date(2026, 11, 3, 8, 1));
+    await catchUp();
+    const mine = sent.filter((x) => JSON.parse(x.body).recipientId === open);
+    const devices = new Set(mine.map((x) => x.endpoint)).size;
+    assert.equal(mine.length, devices, 'one catch-up push per device');
+    assert.match(envelope(mine[0].body, open).body, /3 new chapters in 2 series while your quiet hours were on/);
+  } finally {
+    held.setQuietClock(null);
+    await q('UPDATE users SET notify_adult = false, quiet_hours_on = false WHERE id = $1', [open]);
+    await q(`DELETE FROM notify_pending`).catch(() => {});
+    await q(`DELETE FROM lib_series WHERE id = 's_pg_adult'`).catch(() => {});
+    await q(`DELETE FROM libraries WHERE id = 'lib_pg_adult'`).catch(() => {});
+  }
 });
 
 test('operator push notices use the same trusted recipient envelope', { skip }, async () => {

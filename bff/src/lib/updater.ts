@@ -11,6 +11,7 @@ import { noteChapterFailure } from './chapterFailures';
 import { budgetFor } from './sources/budget';
 import { notifyNewChapter } from './push';
 import { sendDigest, type Landed as DigestSeries } from './notify';
+import { mergeLanded, queueForDigest, takeSweepLedger } from './notify/held';
 import { checkCompletions } from './volumes';
 import { visibleToAll } from './visibility';
 import { runtime } from './runtime';
@@ -1382,9 +1383,11 @@ export function runSweep(
     /**
      * The finishing sweep (lib/finishDownloads.ts, server.ts): the behind series alone, every quarter of an hour. It is
      * not "the last sweep": it neither moves `updater_last_run` (the full sweep's interval, which a restart resumes) nor
-     * replaces the panel's last result, and it sends no digest -- a back catalogue arriving ten chapters at a time is
-     * not news every fifteen minutes; the full sweep's digest is. Reintroduce by persisting it: "the finishing sweep
-     * leaves the full sweep's clock alone" in finishDownloads.int.test.ts sees updater_last_run move.
+     * replaces the panel's last result, and it sends no digest of its own -- a back catalogue arriving ten chapters at a
+     * time is not news every fifteen minutes. Its chapters are KEPT for the next one (2026-12-02, lib/notify/held.ts
+     * queueForDigest): before, it returned before the digest and they never reached a target or a reader's email at all.
+     * Reintroduce by persisting it: "the finishing sweep leaves the full sweep's clock alone" in finishDownloads.int.test.ts
+     * sees updater_last_run move.
      */
     finishing?: boolean;
   },
@@ -1414,6 +1417,9 @@ export function runSweep(
         // The finishing sweep's own line, and nothing else: the full sweep's clock, result and digest are its own.
         log.info(`updater (finishing downloads): +${r.added} chapters, visited ${r.visited} of ${r.series} behind series`
           + `${r.stopped ? ` (stopped: ${r.stopped})` : ''}${r.failed ? `, ${r.failed} did not answer` : ''}`);
+        // Its chapters wait for the next digest (the full sweep's, or the catch-up's after LEDGER_MAX_AGE_MS): their push
+        // went out as each series landed, so this is only the targets' and readers' email part -- nothing is told twice.
+        await queueForDigest(r.newChapters ?? []).catch(() => {});
         return r;
       }
       runtime.lastUpdate = Date.now();
@@ -1452,7 +1458,10 @@ export function runSweep(
       // after it has finished, and nothing when nothing landed. Not awaited -- a Home Assistant that takes
       // ten seconds and a retry to answer must not hold `runtime.updating` for the next tick -- and it never
       // throws. A per-series "check now" does not come through here, so it sends nothing.
-      void sendDigest(r.newChapters ?? []).catch(() => {});
+      // 2026-12-02: with the finishing sweeps' chapters since the last digest (lib/notify/held.ts), taken (deleted) here so
+      // they are told once.
+      void takeSweepLedger().catch(() => [] as DigestSeries[])
+        .then((pending) => sendDigest(mergeLanded([...pending, ...(r.newChapters ?? [])]))).catch(() => {});
       // Fork: a volume or arc the sweep's chapters completed (lib/volumes) -- after the scan, so they are held.
       void checkCompletions((r.newChapters ?? []).map((x) => x.id));
       return r;

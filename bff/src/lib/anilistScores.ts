@@ -12,6 +12,7 @@
 // off (libraries.anilist_lookup) is never asked about.
 import { q } from './db';
 import { runtime } from './runtime';
+import { stampRun } from './jobClock';
 import { visibleToAll } from './visibility';
 import { fetchAniListScores } from './anilist';
 import { refreshAniListRelated } from './anilistRelated';
@@ -75,7 +76,8 @@ export async function refreshAniListScores(o: { maxAgeMs?: number; max?: number 
  * related works and recommendations (lib/anilistRelated.ts) ride the same tick, right after the scores, one after the
  * other so the two never ask AniList at once -- no timer or setting of their own.
  */
-export function scheduleAniListScores(log: Log, delayMs = 4 * 60_000, everyMs = 6 * 60 * 60_000): void {
+/** `stampAs`: the job_runs name its runs are stamped under (lib/jobClock.ts), so a restart resumes its six hours. */
+export function scheduleAniListScores(log: Log, delayMs = 4 * 60_000, everyMs = 6 * 60 * 60_000, stampAs?: string): void {
   const tick = async () => {
     if (!runtime.stopping) {
       try {
@@ -102,6 +104,7 @@ export function scheduleAniListScores(log: Log, delayMs = 4 * 60_000, everyMs = 
         log.warn(`official counts: the refresh failed: ${(e as Error)?.message || e}`);
       }
     }
+    if (stampAs) await stampRun(stampAs);
     setTimeout(tick, everyMs).unref?.();
   };
   setTimeout(tick, delayMs).unref?.();

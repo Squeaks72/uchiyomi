@@ -34,6 +34,7 @@
 // A rule that changes reaches the links checked under the old one by MATCH_RULE: the first background pass after the
 // upgrade holds every automatic link to it once, checked or not, and only then goes back to what is unchecked.
 import { q, one } from './db';
+import { stampRun } from './jobClock';
 import { logAudit } from './audit';
 import { fetchAniListEntries, fetchAniListByOwnTitle, type AniListArt, type AniListEntry } from './anilist';
 import { mangadexTitles } from './sources/mangadex';
@@ -443,13 +444,15 @@ export function runMatchCheck(log: Log, opts: { all?: boolean } = {}): Promise<M
  * The background pass: a couple of minutes after boot -- the upgrade's one look at everything stored before -- then
  * every six hours for whatever is still unchecked, which is nothing on most runs and costs one query then.
  */
-export function scheduleMatchCheck(log: Log, delayMs = 2 * 60_000, everyMs = 6 * 60 * 60_000): void {
+/** `stampAs`: the job_runs name its runs are stamped under (lib/jobClock.ts), so a restart resumes its six hours. */
+export function scheduleMatchCheck(log: Log, delayMs = 2 * 60_000, everyMs = 6 * 60 * 60_000, stampAs?: string): void {
   const tick = async () => {
     try {
       await runMatchCheck(log);
     } catch (e) {
       log.warn(`matches: the check failed: ${(e as Error)?.message || e}`);
     }
+    if (stampAs) await stampRun(stampAs);
     setTimeout(tick, everyMs).unref?.();
   };
   setTimeout(tick, delayMs).unref?.();

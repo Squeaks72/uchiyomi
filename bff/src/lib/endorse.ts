@@ -15,6 +15,7 @@ import { join, posix, resolve } from 'node:path';
 import { q, one } from './db';
 import { DL_ROOT } from './library';
 import { runtime } from './runtime';
+import { busyWith } from './quietGate';
 import { versionsFolder } from './bookVersionsRead';
 import { refetchChapters } from './refetch';
 
@@ -192,7 +193,8 @@ export function scheduleEndorser(log: Log, delayMs = 12 * 60_000, everyMs = 30 *
       const since = new Date(Date.now() - 3 * 24 * 3600_000);
       for (const { id } of await q<{ id: string }>(
         `SELECT DISTINCT b.series_id AS id FROM lib_books b WHERE b.created_at > $1 AND b.pruned_at IS NULL`, [since])) {
-        if (runtime.stopping) break;
+        // The library-wide pass gives way to the backup, a repair or a full sweep (lib/quietGate.ts): the next tick goes on.
+        if (runtime.stopping || busyWith()) break;
         const steps = fresh(await endorsePlan(id, { since }));
         if (steps.length) await run(id, steps);
       }

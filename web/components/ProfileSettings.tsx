@@ -185,14 +185,16 @@ function NotificationsPane() {
     <>
       {!isDesktop() && <DeviceSection only="push" />}
       <EmailSection />
+      <QuietHoursSection />
       <NotificationsSection mine />
       <RowGroup id="new-chapters" title={tr('New chapters')}>
         <SwitchRow id="notify-only-next" label={tr('Only tell me about my next chapter')}
-          help={tr('A new chapter notifies you only when it is the one you would read next: you are caught up, with nothing older unread or half read. A chapter upgraded to a preferred group still tells you. Saved to your account.')}
+          help={tr('A new chapter notifies you only when it is the one you would read next: you are caught up, with nothing older unread or half read. A chapter replaced with a better copy tells you only when it is that chapter. Saved to your account.')}
           on={notifyOnlyNext} onChange={saveNotifyOnlyNext} />
         <SwitchRow id="follow-notify" label={tr('Notify me about series I follow')}
           help={tr('New chapters of the series you follow reach your devices and your email digest. Off, they still show in Updates and on Home. Saved to your account.')}
           on={follow.data?.on ?? true} disabled={!follow.data} onChange={saveFollowNotify} />
+        <NotifyAdultRow />
         <Row id="subscriptions" stacked label={list.length === 1 ? tr('Notified about 1 series') : tr('Notified about {n} series', { n: list.length })}
           help={tr('You are told about every new chapter of these. Follow or unfollow with the heart on a series page.')}>
           {list.length > 0 && (
@@ -232,6 +234,60 @@ function NotificationsPane() {
   );
 }
 
+/** bff routes/notifyPrefs.ts: quiet hours, 18+ in notifications, and the last email that could not be sent. */
+interface NotifyPrefs {
+  quietHours: { on: boolean; from: number; to: number; now: boolean };
+  adult: boolean;
+  timezone: string;
+  emailError: { message: string; at: string } | null;
+}
+const useNotifyPrefs = () => useQuery({ queryKey: ['notify-prefs'], queryFn: () => api<NotifyPrefs>('/api/me/notify-prefs'), staleTime: 30_000 });
+const HOUR_OPTIONS = Array.from({ length: 24 }, (_, h) => ({ value: String(h), label: `${String(h).padStart(2, '0')}:00` }));
+
+/**
+ * Quiet hours (2026-12-02): push and this person's own email wait until the window ends, then come as one catch-up. Off by
+ * default; the hours are the server's clock, whose time zone the help names.
+ */
+function QuietHoursSection() {
+  const qc = useQueryClient();
+  const prefs = useNotifyPrefs();
+  const d = prefs.data;
+  if (!d) return null;
+  const save = async (next: Partial<NotifyPrefs['quietHours']>) => {
+    const qh = { on: d.quietHours.on, from: d.quietHours.from, to: d.quietHours.to, ...next };
+    await api('/api/me/notify-prefs', { method: 'PUT', json: { quietHours: qh } });
+    await qc.invalidateQueries({ queryKey: ['notify-prefs'] });
+  };
+  return (
+    <RowGroup id="quiet-hours" title={tr('Quiet hours')}>
+      <SwitchRow id="quiet-hours-on" label={tr('Quiet hours')}
+        help={tr('No push or email during these hours. What arrives meanwhile is sent together when they end. Times are the server’s ({tz}).', { tz: d.timezone })}
+        on={d.quietHours.on} onChange={(on) => save({ on })} />
+      {d.quietHours.on && (
+        <>
+          <SelectRow id="quiet-hours-from" label={tr('From')} value={String(d.quietHours.from)} options={HOUR_OPTIONS}
+            onChange={(v) => save({ from: Number(v) })} />
+          <SelectRow id="quiet-hours-to" label={tr('Until')} value={String(d.quietHours.to)} options={HOUR_OPTIONS}
+            onChange={(v) => save({ to: Number(v) })} />
+        </>
+      )}
+    </RowGroup>
+  );
+}
+
+/** 18+ series in this person's push and email (2026-12-02): hidden unless they choose to include them. */
+function NotifyAdultRow() {
+  const qc = useQueryClient();
+  const prefs = useNotifyPrefs();
+  if (!prefs.data) return null;
+  return (
+    <SwitchRow id="notify-adult" label={tr('Include 18+ series')}
+      help={tr('Push and email name 18+ series only when this is on, so they never show on your lock screen or in your inbox unless you want them to.')}
+      on={prefs.data.adult}
+      onChange={async (adult) => { await api('/api/me/notify-prefs', { method: 'PUT', json: { adult } }); await qc.invalidateQueries({ queryKey: ['notify-prefs'] }); }} />
+  );
+}
+
 /**
  * Email (2026-11-18, bff routes/readerEmail.ts): the reader's own address, confirmed with a code sent to it, then a test and an on/off. The
  * mail goes through the account the admin chose for readers; with none chosen the row says so.
@@ -240,6 +296,8 @@ function EmailSection() {
   const qc = useQueryClient();
   const toast = useToast();
   const me = useQuery({ queryKey: ['me-email'], queryFn: () => api<{ address: string | null; verified: boolean; on: boolean; pending: boolean; available: boolean }>('/api/me/email'), staleTime: 30_000 });
+  // The last email that could not be sent (2026-12-02): it used to fail without a word.
+  const emailError = useNotifyPrefs().data?.emailError ?? null;
   const [address, setAddress] = useState('');
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
@@ -295,6 +353,10 @@ function EmailSection() {
       {d.verified && (
         <SwitchRow id="email-on" label={tr('Email notifications')} help={tr('Turn off to stop the emails without removing the address.')}
           on={d.on} onChange={async (on) => { await api('/api/me/email/on', { method: 'PUT', json: { on } }); await qc.invalidateQueries({ queryKey: ['me-email'] }); }} />
+      )}
+      {d.verified && emailError && (
+        <Row id="email-error" stacked label={tr('The last email could not be sent')}
+          help={tr('{when}: {why} Send a test to try again, or ask the admin to check the email account.', { when: new Date(emailError.at).toLocaleString(), why: emailError.message })} keepHelp />
       )}
     </RowGroup>
   );

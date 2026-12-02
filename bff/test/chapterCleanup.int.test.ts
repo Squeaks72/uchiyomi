@@ -187,6 +187,26 @@ test('THE RULE: one reader partway through vetoes the chapter for everybody', { 
   assert.equal(await exists(join(DL, FOLDER, 'ch2.cbz')), true);
 });
 
+test('THE RULE: a member who follows the series and has not reached the chapter keeps it', { skip }, async () => {
+  // 2026-12-02. Alice finished it; Bob subscribes to the series and has not started it -- no row at all. It used to go,
+  // because "everyone who opened it finished it". Reintroduce by dropping `followerAhead` from dueSql: the file is deleted.
+  await enable(0);
+  await progress('cc-alice', IDS.two, true, 5);
+  const bob = (await q<{ id: string }>('SELECT id FROM users WHERE username = $1', ['cc-bob']))[0].id;
+  await q('INSERT INTO series_subscriptions (user_id, series_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [bob, S]);
+  try {
+    let r = await runCleanupOnce();
+    assert.equal(r.deleted, 0, 'kept for the follower who has it ahead');
+    assert.equal(await exists(join(DL, FOLDER, 'ch2.cbz')), true);
+    // Once Bob has finished it too, it goes.
+    await progress('cc-bob', IDS.two, true, 1);
+    r = await runCleanupOnce();
+    assert.equal(r.deleted, 1);
+  } finally {
+    await q('DELETE FROM series_subscriptions WHERE series_id = $1', [S]);
+  }
+});
+
 test('a chapter nobody has opened is not this job\'s business', { skip }, async () => {
   await enable(0);
   const r = await runCleanupOnce();

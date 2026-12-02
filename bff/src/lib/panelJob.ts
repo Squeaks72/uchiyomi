@@ -1,5 +1,7 @@
 import { join } from 'path';
-import { pool, q } from './db';
+import { q } from './db';
+import { tryJobLock } from './jobLock';
+import { busyWith, waitQuiet } from './quietGate';
 import { cbzPageAt, LIBRARY_ROOT, onScanDone } from './library';
 import { catalogRootUnavailable } from './catalogRootGuard';
 import { detectPanels, PANEL_VERSION, releaseModels, TIER_ORDER, type Box, type Tier } from './panelDetect';
@@ -263,14 +265,9 @@ export const IMPORT_RECENT_DAYS = 2;
  * none are left or the budget is spent. Safe to call repeatedly, and to interrupt.
  */
 export async function runPanelBackfill(opts: PassOptions = {}): Promise<PanelProgress> {
-  const client = await pool.connect();
-  let held = false;
-  try {
-    held = !!(await client.query<{ ok: boolean }>('SELECT pg_try_advisory_lock($1) AS ok', [LOCK])).rows[0]?.ok;
-  } finally {
-    if (!held) client.release();
-  }
-  if (!held) return panelState;
+  // On the job-lock connection, not a pooled one held for the whole pass (lib/jobLock.ts).
+  const release = await tryJobLock(LOCK);
+  if (!release) return panelState;
   try {
     const tier = opts.tier ?? (await panelSettings()).tier;
     await exclusive(async () => {
@@ -290,6 +287,10 @@ export async function runPanelBackfill(opts: PassOptions = {}): Promise<PanelPro
           if (why) { down.push(root); console.warn(`[panels] ${root} cannot be read (${why}) -- left for a later pass`); }
         }
         for (;;) {
+          // Give way to the backup, a repair or a full sweep between batches (lib/quietGate.ts); the pass's budget keeps
+          // running while it waits, so a long backup shortens tonight's pass rather than pushing it into the morning.
+          if (!(await waitQuiet({ deadline: deadline === Infinity ? undefined : deadline,
+            onPause: (why) => console.log(`[panels] paused while the ${why} runs`) }))) break;
           const batch = await q<BookRow>(
             `SELECT b.id, b.root, b.file, b.number, b.title FROM lib_books b
               WHERE b.pruned_at IS NULL
@@ -321,8 +322,7 @@ export async function runPanelBackfill(opts: PassOptions = {}): Promise<PanelPro
     if (panelState.chapters) console.log(`[panels] ${panelState.chapters} chapters, ${panelState.pages} pages, ${panelState.failed} unreadable, ${panelState.ms}ms (${tier})`);
     return panelState;
   } finally {
-    await client.query('SELECT pg_advisory_unlock($1)', [LOCK]).catch(() => {});
-    client.release();
+    await release();
   }
 }
 
@@ -332,18 +332,37 @@ export async function runPanelBackfill(opts: PassOptions = {}): Promise<PanelPro
 const IMPORT_DELAY_MS = 90_000;
 let importTimer: ReturnType<typeof setTimeout> | null = null;
 
-/** After a scan: if "On import" is on, a pass over what is new, once the burst has settled. */
-export function armPanelPass(delayMs = IMPORT_DELAY_MS): void {
+/**
+ * The night, for "On import": from 22:00 to 07:00 (server time) a scan arms no pass. Every scan re-arms it -- the
+ * finishing sweep's every quarter of an hour among them -- and the nightly pass, or the first import pass of the
+ * morning, takes what arrived meanwhile (it looks back IMPORT_RECENT_DAYS).
+ */
+export const IMPORT_NIGHT = Object.freeze({ from: 22, to: 7 });
+export const importNight = (d = new Date()): boolean => d.getHours() >= IMPORT_NIGHT.from || d.getHours() < IMPORT_NIGHT.to;
+/** How long an import pass waits when the server is busy (lib/quietGate.ts) before it looks again. */
+const IMPORT_BUSY_RETRY_MS = 10 * 60_000;
+
+/**
+ * After a scan: if "On import" is on, a pass over what is new, once the burst has settled. Not at night (importNight),
+ * and not beside the backup, a repair or a full sweep: then it looks again ten minutes on. `now` is for tests.
+ */
+export function armPanelPass(delayMs = IMPORT_DELAY_MS, now: () => Date = () => new Date()): void {
+  if (importNight(now())) return;
   if (importTimer) clearTimeout(importTimer);
   importTimer = setTimeout(async () => {
     importTimer = null;
     try {
+      if (importNight(now())) return;
+      if (busyWith()) { armPanelPass(IMPORT_BUSY_RETRY_MS, now); return; }
       const s = await panelSettings();
       if (s.onImport && !panelState.running) await runPanelBackfill({ tier: s.tier, recentDays: IMPORT_RECENT_DAYS, budgetMs: IMPORT_BUDGET_MS });
     } catch (e) { console.warn('[panels] import pass failed:', (e as Error)?.message); }
   }, delayMs);
   importTimer.unref?.();
 }
+
+/** Tests: whether an import pass is armed. */
+export const importPassArmed = (): boolean => importTimer !== null;
 
 /** Whether the nightly pass is due now: switched on, in its hour, and not already run today. */
 export function nightlyDue(s: PanelSettings, now = new Date()): boolean {
