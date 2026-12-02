@@ -36,7 +36,9 @@ const METHODS = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']);
 const key = (m: string, p: string) => `${m.toUpperCase()} ${p}`;
 const toOpenApi = (p: string) => p.replace(/:([A-Za-z]+)/g, '{$1}');
 const SHARING = ['opds', 'komgaCompat', 'kosync', 'externalReaders'];
-const ROUTES = ['auth', 'admin', 'notify', 'catalog', 'images', 'personal', 'privateLibrary', 'recommendations', 'discoveryHub', 'downloads', 'upload', 'sources', 'translate', 'comments', ...SHARING];
+// In server.ts's order. notifyPrefs, bookorbitMe and panels were added to the server (and to openapiCoverage.test.ts)
+// after this list was written; missing here, their routes read as "lost on desktop" when they never were.
+const ROUTES = ['auth', 'admin', 'notify', 'catalog', 'panels', 'images', 'personal', 'privateLibrary', 'recommendations', 'discoveryHub', 'downloads', 'upload', 'sources', 'notifyPrefs', 'bookorbitMe', 'translate', 'comments', ...SHARING];
 
 /**
  * The OFF table: openapi.yaml's operations plus the two inline routes. openapiCoverage.test.ts proves this IS

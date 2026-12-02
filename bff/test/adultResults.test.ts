@@ -1,7 +1,12 @@
 // Show 18+ off: each source result judged on its own (lib/adultResults.ts judgeResult).
-import test from 'node:test';
+// A unit test: nothing here connects. The module imports lib/db, and env.ts validates DATABASE_URL on load, so the
+// environment is set first and the module is imported after it (a static import is hoisted above the assignments).
+process.env.DATABASE_URL ||= 'postgres://unused:unused@127.0.0.1:1/unused';
+process.env.JWT_SECRET ||= 'test-secret-at-least-16-chars';
+import test, { before } from 'node:test';
 import assert from 'node:assert/strict';
-import { judgeResult } from '../src/lib/adultResults';
+let judgeResult: typeof import('../src/lib/adultResults').judgeResult;
+before(async () => ({ judgeResult } = await import('../src/lib/adultResults')));
 
 const lists = { genres: ['Ecchi'], sources: ['sw:adultsite'] };
 const plain = { id: 'sw:plain', isNsfw: false };
