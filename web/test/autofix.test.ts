@@ -311,7 +311,7 @@ test('each Needs-you item has its one key: its page, its card, or Admin → Sett
     assert.equal(needsYouKey({ kind: 'open', href: bad }), null, `${bad} becomes a link`);
   }
   // Never hidden for want of words: a sentence this build cannot word is its card's name.
-  assert.deepEqual(needsYouLines(summary({ needsYou: [{ check: 'solver', said: { code: 'autofix.unknownCode' } }] })).map((n) => n.text), ['Cloudflare solver']);
+  assert.deepEqual(needsYouLines(summary({ needsYou: [{ check: 'solver', said: { code: 'autofix.unknownCode' } }] })).map((n) => n.text), ['Cloudflare helper']);
   const html = dialog(ended(run({ summary: summary({ needsYou: [
     { check: 'chapter-gaps', said: said('Omniscient Reader, chapters 12–14: no source has them'), action: { kind: 'open', href: '/series/?id=s6' } },
     { check: 'solver', said: said('The Cloudflare solver is not answering: restart its container'), action: { kind: 'health', check: 'solver' } },
