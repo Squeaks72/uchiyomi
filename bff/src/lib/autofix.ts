@@ -101,16 +101,18 @@ export const PHASES = ['preflight', 'scan', 'solver', 'sources', 'duplicates', '
 export type AutofixPhase = (typeof PHASES)[number];
 
 /**
- * The repair steps a run drives itself: `count` (the files phase), `solver` (its own phase) and the three chapters()
- * runs. Every `repairForAutofix(..., { only })` below names steps from this list.
+ * The repair steps a run drives itself: `count` (the files phase), `solver` (its own phase) and the chapters() run --
+ * failures, short and gaps, and (the fork's own fix, before upstream's v0.60.1) the opt-in group upgrades, borrowed
+ * names and reading directions, so a Fix everything pressed by hand does them too. Every `repairForAutofix(..., { only })`
+ * below names steps from this list, and only those: a step driven here and also listed in AFTER_NIGHTLY_AUTOFIX ran
+ * twice a night.
  */
-export const AUTOFIX_REPAIR_STEPS: readonly RepairStep[] = ['count', 'solver', 'failures', 'short', 'gaps'];
+export const AUTOFIX_REPAIR_STEPS: readonly RepairStep[] = ['count', 'solver', 'failures', 'short', 'gaps', 'groups', 'names', 'directions'];
 /**
- * ...and the rest -- the opt-in group upgrades and borrowed names, and learning reading directions -- which a NIGHTLY
- * Fix everything runs after it as a plain repair (server.ts). The plain nightly runs all eight; an install whose nightly
- * was Fix everything never ran these three at all (v0.60.1, found in Squeaks72's fork). Reintroduce by dropping the
- * follow-up from server.ts's repair tick: "a nightly Fix everything runs the repair steps it does not drive itself" in
- * autofix.int.test.ts fails.
+ * ...and the rest -- since v0.73.0 the missing details -- which a NIGHTLY Fix everything runs after it as a plain
+ * repair (server.ts). An install whose nightly was Fix everything once never ran the steps a run did not drive
+ * (v0.60.1). Reintroduce by dropping the follow-up from server.ts's repair tick: "a nightly Fix everything runs the
+ * repair steps it does not drive itself" in autofix.int.test.ts fails.
  */
 export const AFTER_NIGHTLY_AUTOFIX: readonly RepairStep[] = REPAIR_STEPS.filter((s) => !AUTOFIX_REPAIR_STEPS.includes(s));
 
