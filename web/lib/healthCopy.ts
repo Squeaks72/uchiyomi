@@ -270,8 +270,8 @@ export const ACTION_COPY: Readonly<Record<string, ActionCopy>> = {
   },
   // Card-level: the step acts on every source that blames the solver, whatever row was pressed.
   solver_reset: {
-    label: (c) => (c.n === 1 ? tr('Reset the solver (1 source)') : tr('Reset the solver ({n} sources)', { n: c.n ?? 0 })),
-    what: () => tr('Ends the cooldown of the sources that blame the solver and clears what Uchiyomi remembers about its sessions. It also forgets cooldowns that ended more than a day ago. It cannot restart the solver itself.'),
+    label: (c) => (c.n === 1 ? tr('Reset the Cloudflare helper (1 source)') : tr('Reset the Cloudflare helper ({n} sources)', { n: c.n ?? 0 })),
+    what: () => tr('Ends the cooldown of the sources that blame the Cloudflare helper and clears what Uchiyomi remembers about its sessions. It also forgets cooldowns that ended more than a day ago. It cannot restart the Cloudflare helper itself.'),
     eta: repairEta,
     lasting: (rec) => recordOutcome(rec),
   },
@@ -464,7 +464,7 @@ export function skipLine(k: RepairSkip): string {
       return when ? tr('Not asked: the source is cooling down and can be asked again {when}', { when }) : tr('Not asked: the source is cooling down');
     }
     case 'source_off': return tr('Not asked: the source is switched off');
-    case 'solver_down': return tr('Skipped: the solver is not answering');
+    case 'solver_down': return tr('Skipped: the Cloudflare helper is not answering');
     case 'no_searches_left': return tr('Stopped searching: this run used all its searches');
   }
   return tr('Skipped');
@@ -505,7 +505,7 @@ export function currentText(cur: RepairCurrent | null | undefined): string {
  * apart). Reintroduce by naming a run by `ACTION_COPY[…].label`: "a run's name is never a key's label" in
  * healthCopy.test.ts names it.
  */
-const KIND_KEYS = keys('Full repair', 'Longer-copy search', 'Gap fill', 'Failed-chapter retry', 'Solver reset');
+const KIND_KEYS = keys('Full repair', 'Longer-copy search', 'Gap fill', 'Failed-chapter retry', 'Cloudflare helper reset');
 /** A one-step run pressed on a card: the name of what was pressed, not its running form ("Checking the solver"). */
 const ONE_STEP: Record<string, () => string> = {
   'steps:solver': () => tr(KIND_KEYS[4]),
@@ -733,9 +733,9 @@ export function runStatusWord(status: RepairRunRecord['status']): string {
  */
 export function solverDownLine(desktop: boolean, which: 'all' | 'main' | 'backup' | null = 'all'): string {
   if (desktop) return tr('The Cloudflare helper is not answering. Quit and reopen Uchiyomi; a reset from here would change nothing.');
-  if (which === 'main') return tr('The main solver is not answering; the backup is solving meanwhile. Restart the main solver\'s container; a reset from here would change nothing.');
-  if (which === 'backup') return tr('The backup solver is not answering. Restart its container; a reset from here would change nothing.');
-  return tr('The solver is not answering. Restart its container; a reset from here would change nothing.');
+  if (which === 'main') return tr('The main Cloudflare helper is not answering; the backup is solving meanwhile. Restart the main Cloudflare helper\'s container; a reset from here would change nothing.');
+  if (which === 'backup') return tr('The backup Cloudflare helper is not answering. Restart its container; a reset from here would change nothing.');
+  return tr('The Cloudflare helper is not answering. Restart its container; a reset from here would change nothing.');
 }
 
 /** When the nightly runs next, for the Tasks row and the history's heading. */

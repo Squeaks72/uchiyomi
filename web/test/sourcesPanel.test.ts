@@ -83,7 +83,8 @@ test('the old tabs\' parameters open the matching view, and settings=<id> that s
   assert.equal(initialView(params('tab=Extensions&view=browse')), 'add', 'Extensions\' Browse lands on Your sources');
   assert.equal(initialView(params('tab=Extensions&view=installed')), 'yours');
   assert.equal(initialView(params('tab=Sources&view=add')), 'add');
-  assert.equal(initialView(params('tab=Providers&card=mangadex')), 'add', 'the MangaDex languages link lands where they are not');
+  assert.equal(initialView(params('tab=Providers&card=mangadex')), 'languages', 'the MangaDex languages link lands where they are not');
+  assert.equal(initialView(params('tab=Sources&view=languages')), 'languages');
   assert.equal(initialView(params('tab=Sources')), 'yours', 'a plain visit opens on Add sources');
   assert.equal(settingsTarget(params('tab=Extensions&settings=2522335540328470744')), 'sw:2522335540328470744', 'the settings link opens no sheet');
   assert.equal(settingsTarget(params('settings=-17')), 'sw:-17', 'an extension source\'s negative id is refused');

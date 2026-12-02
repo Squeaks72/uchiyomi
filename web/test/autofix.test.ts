@@ -111,22 +111,27 @@ test('the key shows whenever any card has a finding -- one the repair cannot tou
 
 /* ================================================================ the question */
 
-test('Fix it for me is the default, with its three lines; Let me choose is the safe repair Fix all issues ran', () => {
-  // Reintroduce `useState<'auto' | 'manual'>('manual')`: "Fix it for me is not chosen by default" fails.
+test('Safe repair is the default and first; Fix it for me keeps its three lines, untagged, its warning in view', () => {
+  // 2026-12-02: the irreversible choice was pre-selected and tagged Recommended. Reintroduce `useState<'auto' | 'manual'>('auto')`:
+  // "Safe repair is not chosen by default" fails.
   const html = dialog(api(), [check('duplicates', 'warn'), check('sources', 'warn'), check('update', 'ok')]);
   assert.match(html, /data-fix-view="ask"/);
   assert.match(html, /<span data-fix-cards="2">2 cards need a look<\/span>/, 'the subtitle does not count the cards with a finding');
   const radio = (mode: string) => [...html.matchAll(/<input [^>]*\/>/g)].map((m) => m[0]).find((t) => t.includes(`data-fix-mode="${mode}"`)) ?? '';
-  assert.match(radio('auto'), /\bchecked=""/, 'Fix it for me is not chosen by default');
-  assert.doesNotMatch(radio('manual'), /\bchecked=""/, 'Let me choose is chosen by default');
-  assert.match(html, />Fix it for me<\/span><span class="[^"]*">Recommended<\/span>/, 'Fix it for me is not marked recommended');
+  assert.match(radio('manual'), /\bchecked=""/, 'Safe repair is not chosen by default');
+  assert.doesNotMatch(radio('auto'), /\bchecked=""/, 'Fix it for me is chosen by default');
+  assert.ok(html.indexOf('data-fix-mode="manual"') < html.indexOf('data-fix-mode="auto"'), 'Safe repair is not the first choice');
+  assert.doesNotMatch(html, /Recommended/, 'a choice is still tagged Recommended');
+  assert.match(html, />Safe repair<\/span>/, 'the safe choice is not named Safe repair');
+  assert.match(html, /text-amber-300" data-fix-line="2"/, 'the line that cannot be undone is not in the warning colour');
   for (const l of [
     'Replaces broken sources, fetches missing and broken chapters, and finds new sources, trying the most popular extensions first if it has to.',
     'Merges duplicate series, deletes chapters saved twice or numbered impossibly, and applies safe renumbering. These can’t be undone.',
     'What only you can fix is listed at the end.',
   ]) assert.ok(html.includes(l), `Fix it for me does not say: ${l}`);
-  assert.ok(html.includes('Fix the safe things only (retries, short chapters, gaps), and decide the rest card by card.'));
-  assert.match(html, /<button type="button" class="btn-key" data-fix-cancel="true">Cancel<\/button><button type="button" class="btn-key btn-key-primary" data-fix-start="true">Start<\/button>/,
+  assert.ok(html.includes('Fix the safe things only (retries, short chapters, gaps), and decide the rest card by card. Nothing is deleted or merged.'));
+  // Safe repair is chosen, and these cards offer nothing safe to run, so Start waits (disabled) until a choice can start.
+  assert.match(html, /<button type="button" class="btn-key" data-fix-cancel="true">Cancel<\/button><button type="button"(?: disabled="")? class="btn-key btn-key-primary" data-fix-start="true">Start<\/button>/,
     'the keys are not Cancel and Start, Start the filled one');
   // Start: Fix it for me posts the run; Let me choose runs today's repair plan -- every step some finding offers, `now`
   // with the failures -- and closes, the page's live strip saying what it does. Reintroduce `rr.start('page', …, { only:
@@ -149,9 +154,10 @@ test('with nothing safe to fix, Let me choose cannot start and says why; a busy 
   // A static render cannot pick Let me choose, so the rule is read where it is: no plan, no Start.
   const ask = slice(code('components/FixEverythingDialog.tsx'), 'function AskView(', 'function RunView(');
   assert.match(ask, /\(plan\.length \? null : tr\('Nothing is safe to fix by itself right now: every card waits for your choice\.'\)\)/);
-  // A refused start (409 busy) is said where Start is, and Start stays to try again.
+  // A refused start (409 busy) is said where Start is, while Fix it for me is picked, and Start stays to try again. A static
+  // render opens on Safe repair (2026-12-02), so the rule is read where it is.
+  assert.match(ask, /const line = mode === 'auto'\s*\? \(blocked \? autofixRefusal\(blocked\) : refusal\)/, 'a refusal is not said where Start is');
   const html = dialog(api({ slot: { phase: 'refused', startedAt: 1, reason: 'A repair is running; Fix everything can start when it ends' } }));
-  assert.match(html, /data-fix-busy="true">A repair is running; Fix everything can start when it ends</, 'a refusal is not said where Start is');
   assert.match(html, /data-fix-view="ask"/, 'a refused start does not stay on the question');
 });
 
@@ -371,7 +377,7 @@ test('the nightly choice: Off, Safe repair or Fix everything, saved as it is pic
   const html = renderToStaticMarkup(createElement(NightlyModeRow, { mode: 'autofix', off: false, onPick: async () => {} }));
   assert.match(html, /role="radiogroup" aria-label="Repair the library nightly"/);
   assert.match(html, /aria-checked="true"[^>]*>(?:<span[^>]*><\/span>)?<span class="relative text-accent">Fix everything</, 'the stored choice is not the checked one');
-  assert.ok(html.includes('Safe repair: retries, short chapters, gaps and the solver; nothing is deleted or merged.'));
+  assert.ok(html.includes('Safe repair: retries, short chapters, gaps and the Cloudflare helper; nothing is deleted or merged.'));
   // Off is a choice of its own now, checked while the nightly is off (whatever mode is stored for when it is back on).
   assert.match(renderToStaticMarkup(createElement(NightlyModeRow, { mode: 'autofix', off: true, onPick: async () => {} })),
     /aria-checked="true"[^>]*>(?:<span[^>]*><\/span>)?<span class="relative text-accent">Off</, 'Off is not the checked choice while the nightly is off');

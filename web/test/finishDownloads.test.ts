@@ -25,7 +25,7 @@ test('Admin → Settings: Finish downloads on their own in Downloads, the one sw
   // show the switch off while it is on. v0.81.0: it is also the switch for looking for other sources (it was "Use other
   // sources on their own"): both written together, and on only while both are. Reintroduce by saving finishDownloads
   // alone: the search for other sources can no longer be turned off.
-  assert.match(schedules, /<SwitchRow id="finish-downloads" label=\{tr\('Finish downloads on their own'\)\}[\s\S]*?on=\{data\.finish_downloads !== false && data\.auto_follow_on_failure !== false\}\s*onChange=\{\(next\) => save\(\{ finishDownloads: next, autoFollowOnFailure: next \}\)\} \/>/);
+  assert.match(schedules, /<SwitchRow id="finish-downloads" keepHelp label=\{tr\('Finish downloads on their own'\)\}[\s\S]*?on=\{data\.finish_downloads !== false && data\.auto_follow_on_failure !== false\}\s*onChange=\{\(next\) => save\(\{ finishDownloads: next, autoFollowOnFailure: next \}\)\} \/>/);
   assert.match(schedules, /On by default\./, 'the help does not say it is on until turned off');
   assert.match(schedules, /finds a new one/, 'the help does not say it looks for other sources');
   assert.match(schedules, /Off, chapters come only with the library update, from the sources you picked\./, 'the help does not say what off means');

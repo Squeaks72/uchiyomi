@@ -281,9 +281,11 @@ export function Row({ label, help, keepHelp, htmlFor, stacked, status, id, devic
   const [helpOpen, setHelpOpen] = useState(false);
   const hasHelp = help != null && help !== false;
   const behind = folded && hasHelp && !keepHelp;
+  // `keepHelp` rows show the whole sentence, never clamped to two lines: they are the rows that delete, merge, replace or
+  // install (2026-12-02), and what they do must be read before they are flipped.
   const helpEl = !hasHelp ? null : behind
-    ? <p className={`max-w-prose text-[11px] leading-relaxed text-fog-500 ${helpOpen ? '' : 'sr-only'}`}>{help}</p>
-    : <Help>{help}</Help>;
+    ? <p className={`max-w-prose text-xs leading-relaxed text-fog-500 ${helpOpen ? '' : 'sr-only'}`}>{help}</p>
+    : <Help whole={keepHelp}>{help}</Help>;
   const nameEl = behind ? (
     <div className="flex items-center gap-1.5">
       {labelEl}
@@ -663,7 +665,7 @@ export function LinkRow({ href, label, help, onClick }: {
     <>
       <span className="min-w-0 flex-1">
         <span className="block text-sm text-fog-100">{label}</span>
-        {help != null && help !== false && <span className="block max-w-prose text-[11px] leading-relaxed text-fog-500">{help}</span>}
+        {help != null && help !== false && <span className="block max-w-prose text-xs leading-relaxed text-fog-500">{help}</span>}
       </span>
       <IcChevronRight width={18} height={18} aria-hidden className="shrink-0 text-fog-500 transition group-hover:text-fog-200 rtl:-scale-x-100" />
     </>
@@ -749,8 +751,8 @@ export function radioKey(key: string, i: number, n: number, rtl: boolean): numbe
  * reader reads it all, and the settings search matches it -- and "More" opens it where it is. "More" shows only when
  * the text really runs past two lines, measured, so a short help never offers to open.
  */
-function Help({ children }: { children: ReactNode }) {
-  const folded = useContext(Folded);
+function Help({ children, whole }: { children: ReactNode; whole?: boolean }) {
+  const folded = useContext(Folded) && !whole;
   const ref = useRef<HTMLParagraphElement>(null);
   const [open, setOpen] = useState(false);
   const [long, setLong] = useState(false);
@@ -763,14 +765,15 @@ function Help({ children }: { children: ReactNode }) {
     ro.observe(el);
     return () => ro.disconnect();
   }, [folded, children]);
-  const cls = 'max-w-prose text-[11px] leading-relaxed text-fog-500';
+  // 12 px: the floor for text that is read (2026-12-02); 11 px help was the smallest sentence on these pages.
+  const cls = 'max-w-prose text-xs leading-relaxed text-fog-500';
   if (!folded) return <p className={cls}>{children}</p>;
   return (
     <>
       <p ref={ref} className={`${cls} ${open ? '' : 'line-clamp-2'}`}>{children}</p>
       {(long || open) && (
         <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open}
-          className="-my-1 py-1 text-[11px] font-medium text-fog-400 hover:text-fog-100">
+          className="-my-1 py-1 text-xs font-medium text-fog-400 hover:text-fog-100">
           {open ? tr('Less') : tr('More')}
         </button>
       )}
@@ -960,10 +963,12 @@ export function SegmentedRow<T extends string>({ id, label, help, value, options
  * `[color-scheme:dark]` keeps the opened list dark on every tone; the chevron is drawn, at the end in either direction,
  * because `appearance-none` takes the platform's away.
  */
-export function SelectRow<T extends string>({ id, label, help, value, options, disabled, device, onChange }: {
+export function SelectRow<T extends string>({ id, label, help, keepHelp, value, options, disabled, device, onChange }: {
   id?: string;
   label: string;
   help?: ReactNode;
+  /** As Row's: the help stays in view (a choice that installs or deletes something). */
+  keepHelp?: boolean;
   value: T;
   options: ReadonlyArray<{ value: T; label: string }>;
   disabled?: boolean;
@@ -981,7 +986,7 @@ export function SelectRow<T extends string>({ id, label, help, value, options, d
     if (!(await run(() => onChange(v)))) setLocal(value);
   };
   return (
-    <Row id={id} label={label} help={help} htmlFor={fid} status={status} device={device}>
+    <Row id={id} label={label} help={help} keepHelp={keepHelp} htmlFor={fid} status={status} device={device}>
       <span className="relative inline-flex max-w-full">
         <select id={fid} value={local} disabled={disabled} onChange={(e) => { void pick(e.target.value as T); }}
           className="field w-auto max-w-full cursor-pointer appearance-none py-2 pe-9 [color-scheme:dark] disabled:cursor-default disabled:opacity-40">
@@ -1022,7 +1027,7 @@ export function SummaryRow({ id, label, value, help, href, onClick, ref, device 
     <>
       <span className="min-w-0 flex-1">
         <span className="block text-sm text-fog-100">{label}{device && <DeviceTag />}</span>
-        {help != null && help !== false && <span className="mt-0.5 block max-w-prose text-[11px] leading-relaxed text-fog-500">{help}</span>}
+        {help != null && help !== false && <span className="mt-0.5 block max-w-prose text-xs leading-relaxed text-fog-500">{help}</span>}
       </span>
       {value != null && value !== false && <span className="min-w-0 max-w-[45%] truncate text-end text-xs text-fog-400">{value}</span>}
       <IcChevronRight width={18} height={18} aria-hidden className="shrink-0 text-fog-500 transition group-hover:text-fog-200 rtl:-scale-x-100" />

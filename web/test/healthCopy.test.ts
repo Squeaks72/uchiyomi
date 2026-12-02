@@ -68,7 +68,7 @@ test('the words match what the press does', () => {
   // The solver reset reaches every source that blames it, and cannot restart the solver.
   assert.match(ACTION_COPY.solver_reset.label({ n: 3 }), /3 sources/);
   assert.match(ACTION_COPY.solver_reset.label({ n: 1 }), /1 source\)/);
-  assert.match(ACTION_COPY.solver_reset.what(ctx), /cannot restart the solver/);
+  assert.match(ACTION_COPY.solver_reset.what(ctx), /cannot restart the Cloudflare helper/);
   // Fill now works on a series whose updates are paused (the server change it describes).
   assert.match(ACTION_COPY.fill.how!(ctx), /even when updates are paused/);
 });
@@ -243,13 +243,13 @@ test('the history names runs the way a person would, and says when one stopped',
   assert.equal(kindLabel('steps:gaps+short+solver:now'), 'Checking the solver, Looking for longer copies, Filling gaps');
   assert.equal(kindLabel('full'), 'Full repair');
   // A card's one-step run is named by what was pressed, not by its running form ("Checking the solver").
-  assert.equal(kindLabel('steps:solver'), 'Solver reset');
+  assert.equal(kindLabel('steps:solver'), 'Cloudflare helper reset');
   assert.equal(kindLabel('steps:failures:now'), 'Failed-chapter retry');
   assert.equal(kindLabel('fill', { label: 'Walk Gap' }), 'Gap fill · Walk Gap', 'a row\'s Fill now and its card\'s Fill gaps share a name');
   assert.equal(kindLabel('steps:gaps'), 'Gap fill');
   assert.equal(kindLabel('retry', { label: 'MangaDex' }), 'Failed-chapter retry · MangaDex');
   assert.equal(kindLabel('steps:count'), 'Counting pages');
-  assert.equal(recordLine({ status: 'done', result: { counted: 0, only: ['solver'], solver: { reset: false }, ms: 12 } }), 'solver: nothing to reset');
+  assert.equal(recordLine({ status: 'done', result: { counted: 0, only: ['solver'], solver: { reset: false }, ms: 12 } }), 'Cloudflare helper: nothing to reset');
   assert.match(recordLine({ status: 'stopped', result: { counted: 0, only: ['short'], short: { replaced: 1, confirmed: 0 } } }), /^Stopped before it finished · short: 1 replaced/);
 });
 
@@ -339,9 +339,9 @@ test('the solver card says what to do while the solver is down, the desktop way 
 test('with a backup solver, the card names the one that is not answering', () => {
   // v0.55.3 (FLARESOLVERR_FALLBACK_URL). Reintroduce one line for every case (drop `which` in solverDownLine): "the main
   // is named" reads "The solver is not answering" beside a backup that is solving.
-  assert.match(solverDownLine(false, 'main'), /^The main solver is not answering; the backup is solving meanwhile\./, 'the main is named');
-  assert.match(solverDownLine(false, 'backup'), /^The backup solver is not answering\./, 'the backup is named');
-  assert.match(solverDownLine(false, 'all'), /^The solver is not answering\./);
+  assert.match(solverDownLine(false, 'main'), /^The main Cloudflare helper is not answering; the backup is solving meanwhile\./, 'the main is named');
+  assert.match(solverDownLine(false, 'backup'), /^The backup Cloudflare helper is not answering\./, 'the backup is named');
+  assert.match(solverDownLine(false, 'all'), /^The Cloudflare helper is not answering\./);
   assert.match(solverDownLine(true, 'main'), /Quit and reopen Uchiyomi/, 'the desktop app has one helper, and its words');
 });
 

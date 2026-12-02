@@ -130,17 +130,19 @@ export const SOURCES_TAB_ALIASES = { Providers: 'Sources', Extensions: 'Sources'
 
 // ---- which view, from the address ------------------------------------------------------------------------------
 
-export type SourcesView = 'yours' | 'add';
+export type SourcesView = 'yours' | 'add' | 'languages';
 
 /**
- * The view an address asks for: Extensions' `view=browse` (and `add`) and the add dialog's `card=mangadex` open Add
- * sources; anything else, Your sources.
+ * The view an address asks for: Extensions' `view=browse` (and `add`) open Add sources; `view=languages` and the add
+ * dialog's `card=mangadex` open Languages (2026-12-02: MangaDex's languages and the language of sites that do not say, in
+ * one place); anything else, Your sources.
  */
 export function initialView(params: { get(name: string): string | null }): SourcesView {
   const v = params.get('view');
   if (v === 'browse' || v === 'add') return 'add';
+  if (v === 'languages') return 'languages';
   if (v === 'installed' || v === 'yours') return 'yours';
-  return params.get('card') === 'mangadex' ? 'add' : 'yours';
+  return params.get('card') === 'mangadex' ? 'languages' : 'yours';
 }
 
 /**

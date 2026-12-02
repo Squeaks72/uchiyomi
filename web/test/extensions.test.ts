@@ -156,7 +156,7 @@ test('Show 18+ extensions is the one switch Browse asks with, and Add sources co
   // the list leaves out. Add sources has no count; Browse's own line says how many match. Reintroduce a count on the
   // tab, or a second switch: these fail.
   const panel = code(read('components/SourcesPanel.tsx'));
-  assert.match(slice(panel, 'function ViewTabs(', 'type CheckResult'), /\[\['yours', tr\('Your sources'\), count\], \['add', tr\('Add sources'\), undefined\]\]/,
+  assert.match(slice(panel, 'function ViewTabs(', 'type CheckResult'), /\[\['yours', tr\('Your sources'\), count\], \['add', tr\('Add sources'\), undefined\], \['languages', tr\('Languages'\), undefined\]\]/,
     'the Add sources tab counts the catalogue again');
   const add = slice(panel, 'function AddSources(', 'function AddSite(');
   assert.match(add, /const \[adult, setAdult\] = useState\(false\);/);

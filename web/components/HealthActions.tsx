@@ -1113,7 +1113,7 @@ export function HealthCardActions({ check, className = 'border-b border-ink-800/
     });
   }
   if (solverDown(check)) {
-    rows.push({ id: 'solver_down', label: tr('Reset the solver'), what: solverDownLine(isDesktop(), solverQuiet(check)) });
+    rows.push({ id: 'solver_down', label: tr('Reset the Cloudflare helper'), what: solverDownLine(isDesktop(), solverQuiet(check)) });
   }
   if (pairs.length) {
     const copy = ACTION_COPY.merge_all;
