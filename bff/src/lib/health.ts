@@ -37,7 +37,7 @@ import { atHiddenNumber } from './noticeChapters';
 import { specialName } from './specialChapters';
 import { slowStreakNow } from './sourceHealth';
 import { listBudgetFor } from './sources/budget';
-import { cbzPageDims, DL_ROOT, LIBRARY_ROOT, lastScanReport, QUIET_WALK, type WalkIssue, type WalkReason } from './library';
+import { cbzPageDims, DL_ROOT, LIBRARY_ROOT, lastScanFailure, lastScanReport, QUIET_WALK, type ScanReport, type WalkIssue, type WalkReason } from './library';
 import { longStrip, type PageDim } from './longStrip';
 import { countsAsMissing, downloadCensus, fsTypeOf, type Census } from './downloadCensus';
 import { applyIgnores, keepIgnoresAlive, loadIgnores, noIgnores, type Finding, type IgnorableCheck, type IgnoreCtx } from './healthIgnore';
@@ -53,11 +53,13 @@ import { carries, EXTENSION_OFF, EXTENSION_OFF_BY, standingOf, standingRows, typ
 import { numKey } from './postingOrder';
 import { heldTwiceSeries } from './heldTwice';
 import type { ListingCopy } from './seriesListing';
-import { ALL_ROWS, DAY_MS, MAX_BOOK_IDS, MAX_ITEMS, allRows, hiddenPart, ignoredPart, truncate, verdict, withAll } from './healthKit';
+import { ALL_ROWS, CAUSED_BY, EXTRA_CHECKS, DAY_MS, MAX_BOOK_IDS, MAX_ITEMS, allRows, hiddenPart, ignoredPart, truncate, verdict, withAll } from './healthKit';
 import { diskAndFolders } from './healthDisk';
 import { trackerSync } from './healthTrackers';
 import { chapterFiles, recountUnreadable } from './healthFiles';
 import { folderPermissions } from './healthPermissions';
+import { foldRootCauses } from './healthRootCause';
+import { extraCheck, extraChecks } from './healthExtra';
 
 /**
  * SEVERITY. `problem` is red, in the header's marker, the banner and the Admin entry: CRITICAL, meaning library
@@ -205,6 +207,10 @@ export interface HealthItem {
   key?: string;
   /** An admin chose to stop being told about this, and when. The item is then `info`. */
   ignored?: { at: string; by: string | null };
+  /** 2026-12-02: snoozed until then (ISO), by POST /api/admin/health/:check/snooze {findings}. The item is then `info`. */
+  snoozedUntil?: string;
+  /** The card this row's finding really belongs to (lib/healthKit.ts CAUSED_BY). Never on the wire: a symbol key. */
+  [CAUSED_BY]?: string;
   /**
    * v0.49.0: what the last attempt at this finding found, as data the page renders in the reader's language
    * -- "tried today 03:12: 3 sources asked, 2 answered, no longer copy", "still missing 6-8: no other source
@@ -351,6 +357,24 @@ export interface HealthCheck {
   items: HealthItem[];
   /** #115, 'sources' only: how long one Test may take (the smoke test's wall plus the homepage probe). */
   testMs?: number;
+  /**
+   * 2026-12-02 (lib/healthRootCause.ts): this card's findings that another card explains were folded under that card --
+   * which one, and in a sentence what was moved. Null or absent: nothing was.
+   */
+  rootCause?: { check: string; text: string } | null;
+  // ---- added by the route from the stored report (lib/healthHistory.ts decorateReport), never by a check ----
+  /** When the current non-ok streak began (ISO), from health_history; null while ok. */
+  since?: string | null;
+  /** The finding count against the latest report at least 20 hours older; null with nothing that old. */
+  trend?: 'worse' | 'better' | 'same' | null;
+  /** The whole card is snoozed until then (ISO); null when it is not. */
+  snoozedUntil?: string | null;
+  /** The status the card would have without its snooze, while snoozed. */
+  snoozedStatus?: HealthStatus;
+  /** The configured nightly will act on every finding in it. */
+  nightlyFixes?: boolean;
+  /** A hash of the card's status and its finding keys: changes when a finding is added or removed. */
+  fingerprint?: string;
   /** Every row before the cut, for the By series view (lib/healthKit.ts withAll). Never on the wire: a symbol key. */
   [ALL_ROWS]?: readonly HealthItem[];
 }
@@ -1212,6 +1236,9 @@ export async function frozenSeries(
       // health.int.test.ts finds it.
       ...withFind(keysFor(r, [])),
       findScope: 'series' as const,
+      // The engine not answering (or refusing Uchiyomi) is this row's only reason: runHealthChecks folds it under the
+      // engine's card (lib/healthRootCause.ts). Not when the engine is off on purpose: that is the per-series rows' to say.
+      ...(engineWhy(r) && (engine === 'unreachable' || engine === 'incompatible') ? { [CAUSED_BY]: 'extension-engine' } : {}),
     };
   });
   const ignored = applyIgnores('frozen-series', found, ctx, !readFailed);
@@ -1930,7 +1957,7 @@ export async function solverHealth(): Promise<HealthCheck> {
     const error = ping.error || null;
     return {
       id: 'solver',
-      title: 'Cloudflare solver',
+      title: 'Cloudflare helper',
       status: blaming.length ? 'problem' : 'warn',
       // ⚠️ Desktop: the helper's address carries its access token as the path, so it is named, never
       // printed (a screenshot in a bug report would hand the token to anyone who reads it) -- nor sent as a
@@ -1960,7 +1987,7 @@ export async function solverHealth(): Promise<HealthCheck> {
   const mainQuiet = !ping.main.ok;
   return {
     id: 'solver',
-    title: 'Cloudflare solver',
+    title: 'Cloudflare helper',
     // A row that does not answer is a finding (solverRow), and turns the card amber with the sources blaming it.
     status: blaming.length || rows.some((r) => !r.info) ? 'warn' : 'ok',
     ...summaryOf(mainQuiet
@@ -2110,9 +2137,33 @@ async function leastUsedSources(limit = 8): Promise<HealthItem[]> {
  * entries it could not check, the folder cap. v0.48.0 reported the database's refusals only, so a download
  * the walk dropped left this check green while the chapters stayed missing.
  */
+/**
+ * The last scan's report and the last outright failure (2026-12-02): this process's own when it has scanned, else what the
+ * last process stored (server_settings.scan_last_result / scan_last_failure, lib/library.ts). Read from memory alone, the
+ * card said "no scan has run since the server started" after every restart, and never said a scan had failed at all.
+ */
+async function lastScan(): Promise<{ report: ScanReport | null; failure: { at: string; message: string } | null }> {
+  const mem = lastScanReport();
+  const memFail = lastScanFailure();
+  if (mem || memFail) return { report: mem, failure: memFail };
+  const row = await one<{ r: ScanReport | null; f: { at: string; message: string } | null }>(
+    'SELECT scan_last_result AS r, scan_last_failure AS f FROM server_settings WHERE id = 1').catch(() => null);
+  return { report: row?.r?.at ? row.r : null, failure: row?.f?.at ? row.f : null };
+}
+
 async function libraryScan(): Promise<HealthCheck> {
-  const r = lastScanReport();
+  const { report: r, failure } = await lastScan();
   const where = await rootsNote();
+  // A scan that failed outright after the last one that finished: nothing it would have indexed was.
+  if (failure && (!r || Date.parse(failure.at) > Date.parse(r.at))) {
+    const text = `the last scan failed (${failure.at.slice(0, 16).replace('T', ' ')} UTC): ${failure.message.slice(0, 200)}`;
+    return {
+      id: 'library-scan', title: 'Library scan', status: 'problem',
+      ...summaryOf([say('text', { text: 'the last library scan failed' })]),
+      ...noteOf([say('scan.note'), where && joined('sentence', where)]),
+      items: [{ title: 'Last scan', ...detailOf([say('text', { text })]) }],
+    };
+  }
   if (!r) {
     return { id: 'library-scan', title: 'Library scan', status: 'ok', ...summaryOf([say('scan.none')]), ...noteOf([where]), items: [] };
   }
@@ -2340,11 +2391,17 @@ export async function runHealthChecks(opts: { bySeries?: boolean } = {}): Promis
     trackerSync(ctx).catch(() => null),
     chapterFiles(ctx).catch(() => null),
     folderPermissions(ctx).catch(() => null),
+    // 2026-12-02 (lib/healthExtra.ts): backups, the database's disk, schema errors, the scheduled jobs, whether an alert can
+    // reach anyone, the BookOrbit sync, and a sample of chapter files still on disk. A few queries and stat calls each.
+    ...extraChecks(),
   ])).filter((c): c is HealthCheck => c !== null);
   await keepIgnoresAlive(ctx);
+  // What one card's findings are really another's (the engine, the solver) goes under that card first.
+  const folded = foldRootCauses(checks);
   // worst first, so the page opens on whatever needs attention
-  checks.sort((a, b) => RANK[a.status] - RANK[b.status]);
-  return { generatedAt: new Date().toISOString(), checks, ...(opts.bySeries ? { bySeries: await groupBySeries(checks) } : {}) };
+  folded.sort((a, b) => RANK[a.status] - RANK[b.status]);
+  const checksOut = folded;
+  return { generatedAt: new Date().toISOString(), checks: checksOut, ...(opts.bySeries ? { bySeries: await groupBySeries(checksOut) } : {}) };
 }
 
 const RANK: Record<HealthStatus, number> = { problem: 0, warn: 1, ok: 2 };
@@ -2520,6 +2577,8 @@ export const RECHECKABLE_CHECKS = [
   // The row's Recheck on these three used to answer "Invalid option": they are in the full run and have rows with a Recheck, but were
   // never in this list.
   'disk', 'trackers', 'files', 'permissions',
+  // 2026-12-02 (lib/healthExtra.ts).
+  ...EXTRA_CHECKS,
 ] as const;
 export type RecheckableCheck = typeof RECHECKABLE_CHECKS[number];
 
@@ -2530,6 +2589,16 @@ export type RecheckableCheck = typeof RECHECKABLE_CHECKS[number];
  */
 export async function recheckCheck(id: RecheckableCheck): Promise<HealthCheck | null> {
   const ctx = await loadIgnores();
+  // A card whose findings can fold under another's (lib/healthRootCause.ts) is looked at again WITH that other card, so
+  // a Recheck says what the full run would: the 373 engine rows never come back on their own.
+  const pair: Partial<Record<RecheckableCheck, () => Promise<Array<HealthCheck | null>>>> = {
+    'frozen-series': async () => [await frozenSeries(ctx), await extensionEngineCheck().catch(() => null)],
+    'extension-engine': async () => [await frozenSeries(ctx), await extensionEngineCheck().catch(() => null)],
+    sources: async () => [await sourceTrouble(ctx), await solverHealth()],
+    solver: async () => [await sourceTrouble(ctx), await solverHealth()],
+  };
+  const both = pair[id];
+  if (both) return foldRootCauses((await both()).filter((c): c is HealthCheck => c !== null)).find((c) => c.id === id) ?? null;
   switch (id) {
     case 'chapter-gaps': return chapterGaps(await heldBySeries(), ctx);
     case 'outliers': return outlierChapters(await heldBySeries(), ctx);
@@ -2553,5 +2622,6 @@ export async function recheckCheck(id: RecheckableCheck): Promise<HealthCheck | 
     // Recheck here means looking again: the flagged files are counted again first (a few hundred), so a file that was stamped
     // unreadable by a failed read, not by being broken, leaves the card.
     case 'files': await recountUnreadable({ max: 1000 }).catch(() => null); return chapterFiles(ctx).catch(() => null);
+    default: return extraCheck(id);
   }
 }

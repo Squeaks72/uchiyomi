@@ -1748,29 +1748,29 @@ test('with a backup, the card lists both solvers and says which one is not answe
     assert.equal(c.status, 'ok');
     assert.equal(c.summary, 'Ready (trawl v1.8.0)');
     assert.deepEqual(c.items.map((i: any) => [i.title, i.detail, !!i.info]), [
-      ['Main solver', `Ready (trawl v1.8.0) · ${MAIN}`, true],
-      ['Backup solver', `Ready (FlareSolverr v3.4.6) — v3.6.0 is available · ${BACKUP}`, true],
+      ['Main Cloudflare helper', `Ready (trawl v1.8.0) · ${MAIN}`, true],
+      ['Backup Cloudflare helper', `Ready (FlareSolverr v3.4.6) — v3.6.0 is available · ${BACKUP}`, true],
     ], 'the card lists both solvers, each with its kind, its version and its own newer release');
 
     c = await card(false, true);
     assert.equal(c.status, 'warn', 'the main down, the backup solving: amber');
-    assert.equal(c.summary, 'The main solver is not answering; the backup is solving', 'the main down, the backup solving');
+    assert.equal(c.summary, 'The main Cloudflare helper is not answering; the backup is solving', 'the main down, the backup solving');
     assert.match(c.note ?? '', /goes to the backup/);
     assert.deepEqual(c.items.map((i: any) => [i.title, i.detail, !!i.info]), [
-      ['Main solver', `not answering (ECONNREFUSED) · ${MAIN}`, false],
-      ['Backup solver', `Ready (FlareSolverr v3.4.6) — v3.6.0 is available · ${BACKUP}`, true],
+      ['Main Cloudflare helper', `not answering (ECONNREFUSED) · ${MAIN}`, false],
+      ['Backup Cloudflare helper', `Ready (FlareSolverr v3.4.6) — v3.6.0 is available · ${BACKUP}`, true],
     ]);
 
     c = await card(true, false);
     assert.equal(c.status, 'warn', 'a backup that would not answer turns the card amber');
     assert.equal(c.summary, 'Ready (trawl v1.8.0); the backup is not answering');
-    assert.deepEqual(c.items.map((i: any) => [i.title, !!i.info]), [['Main solver', true], ['Backup solver', false]]);
+    assert.deepEqual(c.items.map((i: any) => [i.title, !!i.info]), [['Main Cloudflare helper', true], ['Backup Cloudflare helper', false]]);
 
     c = await card(false, false);
     assert.equal(c.status, 'warn');
     assert.equal(c.summarySaid![0].code, 'solver.down', 'both down: the solver-down card, by its first code');
     assert.equal(c.summary, `Not answering at ${MAIN} (ECONNREFUSED); the backup is not answering`);
-    assert.deepEqual(c.items.map((i: any) => [i.title, !!i.info]), [['Main solver', false], ['Backup solver', false]]);
+    assert.deepEqual(c.items.map((i: any) => [i.title, !!i.info]), [['Main Cloudflare helper', false], ['Backup Cloudflare helper', false]]);
   } finally {
     globalThis.fetch = realFetch;
     if (saved.main === undefined) delete process.env.FLARESOLVERR_URL; else process.env.FLARESOLVERR_URL = saved.main;

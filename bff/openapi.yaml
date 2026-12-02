@@ -14488,6 +14488,21 @@ paths:
         aside), grouped from each card's full list rather than the 50 rows a card carries -- [{seriesId, title,
         status: 'warn'|'problem' (its worst card's), findings: [{check, item}]}], worst first, then most findings,
         then by title. `view=checks` (or none) leaves it out.
+        Since 2026-12-02 (fork, Health round 2) the answer adds `generatedAt` (when the report was made), `stale` (true
+        when it is more than 7 hours old: the server's six-hourly run stopped) and `fingerprint` (a hash of every
+        non-ok check's fingerprint, '' when all are ok; the header summary's `key` is the same value). Each check adds
+        `since` (ISO: when its current non-ok streak began, from health_history; null while ok), `trend` ('worse' |
+        'better' | 'same' | null: its status, then its finding count, against the latest stored report at least 20
+        hours older), `snoozedUntil` (ISO while the whole check is snoozed, else null; a snoozed check reads `ok` and
+        carries `snoozedStatus`, the status it would have), `nightlyFixes` (true when the configured nightly -- the
+        safe repair, or Fix everything once a backup succeeded in the last 26 hours -- acts on every finding in it),
+        `rootCause` ({check, text} when findings that another check explains were moved under that check, else null:
+        frozen series that wait only for the extension engine go under `extension-engine`, which turns `problem` and
+        says how many series wait; sources failing only because the Cloudflare solver is down go under `solver`) and
+        `fingerprint` (a hash of its status and its findings' keys -- a new finding changes it, a count moving inside
+        the same findings does not). A snoozed finding is `info` and carries `snoozedUntil`. New checks: `backups`,
+        `db-disk`, `db-errors`, `jobs`, `alerts`, `bookorbit` (only with an enabled link) and `files-present` (a
+        sample of up to 200 chapter files, stat()ed); their sentences come as the `text` code.
       parameters:
         - name: view
           in: query
@@ -14502,6 +14517,108 @@ paths:
           description: OK
         "400":
           description: "Bad request: `view` is neither checks nor series"
+        "401":
+          description: Not authenticated
+        "403":
+          description: "Forbidden: token scope, account permission or age limit"
+  /api/admin/health/history:
+    get:
+      tags:
+        - admin
+      summary: "What each Health check said at each stored report (since 2026-12-02, fork)."
+      operationId: getApiAdminHealthHistory
+      description: >-
+        Requires an admin account and a token carrying the admin scope. Scopes only ever restrict.
+        {content: [{at, check, status: 'ok'|'warn'|'problem', count}]}, oldest first: one row per check each time a
+        full report was stored (the six-hourly run, a Re-check, the end of a repair or Fix everything), snoozes
+        applied. `count` is the check's findings. Kept 90 days.
+      parameters:
+        - name: days
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 90
+            default: 30
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "400":
+          description: "Bad request: `days` is not 1 to 90"
+        "401":
+          description: Not authenticated
+        "403":
+          description: "Forbidden: token scope, account permission or age limit"
+  /api/admin/health/{check}/snooze:
+    post:
+      tags:
+        - admin
+      summary: "Snooze a Health check, or findings in it, for 1, 7 or 30 days (since 2026-12-02, fork)."
+      operationId: postApiAdminHealthCheckSnooze
+      description: >-
+        Requires an admin account and a token carrying the admin scope. Scopes only ever restrict.
+        Body {days: 1|7|30, findings?: string[]}: without `findings` the whole check, else those findings (each its
+        `key` as GET /api/admin/health reports it, or `series:<id>` / `source:<id>` for a row without one). Until it
+        ends a snoozed check reads `ok` and a snoozed finding `info`, and neither counts for the status, the header's
+        banner or a push. Snoozing again replaces the end. Audited. Answers {ok, check, snoozedUntil (the whole
+        check's, or null), findings: [{key, snoozedUntil}]}.
+      parameters:
+        - name: check
+          in: path
+          required: true
+          schema:
+            type: string
+      security:
+        - bearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [days]
+              properties:
+                days:
+                  type: integer
+                  enum: [1, 7, 30]
+                findings:
+                  type: array
+                  items:
+                    type: string
+      responses:
+        "200":
+          description: OK
+        "400":
+          description: "Bad request: an unknown check, or `days` is not 1, 7 or 30"
+        "401":
+          description: Not authenticated
+        "403":
+          description: "Forbidden: token scope, account permission or age limit"
+    delete:
+      tags:
+        - admin
+      summary: "End a Health check's snoozes (since 2026-12-02, fork)."
+      operationId: deleteApiAdminHealthCheckSnooze
+      description: >-
+        Requires an admin account and a token carrying the admin scope. Scopes only ever restrict.
+        Optional body {findings?: string[]}: those findings' snoozes ('' is the whole-check snooze); without it every
+        snooze of the check. Answers {ok, check, ended, snoozedUntil, findings} as they are now.
+      parameters:
+        - name: check
+          in: path
+          required: true
+          schema:
+            type: string
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "400":
+          description: "Bad request: an unknown check"
         "401":
           description: Not authenticated
         "403":
@@ -14522,6 +14639,10 @@ paths:
         `summary` is null until the first report after an upgrade. Since v0.49.1 each of `checks` carries
         `summarySaid` (Said[]), worst first: the headline is `checks[0]`'s title and summary, which a client words
         from its id and those codes; a summary stored before then has none.
+        Since 2026-12-02 (fork) `key` -- and the same value as `fingerprint` -- also changes when a NEW finding appears
+        inside a check that was already amber or red (it hashes each check's status and its findings' keys), so a
+        dismissed banner comes back for it; snoozed checks and findings are left out. Each of `checks` adds its
+        `fingerprint`; `snoozeEnds` (ISO) is when the first snooze behind the summary ends.
       security:
         - bearer: []
       responses:

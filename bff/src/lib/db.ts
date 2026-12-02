@@ -36,8 +36,13 @@ export async function q<T = any>(text: string, params: any[] = []): Promise<T[]>
       `query binds ${params.length} value(s) but its SQL uses $${want}: ${text.trim().slice(0, 160)}`,
     );
   }
-  const res = await pool.query(text, params);
-  return res.rows as T[];
+  try {
+    const res = await pool.query(text, params);
+    return res.rows as T[];
+  } catch (e) {
+    noteDbError(e, text);
+    throw e;
+  }
 }
 
 export async function one<T = any>(text: string, params: any[] = []): Promise<T | null> {
@@ -66,7 +71,12 @@ export async function tx<T>(fn: (qq: <R = any>(text: string, params?: any[]) => 
           `query binds ${params.length} value(s) but its SQL uses $${want}: ${text.trim().slice(0, 160)}`,
         );
       }
-      return (await client.query(text, params)).rows as R[];
+      try {
+        return (await client.query(text, params)).rows as R[];
+      } catch (e) {
+        noteDbError(e, text);
+        throw e;
+      }
     };
     const out = await fn(scoped);
     await client.query('COMMIT');
@@ -78,3 +88,70 @@ export async function tx<T>(fn: (qq: <R = any>(text: string, params?: any[]) => 
     client.release();
   }
 }
+
+// ---- schema errors, for Health's "Database errors" card (2026-12-02) ----------------------------------------------------
+//
+// A query that names a column, table or function the database does not have is a bug no retry fixes, and until now only
+// the Postgres log said so: live, spread_marks had no `pages` column and every manual spread join failed for weeks while
+// Health was green. Errors of that kind (and NOT NULL violations, the same bug from the write side) are counted here per
+// message -- the message names the column, so one bug is one row -- in memory, and in db_errors so a restart keeps them.
+// Writes go through `pool` directly (never `q`, which would note its own failure) and are throttled per message.
+
+/** The SQLSTATEs that mean "the code and the schema disagree": what the card reports. */
+export const SCHEMA_ERROR_CODES: ReadonlySet<string> = new Set(['42703', '42P01', '42883', '23502']);
+export interface DbErrorRow { message: string; code: string; count: number; firstAt: string; lastAt: string; sample: string | null }
+const ring = new Map<string, DbErrorRow & { unsaved: number; savedAt: number }>();
+const RING_MAX = 50;
+const SAVE_EVERY_MS = 60_000;
+
+/** Record a failed statement when its error is of the schema kind. Never throws, never awaits. */
+export function noteDbError(e: unknown, text: string): void {
+  const code = (e as { code?: unknown })?.code;
+  if (typeof code !== 'string' || !SCHEMA_ERROR_CODES.has(code)) return;
+  const message = String((e as Error)?.message || code).slice(0, 300);
+  const now = Date.now();
+  let r = ring.get(message);
+  if (!r) {
+    if (ring.size >= RING_MAX) ring.delete(ring.keys().next().value as string);
+    r = { message, code, count: 0, firstAt: new Date(now).toISOString(), lastAt: '', sample: null, unsaved: 0, savedAt: 0 };
+    ring.set(message, r);
+  }
+  r.count++;
+  r.unsaved++;
+  r.lastAt = new Date(now).toISOString();
+  r.sample = text.replace(/\s+/g, ' ').trim().slice(0, 300);
+  if (now - r.savedAt < SAVE_EVERY_MS) return;
+  r.savedAt = now;
+  const n = r.unsaved;
+  r.unsaved = 0;
+  void pool.query(
+    `INSERT INTO db_errors (message, code, count, first_at, last_at, sample) VALUES ($1, $2, $3, now(), now(), $4)
+     ON CONFLICT (message) DO UPDATE SET count = db_errors.count + EXCLUDED.count, last_at = now(), sample = EXCLUDED.sample`,
+    [message, code, n, r.sample],
+  ).catch(() => { r!.unsaved += n; });
+}
+
+/** The schema errors seen since `since`: the stored ones with what this process has not written yet. Never throws. */
+export async function recentDbErrors(since: Date): Promise<DbErrorRow[]> {
+  const stored = await pool.query(
+    `SELECT message, code, count, first_at, last_at, sample FROM db_errors WHERE last_at >= $1 ORDER BY last_at DESC LIMIT 50`, [since],
+  ).then((r) => r.rows as Array<{ message: string; code: string; count: number; first_at: Date; last_at: Date; sample: string | null }>).catch(() => []);
+  const out = new Map<string, DbErrorRow>();
+  for (const s of stored) {
+    out.set(s.message, { message: s.message, code: s.code, count: Number(s.count), firstAt: new Date(s.first_at).toISOString(), lastAt: new Date(s.last_at).toISOString(), sample: s.sample });
+  }
+  for (const r of ring.values()) {
+    if (Date.parse(r.lastAt) < since.getTime()) continue;
+    const s = out.get(r.message);
+    if (s) {
+      s.count += r.unsaved;
+      if (r.lastAt > s.lastAt) s.lastAt = r.lastAt;
+    } else {
+      out.set(r.message, { message: r.message, code: r.code, count: r.count, firstAt: r.firstAt, lastAt: r.lastAt, sample: r.sample });
+    }
+  }
+  return [...out.values()].sort((a, b) => b.lastAt.localeCompare(a.lastAt));
+}
+
+/** Tests: forget what this process saw. */
+export function clearDbErrorRing(): void { ring.clear(); }

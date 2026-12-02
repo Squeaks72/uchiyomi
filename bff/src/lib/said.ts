@@ -348,7 +348,7 @@ const EN = {
   ),
   'solver.helper': () => 'Cloudflare helper',
   'solver.notAnswering': ({ error }: { error: string | null }) => (error ? `not answering (${error})` : 'not answering'),
-  'solver.names': () => 'failing, and its recorded error names the solver',
+  'solver.names': () => 'failing, and its recorded error names the Cloudflare helper',
   'solver.blaming': ({ n }: { n: number }) => `Answering, but ${n} source${s(n, '', 's')} recently failed inside it`,
   // `kind` (v0.55.3): which solver answered, named before its version; absent on the desktop app, whose helper is its own.
   'solver.ready': ({ version, latest, kind }: { version: string | null; latest: string | null; kind?: string | null }) =>
@@ -358,16 +358,16 @@ const EN = {
     + '64 MB of shared memory (set shm_size: 1gb), and the solver leaks memory, so it wants a restart.',
     'It responds, but it has been failing mid-request; quit and reopen Uchiyomi to restart it.',
   ),
-  'solver.behind': () => 'a newer solver is out; Cloudflare changes often break older ones',
-  'solver.inside': () => 'its last failure happened inside the solver',
+  'solver.behind': () => 'a newer Cloudflare helper is out; Cloudflare changes often break older ones',
+  'solver.inside': () => 'its last failure happened inside the Cloudflare helper',
   // v0.55.3, a backup solver (FLARESOLVERR_FALLBACK_URL): the card lists both, each titled by what it is, and says which
   // is not answering. No address in these: the rows carry theirs, and the desktop app never has a backup.
-  'solver.main': () => 'Main solver',
-  'solver.backup': () => 'Backup solver',
-  'solver.backupSolving': () => 'The main solver is not answering; the backup is solving',
+  'solver.main': () => 'Main Cloudflare helper',
+  'solver.backup': () => 'Backup Cloudflare helper',
+  'solver.backupSolving': () => 'The main Cloudflare helper is not answering; the backup is solving',
   'solver.backupQuiet': () => 'the backup is not answering',
   'solver.backupNote': () =>
-    'Every request the main solver cannot answer goes to the backup, so sources keep working; each one first waits for the main to fail.',
+    'Every request the main Cloudflare helper cannot answer goes to the backup, so sources keep working; each one first waits for the main to fail.',
 
   // ---- Version
   'version.offRunning': ({ version }: { version: string }) => `Running v${version} — update checks are off`,
@@ -530,7 +530,7 @@ const EN = {
   'engine.solverQuiet': () => 'Its Cloudflare helper is not answering',
   'engine.readySolverQuiet': ({ version }: { version: string | null }) => `Ready${engineVersion(version)}; its Cloudflare helper is not answering`,
   'engine.solverQuietDetail': () =>
-    'It is connected to Uchiyomi’s own Cloudflare helper, which is not answering (the Cloudflare solver row says what to do). Extension sources on Cloudflare-protected sites fail until it answers again.',
+    'It is connected to Uchiyomi’s own Cloudflare helper, which is not answering (the Cloudflare helper row says what to do). Extension sources on Cloudflare-protected sites fail until it answers again.',
   // The engine's version against the one this Uchiyomi was tested with, and an engine that refuses what Uchiyomi asks
   // (the engine upgrade, lib/sources/suwayomi/enginePin.ts). The image, the command, the service and the path are
   // parameters, never words: what someone copies must survive any translation.

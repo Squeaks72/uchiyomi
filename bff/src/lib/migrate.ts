@@ -2658,6 +2658,38 @@ ALTER TABLE server_settings ADD COLUMN IF NOT EXISTS targets_quiet_to smallint N
 -- 'column "pages" does not exist'. Added here, and the marks that predate it take their chapter's page count.
 ALTER TABLE spread_marks ADD COLUMN IF NOT EXISTS pages int;
 UPDATE spread_marks m SET pages = b.pages FROM lib_books b WHERE m.pages IS NULL AND b.id = m.book_id AND b.pages > 0;
+-- Health, round 2 (2026-12-02, fork): what each full report said, per check, kept 90 days (lib/healthHistory.ts) -- the
+-- card's "since" and trend, and the edge the "Health got worse" push fires on; a snooze with an expiry, per check or per
+-- finding ('' is the whole check); application SQL errors of the schema kind (lib/db.ts), so a column a migration never
+-- added shows on Health instead of only in the Postgres log; the library scan's last report and failure, which lived only
+-- in memory; and what the Health alerts already sent (cooldowns, the nightly run already told about).
+CREATE TABLE IF NOT EXISTS health_history (
+  at       timestamptz NOT NULL,
+  check_id text NOT NULL,
+  status   text NOT NULL,
+  count    int NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS health_history_check_at ON health_history (check_id, at DESC);
+CREATE INDEX IF NOT EXISTS health_history_at ON health_history (at);
+CREATE TABLE IF NOT EXISTS health_snooze (
+  check_id text NOT NULL,
+  finding  text NOT NULL DEFAULT '',
+  until    timestamptz NOT NULL,
+  by_user  uuid REFERENCES users(id) ON DELETE SET NULL,
+  at       timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (check_id, finding)
+);
+CREATE TABLE IF NOT EXISTS db_errors (
+  message  text PRIMARY KEY,
+  code     text NOT NULL,
+  count    int NOT NULL DEFAULT 0,
+  first_at timestamptz NOT NULL DEFAULT now(),
+  last_at  timestamptz NOT NULL DEFAULT now(),
+  sample   text
+);
+ALTER TABLE server_settings ADD COLUMN IF NOT EXISTS scan_last_result jsonb;
+ALTER TABLE server_settings ADD COLUMN IF NOT EXISTS scan_last_failure jsonb;
+ALTER TABLE server_settings ADD COLUMN IF NOT EXISTS health_alerts jsonb NOT NULL DEFAULT '{}'::jsonb;
 `;
 
 // Serialises migrate() across processes. CREATE TABLE IF NOT EXISTS is not safe to run concurrently:

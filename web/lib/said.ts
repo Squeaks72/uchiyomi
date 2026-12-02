@@ -506,7 +506,7 @@ const WORDS: Record<string, (p: P) => string | null> = {
     : tr('Sources on Cloudflare-protected sites cannot work without it. Check the container is running and that FLARESOLVERR_URL points at it.')),
   'solver.helper': () => tr('Cloudflare helper'),
   'solver.notAnswering': (p) => (p.error ? tr('not answering ({error})', { error: str(p, 'error') }) : tr('not answering')),
-  'solver.names': () => tr('failing, and its recorded error names the solver'),
+  'solver.names': () => tr('failing, and its recorded error names the Cloudflare helper'),
   'solver.blaming': (p) => (num(p, 'n') === 1 ? tr('Answering, but 1 source recently failed inside it') : tr('Answering, but {n} sources recently failed inside it', { n: num(p, 'n') })),
   'solver.ready': (p) => {
     const label = solverVersion(str(p, 'version'), str(p, 'kind'));
@@ -516,14 +516,14 @@ const WORDS: Record<string, (p: P) => string | null> = {
   'solver.failingNote': () => (isDesktop()
     ? tr('It responds, but it has been failing mid-request; quit and reopen Uchiyomi to restart it.')
     : tr('It responds, but it has been failing mid-request. Chrome needs far more than Docker\'s default 64 MB of shared memory (set shm_size: 1gb), and the solver leaks memory, so it wants a restart.')),
-  'solver.behind': () => tr('a newer solver is out; Cloudflare changes often break older ones'),
-  'solver.inside': () => tr('its last failure happened inside the solver'),
+  'solver.behind': () => tr('a newer Cloudflare helper is out; Cloudflare changes often break older ones'),
+  'solver.inside': () => tr('its last failure happened inside the Cloudflare helper'),
   // v0.55.3, a backup solver: the card lists both, each titled by what it is.
-  'solver.main': () => tr('Main solver'),
-  'solver.backup': () => tr('Backup solver'),
-  'solver.backupSolving': () => tr('The main solver is not answering; the backup is solving'),
+  'solver.main': () => tr('Main Cloudflare helper'),
+  'solver.backup': () => tr('Backup Cloudflare helper'),
+  'solver.backupSolving': () => tr('The main Cloudflare helper is not answering; the backup is solving'),
   'solver.backupQuiet': () => tr('the backup is not answering'),
-  'solver.backupNote': () => tr('Every request the main solver cannot answer goes to the backup, so sources keep working; each one first waits for the main to fail.'),
+  'solver.backupNote': () => tr('Every request the main Cloudflare helper cannot answer goes to the backup, so sources keep working; each one first waits for the main to fail.'),
 
   // ---- Version
   'version.offRunning': (p) => tr('Running v{version} — update checks are off', { version: str(p, 'version') }),
@@ -712,7 +712,7 @@ const WORDS: Record<string, (p: P) => string | null> = {
   'engine.readySolverQuiet': (p) => (p.version
     ? tr('Ready (v{version}); its Cloudflare helper is not answering', { version: engineVersion(p) })
     : tr('Ready; its Cloudflare helper is not answering')),
-  'engine.solverQuietDetail': () => tr('It is connected to Uchiyomi’s own Cloudflare helper, which is not answering (the Cloudflare solver row says what to do). Extension sources on Cloudflare-protected sites fail until it answers again.'),
+  'engine.solverQuietDetail': () => tr('It is connected to Uchiyomi’s own Cloudflare helper, which is not answering (the Cloudflare helper row says what to do). Extension sources on Cloudflare-protected sites fail until it answers again.'),
   // The engine upgrade: the engine's version against the tested one, and an engine that refuses. The image, file,
   // command, service and path are parameters, never words: what someone copies survives any translation.
   'engine.incompatible': (p) => (p.version ? tr('Not compatible (v{version})', { version: engineVersion(p) }) : tr('Not compatible')),

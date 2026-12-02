@@ -139,7 +139,8 @@ import { open as unseal } from '../lib/secretbox';
 import { findingOf, groupBySeries, recheckCheck, RECHECKABLE_CHECKS, runHealthChecks } from '../lib/health';
 import { autofixRun, autofixSeriesIds, autofixState, scrubAutofixRecord, scrubAutofixRun, startAutofix, stopAutofix } from '../lib/autofix';
 import { IGNORABLE_CHECKS, ignoreFinding, unignoreFinding } from '../lib/healthIgnore';
-import { readHealthReport, readHealthSummary, scheduleHealthSummaryRefresh, storeHealthSummary } from '../lib/healthSummary';
+import { readHealthReport, readHealthSummary, restoreHealthSummary, scheduleHealthSummaryRefresh, storeHealthSummary } from '../lib/healthSummary';
+import { decorateReport, HISTORY_DAYS, readHistory, snooze as snoozeHealth, snoozesOf, unsnooze } from '../lib/healthHistory';
 import { titlesFromMangadexList, entriesFromMangadexList } from '../lib/mangadexList';
 import { MANGADEX_LANGS, canonLang, editionLang, mdLang, setUnstatedLang } from '../lib/lang';
 import { cleanMangadexLangs, mangadexLangs, setMangadexLangs, syncMangadexSources } from '../lib/sources/mangadexLangs';
@@ -4734,14 +4735,57 @@ export default async function adminRoutes(app: FastifyInstance) {
     // The last run's report, as it was stored (2026-11-18): opening Health, or the Admin overview, no longer runs the checks. They run
     // on the server's schedule and after whatever changes a finding (scheduleHealthSummaryRefresh), and here on `run=1` -- the page's
     // Re-check -- or when nothing has been stored yet. `stored` says which the page is looking at.
+    // 2026-12-02 (lib/healthHistory.ts decorateReport): every answer carries `stale` (stored more than 7 h ago) and the
+    // report's `fingerprint`, and each check its `since`, `trend`, `snoozedUntil`, `nightlyFixes`, `rootCause` and
+    // `fingerprint`; snoozes are applied here, on every read, so one that ends needs no new run.
     if (v.data.run !== '1') {
       const last = await readHealthReport();
-      if (last) return { ...last, stored: true, ...(bySeries ? { bySeries: await groupBySeries(last.checks) } : {}) };
+      if (last) {
+        const d = await decorateReport(last);
+        return { ...d, stored: true, ...(bySeries ? { bySeries: await groupBySeries(d.checks) } : {}) };
+      }
     }
-    const report = await runHealthChecks({ bySeries });
+    const report = await runHealthChecks();
     // What the header shows (#101), and the whole report the page reads next time.
     await storeHealthSummary(report).catch(() => {});
-    return report;
+    const d = await decorateReport(report);
+    return { ...d, ...(bySeries ? { bySeries: await groupBySeries(d.checks) } : {}) };
+  });
+  /** What each check said at each stored report, for the last `days` (1-90, default 30): the page's history and sparklines. */
+  app.get('/api/admin/health/history', async (req, reply) => {
+    const v = z.object({ days: z.coerce.number().int().min(1).max(HISTORY_DAYS).optional() }).safeParse(req.query ?? {});
+    if (!v.success) return reply.code(400).send({ error: 'bad_request', message: `days is 1 to ${HISTORY_DAYS}` });
+    return { content: await readHistory(v.data.days ?? 30) };
+  });
+  /**
+   * Snooze a check, or findings in it (their `key`, else `series:<id>` / `source:<id>`), for 1, 7 or 30 days
+   * (lib/healthHistory.ts): until then they count for no status, banner or push. DELETE ends the check's snoozes -- all of
+   * them, or only `findings` ('' is the whole-check snooze). Both answer the check's snoozes as they are now. Audited.
+   */
+  const snoozeBody = z.object({ days: z.union([z.literal(1), z.literal(7), z.literal(30)]), findings: z.array(z.string().min(1).max(500)).max(500).optional() }).strict();
+  const snoozeCheckId = (req: { params: unknown }) => {
+    const id = String((req.params as { check?: string }).check ?? '');
+    return /^[a-z][a-z-]{0,39}$/.test(id) ? id : null;
+  };
+  app.post('/api/admin/health/:check/snooze', async (req, reply) => {
+    const check = snoozeCheckId(req);
+    if (!check) return reply.code(400).send({ error: 'bad_request', message: 'Unknown check' });
+    const b = snoozeBody.safeParse(req.body ?? {});
+    if (!b.success) return reply.code(400).send({ error: 'bad_request', message: 'days is 1, 7 or 30' });
+    await snoozeHealth(check, b.data.days, b.data.findings, userIdOf(req) ?? null);
+    await logAudit('health.snooze', { userId: userIdOf(req), detail: { check, days: b.data.days, findings: b.data.findings?.length ?? 0 }, req });
+    await restoreHealthSummary().catch(() => null);
+    return { ok: true, check, ...(await snoozesOf(check)) };
+  });
+  app.delete('/api/admin/health/:check/snooze', async (req, reply) => {
+    const check = snoozeCheckId(req);
+    if (!check) return reply.code(400).send({ error: 'bad_request', message: 'Unknown check' });
+    const b = z.object({ findings: z.array(z.string().max(500)).max(500).optional() }).safeParse(req.body ?? {});
+    if (!b.success) return reply.code(400).send({ error: 'bad_request', message: 'findings is a list of keys' });
+    const ended = await unsnooze(check, b.data.findings);
+    if (ended) await logAudit('health.unsnooze', { userId: userIdOf(req), detail: { check, ended }, req });
+    await restoreHealthSummary().catch(() => null);
+    return { ok: true, check, ended, ...(await snoozesOf(check)) };
   });
   /**
    * Run ONE check again (the Recheck beside a finding): read-only, never stored, so the header summary keeps saying

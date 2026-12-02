@@ -769,6 +769,21 @@ changes, so an alert dismissed for one problem comes back for a new one. Since v
 first) carries `summarySaid`: `headline` is `checks[0]`'s title and summary in English, and a client words it from
 the check's id and those codes.
 
+**Health, round 2** (2026-12-02, fork). `GET /api/admin/health` adds `generatedAt`, `stale` (the stored report is more
+than 7 hours old) and `fingerprint`; every check adds `since` (when its current non-ok streak began), `trend`
+(`worse`/`better`/`same`/null against the latest report at least 20 hours older), `snoozedUntil`, `nightlyFixes` (the
+configured nightly acts on every finding in it), `rootCause` (`{check, text}` when findings another check explains were
+moved there: frozen series waiting only for the extension engine, sources failing only because the Cloudflare solver is
+down) and `fingerprint`. The summary's `key` (also sent as `fingerprint`) now changes when a new finding appears inside
+a check that was already amber, not only when which checks found something changes. New checks: `backups`, `db-disk`,
+`db-errors`, `jobs`, `alerts`, `bookorbit`, `files-present`. `GET /api/admin/health/history?days=30` answers
+`{content: [{at, check, status, count}]}`, one row per check per stored report, kept 90 days.
+`POST /api/admin/health/:check/snooze` takes `{days: 1|7|30, findings?: string[]}` (finding keys; none snoozes the whole
+check) and `DELETE` the same path ends them (optionally `{findings}`); both answer `{ok, check, snoozedUntil, findings}`.
+A snoozed check reads `ok` (with `snoozedStatus`), a snoozed finding `info`, and neither counts for the banner or a push
+until it ends. Health pushes go to admins under three new switches (`health`, `nightly`, `engine`) in
+`healthPushOff`.
+
 **The server's sentences as codes** (since v0.49.1). Every sentence the Health report, the downloads and the
 numbering and extension-settings routes write in English also comes as codes, beside it: a `Said` is `{code,
 params?, join?}` — `code` stable (`gaps.live`, `sources.failing`, `job.partial`, `renumber.onDisk`,
@@ -1985,6 +2000,8 @@ DELETE /api/downloads/:bookId     GET    /api/books/:id/download-manifest
 ```
 GET    /api/admin/stats           GET    /api/admin/health
 GET    /api/admin/health/summary  POST   /api/admin/health/ignore
+GET    /api/admin/health/history  POST   /api/admin/health/:check/snooze
+DELETE /api/admin/health/:check/snooze
 POST   /api/admin/health/recheck
 POST   /api/admin/health/autofix  GET    /api/admin/health/autofix
 GET    /api/admin/health/autofix/:runId POST /api/admin/health/autofix/stop

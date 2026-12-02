@@ -45,6 +45,8 @@ const importsOf = (src: string) => [...code(src).matchAll(/^\s*import\s+(?:[^'";
  * so a reviewer can find all of them, and a new one has to be added here on purpose.
  */
 const IS_DESKTOP_ALLOWED = new Set([
+  // 2026-12-02: Health's Scheduled jobs card is left out on a desktop, which is off most of the day (every job "late").
+  'lib/healthExtra.ts',
   // Builder K: the switch, sign-in, networking, the hidden routes.
   'lib/desktop.ts',
   'lib/desktopGuard.ts',
@@ -206,6 +208,8 @@ test('every scheduler first run keeps its server literal inside firstRunFloor', 
     ['extension check', /Math\.max\(firstRunFloor\(10 \* 60 \* 1000, 'extensionCheck'\), last \+ hours \* 60 \* 60 \* 1000 - Date\.now\(\)\)/],
     ['cleanup', /setTimeout\(tick, firstRunFloor\(15 \* 60 \* 1000, 'cleanup'\)\)\.unref\(\);/],
     ['health summary', /setTimeout\(tick, firstRunFloor\(20 \* 60 \* 1000, 'healthSummary'\)\)\.unref\(\);/],
+    // 2026-12-02: the extension engine's watch (lib/healthAlerts.ts), in the solver watch's slot.
+    ['engine watch', /const QUARTER = [\s\S]*?setTimeout\(tick, firstRunFloor\(10 \* 60 \* 1000, 'solverHealth'\)\)\.unref\(\);/],
     ['finish downloads', /setTimeout\(finishTick, firstRunFloor\(5 \* 60 \* 1000, 'finishDownloads'\)\)\.unref\(\);/],
     ['scout', /setTimeout\(scoutLoop, firstRunFloor\(10 \* 60 \* 1000, 'scout'\)\)\.unref\(\);/],
     ['backups', /setTimeout\(backupLoop, firstRunFloor\(15 \* 60 \* 1000, 'backups'\)\)\.unref\(\);/],
