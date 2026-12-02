@@ -1550,7 +1550,12 @@ export async function addSeriesFromSource(opts: {
   if (opts.scope?.visibility === 'shared' && opts.preserveSharedDestination && opts.userId) {
     const viewer = await viewCtxFor(opts.userId);
     let target: string | null = null;
-    if (!preferredShared) {
+    // A folder a library already declares (library_paths, #148) is filed there, as persistScan will file it: the
+    // route's guess reads `<Source>/_`, a level downloads no longer have, so without this the row landed in the
+    // default library one over from where its scan would put it (addSeries.int.test.ts "nothing-yet" case).
+    const declared = !preferredShared ? libraryIdFor(automaticFolder, await libraryRows()) : null;
+    if (declared && declared !== 'lib') target = declared;
+    else if (!preferredShared) {
       const lists = await adultFilter().catch(() => ({ genres: [] as string[], sources: [] as string[] }));
       target = await automaticLibraryFor(series, { lang: series?.originalLanguage ?? null, sourceAdult: lists.sources.includes(String(src.id).toLowerCase()) });
     }
