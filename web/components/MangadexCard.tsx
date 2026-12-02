@@ -103,7 +103,7 @@ export function MangadexLanguages({ sources, onSaved, open: always = false }: {
   const chips = (
     <div id={panel} data-mangadex-langs>
       <div className="flex items-start justify-between gap-3">
-        <p className="min-w-0 max-w-prose text-[11px] leading-relaxed text-fog-400">
+        <p className="min-w-0 max-w-prose text-xs leading-relaxed text-fog-400">
           {tr('English is always on. Each language you add becomes its own source, such as MangaDex (ES-419), with its own Newest and Popular. Series you add from it are in that language.')}
         </p>
         <SaveState status={status} />
@@ -119,13 +119,13 @@ export function MangadexLanguages({ sources, onSaved, open: always = false }: {
               className={`chip whitespace-nowrap text-xs disabled:cursor-default ${lit ? 'chip-active' : ''}`}>
               {lit && <span aria-hidden>✓</span>}
               {languageName(code)}
-              {always && <span className="text-[11px] opacity-75">· {tr('always on')}</span>}
+              {always && <span className="text-xs opacity-75">· {tr('always on')}</span>}
             </button>
           );
         })}
-        {!data && <span className="text-[11px] text-fog-500">{tr('Loading…')}</span>}
+        {!data && <span className="text-xs text-fog-500">{tr('Loading…')}</span>}
       </div>
-      <p className="mt-2 max-w-prose text-[11px] leading-relaxed text-fog-500">
+      <p className="mt-2 max-w-prose text-xs leading-relaxed text-fog-500">
         {tr('All MangaDex sources share one rate limit: when MangaDex asks Uchiyomi to slow down, every language waits.')}
         {' '}{tr('Languages apply to everyone on this server.')}
       </p>
@@ -157,7 +157,7 @@ export function MangadexLanguages({ sources, onSaved, open: always = false }: {
         className="group flex w-full min-w-0 items-center gap-3 py-3 text-start">
         <span className="min-w-0 flex-1">
           <span className="block text-sm text-fog-100">{tr('MangaDex languages')}</span>
-          <span className="block truncate text-[11px] text-fog-500">{nameList(shown)}</span>
+          <span className="block truncate text-xs text-fog-500">{nameList(shown)}</span>
         </span>
         {/* Mirrored on the outer span and turned on the inner one: both on one pointed it up in Arabic. */}
         <span aria-hidden className="inline-grid shrink-0 text-fog-500 group-hover:text-fog-200 rtl:-scale-x-100">
@@ -231,7 +231,7 @@ export function SiteLanguage({ siteId, lang, onSaved }: { siteId: string; lang: 
   return (
     <section aria-label={tr('Language')} className="border-t border-ink-800/70 pt-3" data-source-language>
       <div className="flex items-center justify-between gap-2">
-        <label htmlFor={id} className="text-[11px] font-semibold uppercase tracking-wider text-fog-500 rtl:tracking-normal">{tr('Language')}</label>
+        <label htmlFor={id} className="text-xs font-semibold uppercase tracking-wider text-fog-500 rtl:tracking-normal">{tr('Language')}</label>
         <SaveState status={status} />
       </div>
       <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -240,7 +240,7 @@ export function SiteLanguage({ siteId, lang, onSaved }: { siteId: string; lang: 
         </select>
         {!lang && picked === null && <span className="text-[12px] text-fog-500" data-source-language-default>{tr('The site doesn’t say, so this is your default')}</span>}
       </div>
-      <p className="mt-1.5 max-w-prose text-[11px] leading-relaxed text-fog-500">
+      <p className="mt-1.5 max-w-prose text-xs leading-relaxed text-fog-500">
         {tr('Series in another language never follow this site automatically, and never take its chapters.')}
       </p>
     </section>

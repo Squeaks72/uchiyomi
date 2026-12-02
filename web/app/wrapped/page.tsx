@@ -138,7 +138,7 @@ function Wrapped() {
           {(data?.byMonth ?? Array(12).fill(0)).map((v, i) => (
             <div key={i} className="flex flex-1 flex-col items-center gap-1">
               <div className="w-full rounded-t bg-accent/70" style={{ height: `${(v / maxM) * 100}%`, minHeight: 2 }} />
-              <span className="text-[11px] text-fog-500">{MON[i]}</span>
+              <span className="text-xs text-fog-500">{MON[i]}</span>
             </div>
           ))}
         </div>

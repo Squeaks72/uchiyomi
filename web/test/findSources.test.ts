@@ -455,7 +455,7 @@ test("Server tasks: a series title is cut at its own end, whatever the page's di
   // has its own direction. Reintroduce the old line: "the title is cut by the line"; drop a dir="auto": its line is named.
   const view = code(read('components/ServerDownloadsView.tsx'));
   const task = slice(view, 'function TaskRow(', 'function CameInTile(');
-  assert.match(task, /<p className="mt-0\.5 flex min-w-0 text-\[11px\] text-fog-400" data-task-now>\s*<span className="shrink-0 whitespace-pre">\{nowBefore\}<\/span>\s*<bdi dir="auto" className="block min-w-0 truncate">\{r\.current\.title\}<\/bdi>/,
+  assert.match(task, /<p className="mt-0\.5 flex min-w-0 text-xs text-fog-400" data-task-now>\s*<span className="shrink-0 whitespace-pre">\{nowBefore\}<\/span>\s*<bdi dir="auto" className="block min-w-0 truncate">\{r\.current\.title\}<\/bdi>/,
     'the title is cut by the line');
   assert.doesNotMatch(task, /truncate[^"]*">\{nowBefore\}/, 'the title is cut by the line');
   for (const [file, src] of [['ServerDownloadsView.tsx', view], ['ArchiveQueue.tsx', code(read('components/ArchiveQueue.tsx'))]] as const) {

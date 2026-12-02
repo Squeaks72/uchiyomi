@@ -83,7 +83,7 @@ export function ExtensionSettings({ target, onClose }: { target: SettingsTarget;
   return createPortal(
     <Sheet title={tr('{name} settings', { name })} onClose={onClose} overBottomNav
       footer={
-        <p className="pb-1 text-[11px] leading-relaxed text-fog-500" data-ext-settings-footer>
+        <p className="pb-1 text-xs leading-relaxed text-fog-500" data-ext-settings-footer>
           {tr('These are the extension’s own settings, the same ones Mihon shows; they apply to every series from this source.')}
         </p>
       }>
@@ -156,7 +156,7 @@ export function ExtensionSettingsBody({ sourceId, onSourceId, note = false }: {
           <select value={sourceId} onChange={(e) => { setPending(null); onSourceId(e.target.value); }} disabled={!!saving || !!pending} className="field w-full min-w-0" data-ext-settings-for>
             {siblings.map((s) => <option key={s.id} value={s.id}>{extSourceOptionLabel(s, sites)}</option>)}
           </select>
-          <span className="mt-1 block text-[11px] leading-relaxed text-fog-500">{sites ? tr('Each source keeps its own settings.') : tr('Each language keeps its own settings.')}</span>
+          <span className="mt-1 block text-xs leading-relaxed text-fog-500">{sites ? tr('Each source keeps its own settings.') : tr('Each language keeps its own settings.')}</span>
         </label>
       )}
 
@@ -177,8 +177,8 @@ export function ExtensionSettingsBody({ sourceId, onSourceId, note = false }: {
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0 flex-1">
                   <p className="text-sm text-fog-100">{p.title || p.key}</p>
-                  {summary && <p className="mt-0.5 text-[11px] leading-relaxed text-fog-500">{summary}</p>}
-                  {!p.enabled && <p className="mt-0.5 text-[11px] text-fog-500">{tr('Not available in this version of the extension.')}</p>}
+                  {summary && <p className="mt-0.5 text-xs leading-relaxed text-fog-500">{summary}</p>}
+                  {!p.enabled && <p className="mt-0.5 text-xs text-fog-500">{tr('Not available in this version of the extension.')}</p>}
                 </div>
                 {control === 'switch' && (
                   <Switch on={p.value === true} disabled={off} label={p.title || p.key} onChange={(v) => change(p, v)} />
@@ -209,7 +209,7 @@ export function ExtensionSettingsBody({ sourceId, onSourceId, note = false }: {
                 const dirty = draft !== (typeof p.value === 'string' ? p.value : '');
                 return (
                   <div className="mt-2">
-                    {p.dialogMessage && <p className="mb-1 text-[11px] text-fog-500">{p.dialogMessage}</p>}
+                    {p.dialogMessage && <p className="mb-1 text-xs text-fog-500">{p.dialogMessage}</p>}
                     <div className="flex gap-2">
                       <input value={draft} disabled={off} aria-label={p.dialogTitle || p.title || p.key} maxLength={2000}
                         onChange={(e) => setTexts((t) => ({ ...t, [p.key]: e.target.value }))}
@@ -227,7 +227,7 @@ export function ExtensionSettingsBody({ sourceId, onSourceId, note = false }: {
               {/* The warning sits in the row it is about, before anyone touches the control: a text block with an
                   amber start-edge rule, not a badge. */}
               {p.numbering && (
-                <div className="mt-2 border-s-2 border-amber-400/70 bg-amber-500/10 py-1.5 pe-2 ps-2.5 text-[11px] leading-relaxed text-amber-100" data-renumber-warning>
+                <div className="mt-2 border-s-2 border-amber-400/70 bg-amber-500/10 py-1.5 pe-2 ps-2.5 text-xs leading-relaxed text-amber-100" data-renumber-warning>
                   {(() => {
                     // "This source", not {source}: the sheet is about one, and a name the engine did not send read
                     // "from  that uses". "Its numbers" read as posting order's too (i18n pass 2). One string with
@@ -249,7 +249,7 @@ export function ExtensionSettingsBody({ sourceId, onSourceId, note = false }: {
                   <p className="text-xs text-fog-100">
                     {data!.renumbers === 1 ? tr('Renumber 1 series?') : tr('Renumber {n} series?', { n: data!.renumbers })}
                   </p>
-                  <p className="mt-0.5 text-[11px] text-fog-400">{tr('Nothing is renamed until you confirm each one on its series page.')}</p>
+                  <p className="mt-0.5 text-xs text-fog-400">{tr('Nothing is renamed until you confirm each one on its series page.')}</p>
                   <div className="mt-2 flex flex-wrap gap-2">
                     <button type="button" onClick={() => void send(p, pending.value)} className="btn-key btn-key-primary">{tr('Change it')}</button>
                     <button type="button" onClick={() => setPending(null)} className="btn-key">{tr('Cancel')}</button>
@@ -261,7 +261,7 @@ export function ExtensionSettingsBody({ sourceId, onSourceId, note = false }: {
         })}
       </div>
       {note && data && (
-        <p className="pt-2 text-[11px] leading-relaxed text-fog-500" data-ext-settings-footer>
+        <p className="pt-2 text-xs leading-relaxed text-fog-500" data-ext-settings-footer>
           {tr('These are the extension’s own settings, the same ones Mihon shows; they apply to every series from this source.')}
         </p>
       )}

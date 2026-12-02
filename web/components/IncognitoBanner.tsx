@@ -34,11 +34,11 @@ export function IncognitoBanner() {
   const toast = useToast();
   if (!on) return null;
   return (
-    <div data-incognito-banner className="flex items-center justify-center gap-2 bg-ink-800 px-4 py-1.5 text-[11px] text-fog-300 lg:ps-[calc(var(--rail-w)+1rem)]">
+    <div data-incognito-banner className="flex items-center justify-center gap-2 bg-ink-800 px-4 py-1.5 text-xs text-fog-300 lg:ps-[calc(var(--rail-w)+1rem)]">
       <IcEyeOff width={12} height={12} aria-hidden className="shrink-0" />
       <span className="min-w-0">{tr('Incognito reading is on: what you read is not recorded.')}</span>
       <button type="button" onClick={() => { set(false).catch(() => toast(tr('Could not save'), 'error')); }}
-        className="btn-key h-6 shrink-0 px-2 text-[11px]" data-incognito-off>{tr('Turn off')}</button>
+        className="btn-key h-6 shrink-0 px-2 text-xs" data-incognito-off>{tr('Turn off')}</button>
     </div>
   );
 }
@@ -48,7 +48,7 @@ export function IncognitoTag() {
   const { on } = useIncognito();
   if (!on) return null;
   return (
-    <span data-incognito-tag className="inline-flex shrink-0 items-center gap-1 rounded-[4px] border border-white/25 bg-black/45 px-1.5 text-[10px] font-semibold leading-5 text-white backdrop-blur">
+    <span data-incognito-tag className="inline-flex shrink-0 items-center gap-1 rounded-[4px] border border-white/25 bg-black/45 px-1.5 text-xs font-semibold leading-5 text-white backdrop-blur">
       <IcEyeOff width={11} height={11} aria-hidden />{tr('Incognito')}
     </span>
   );

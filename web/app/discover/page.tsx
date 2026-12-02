@@ -668,7 +668,7 @@ function DiscoverInner() {
             {tr('Creator searches only ask sources that support author and artist filters.')}
           </p>
         )}
-        <p className="mt-3 max-w-prose text-[11px] text-fog-500">
+        <p className="mt-3 max-w-prose text-xs text-fog-500">
           {tr('Manual AniList actions can contact AniList even when automatic lookups are off.')}
         </p>
       </header>
@@ -737,24 +737,24 @@ function DiscoverInner() {
                 {j.status === 'downloading' ? (
                   <>
                     <div className="mt-2"><ProgressBar value={j.total ? j.done / j.total : 0.02} /></div>
-                    <p className="mt-1 text-[11px] tabular-nums text-fog-500">{j.done}/{j.total}</p>
+                    <p className="mt-1 text-xs tabular-nums text-fog-500">{j.done}/{j.total}</p>
                   </>
                 ) : j.status === 'error' ? (
                   // `reason` is now written when a job fails and names the source and how far it got. This
                   // line used to show the same sentence whatever had actually happened.
                   // A download killed by a rate-limit used to vanish from this strip entirely, taking its
                   // reason with it: the row was filtered to `downloading` and `reason` was never declared.
-                  <p dir="auto" className="mt-1 text-[11px] text-amber-300">{reasonText(j) || tr('Fetch stopped. Try another source or wait.')}</p>
+                  <p dir="auto" className="mt-1 text-xs text-amber-300">{reasonText(j) || tr('Fetch stopped. Try another source or wait.')}</p>
                 ) : j.cancelled ? (
                   // Stopped by its Cancel (#82): `done`, but "Fetched" in emerald would claim the whole run landed.
-                  <p dir="auto" className="mt-1 text-[11px] text-fog-400">{reasonText(j) || tr('Cancelled; what landed is kept.')}</p>
+                  <p dir="auto" className="mt-1 text-xs text-fog-400">{reasonText(j) || tr('Cancelled; what landed is kept.')}</p>
                 ) : j.total === 0 && j.autoFollow ? (
                   // A "Nothing yet" add that asked for the other sources leaves a card with no chapters on it,
                   // only the judgement: it is not a fetch and must not read as one. "Fetched" in emerald sat
                   // under the series a person had just declined to fetch, for five minutes.
-                  <p className="mt-1 text-[11px] text-fog-500">{j.autoFollow.done ? tr('Checked other sources') : tr('Checking other sources…')}</p>
+                  <p className="mt-1 text-xs text-fog-500">{j.autoFollow.done ? tr('Checked other sources') : tr('Checking other sources…')}</p>
                 ) : (
-                  <p className="mt-1 text-[11px] text-emerald-400">{tr('Fetched')}</p>
+                  <p className="mt-1 text-xs text-emerald-400">{tr('Fetched')}</p>
                 )}
               </>
             );

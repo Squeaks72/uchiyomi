@@ -118,7 +118,7 @@ export default function HistoryPage() {
                       <Link href={`/series/?id=${r.series_id}`} className="block truncate text-sm font-medium text-fog-100">
                         {r.series_title || tr('Unknown series')}
                       </Link>
-                      <p className="truncate text-[11px] text-fog-500">
+                      <p className="truncate text-xs text-fog-500">
                         {r.book_title}
                         <span className="text-fog-600"> · {relativeTime(r.created_at)}</span>
                         {r.completed

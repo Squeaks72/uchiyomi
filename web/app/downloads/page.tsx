@@ -114,7 +114,7 @@ export default function DownloadsPage() {
             <div className="h-1.5 overflow-hidden rounded-[2px] bg-ink-700">
               <div className="h-full bg-accent" style={{ width: `${Math.min(100, (usage.usage / usage.quota) * 100)}%` }} />
             </div>
-            <p className="mt-1 text-[11px] text-fog-500">{tr('{used} of {total} device storage used', { used: bytes(usage.usage), total: bytes(usage.quota) })}</p>
+            <p className="mt-1 text-xs text-fog-500">{tr('{used} of {total} device storage used', { used: bytes(usage.usage), total: bytes(usage.quota) })}</p>
           </div>
         )}
       </header>

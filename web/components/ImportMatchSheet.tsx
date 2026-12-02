@@ -74,17 +74,17 @@ function MiniCard({ label, title, coverUrl, sourceId, sourceLabel, count, loadin
         <Img src={coverUrl ? sourceCover(sourceId, coverUrl) : ''} alt="" fallbackSrc={coverUrl || undefined}
           className="h-16 w-11 shrink-0 rounded" />
         <div className="min-w-0 flex-1">
-          <p className="text-[10px] font-semibold uppercase tracking-wider text-fog-500">{label}</p>
+          <p className="text-xs font-semibold uppercase tracking-wider text-fog-500">{label}</p>
           <p className="line-clamp-2 text-sm text-fog-100" dir="auto">{title}</p>
-          {author && <p className="line-clamp-2 text-[11px] text-fog-400" dir="auto">{tr('by {author}', { author })}</p>}
-          <p className="truncate text-[11px] text-fog-400">
+          {author && <p className="line-clamp-2 text-xs text-fog-400" dir="auto">{tr('by {author}', { author })}</p>}
+          <p className="truncate text-xs text-fog-400">
             {sourceLabel}{loading ? ` · ${tr('checking…')}` : count != null ? ` · ${bookCountText(count)}` : ''}
           </p>
-          {preview?.facts && <p className="truncate text-[11px] text-fog-500">{preview.facts}</p>}
+          {preview?.facts && <p className="truncate text-xs text-fog-500">{preview.facts}</p>}
         </div>
       </div>
       {preview?.summary && (
-        <div className="mt-1.5 text-[11px] leading-relaxed text-fog-400">
+        <div className="mt-1.5 text-xs leading-relaxed text-fog-400">
           <p ref={textRef} className={open ? 'max-h-40 overflow-y-auto' : 'line-clamp-2'} data-lenis-prevent>{preview.summary}</p>
           {(cut || open) && (
             <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} className="text-accent">
@@ -207,14 +207,14 @@ export function ImportMatchSheet({ batchId, candidate, onClose, origin }: {
     <div className="space-y-2">
       {/* Long descriptions must not consume the result list or push the confirmation buttons off screen. */}
       <div className="max-h-[32svh] space-y-2 overflow-y-auto overscroll-contain" data-lenis-prevent data-match-comparison>
-      {provenance && <p className="text-[11px] text-fog-400" data-import-provenance>{provenance}</p>}
-      {trackerRows.map((link,i)=><p key={i} className="text-[11px] text-fog-400">{trackerProgressLine(link.provider,link.progress,origin==='backup')}</p>)}
+      {provenance && <p className="text-xs text-fog-400" data-import-provenance>{provenance}</p>}
+      {trackerRows.map((link,i)=><p key={i} className="text-xs text-fog-400">{trackerProgressLine(link.provider,link.progress,origin==='backup')}</p>)}
       {candidate.match_source && candidate.match_source_id ? (
         <MiniCard label={tr('Currently selected')} title={candidate.match_title || candidate.backup_title}
           coverUrl={candidate.match_cover} sourceId={candidate.match_source!} sourceLabel={sourceName(candidate.match_source)}
           count={currentDetail.data?.count} loading={currentDetail.isFetching} preview={matchPreview(currentDetail.data)} author={currentDetail.data?.author} />
       ) : (
-        <div className="rounded-xl border border-dashed border-ink-700 px-3 py-2.5 text-center text-[11px] text-fog-500">
+        <div className="rounded-xl border border-dashed border-ink-700 px-3 py-2.5 text-center text-xs text-fog-500">
           {candidate.decision === 'skip' ? tr('Skipped — nothing will be imported for this title.') : tr('No match yet — pick one from the search results.')}
         </div>
       )}
@@ -225,7 +225,7 @@ export function ImportMatchSheet({ batchId, candidate, onClose, origin }: {
             sourceId={pending.source} sourceLabel={sourceName(pending.source)}
             count={pendingDetail.data?.count} loading={pendingDetail.isFetching} preview={matchPreview(pendingDetail.data)} author={pendingDetail.data?.author} />
           {delta != null && (
-            <p className={`text-center text-[11px] ${delta === 0 ? 'text-fog-500' : delta > 0 ? 'text-emerald-400' : 'text-amber-400'}`}>
+            <p className={`text-center text-xs ${delta === 0 ? 'text-fog-500' : delta > 0 ? 'text-emerald-400' : 'text-amber-400'}`}>
               {delta === 0 ? tr('Same chapter count as the current pick')
                 : delta === 1 ? tr('+1 chapter vs the current pick')
                 : delta > 0 ? tr('+{n} chapters vs the current pick', { n: delta })
@@ -285,7 +285,7 @@ export function ImportMatchSheet({ batchId, candidate, onClose, origin }: {
             </button>
           )}
         </div>
-        {!!candidate.alt_titles?.length && <div className="mt-2 flex flex-wrap gap-1" data-import-alternates>{[candidate.backup_title,...candidate.alt_titles].map(title=><button key={title} type="button" onClick={()=>setTerm(title)} className="chip max-w-full truncate text-[11px]" dir="auto">{title}</button>)}</div>}
+        {!!candidate.alt_titles?.length && <div className="mt-2 flex flex-wrap gap-1" data-import-alternates>{[candidate.backup_title,...candidate.alt_titles].map(title=><button key={title} type="button" onClick={()=>setTerm(title)} className="chip max-w-full truncate text-xs" dir="auto">{title}</button>)}</div>}
       </div>
 
       {/* Who the search is still waiting on (#353): the rails below fill in as they answer. Polite, so a screen reader
@@ -352,7 +352,7 @@ export function ImportMatchSheet({ batchId, candidate, onClose, origin }: {
                           </span>
                         )}
                       </span>
-                      <p className="mt-1 line-clamp-2 text-[11px] leading-tight text-fog-300">{r.title}</p>
+                      <p className="mt-1 line-clamp-2 text-xs leading-tight text-fog-300">{r.title}</p>
                     </button>
                   );
                 })}

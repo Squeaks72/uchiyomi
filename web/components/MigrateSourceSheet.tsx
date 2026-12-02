@@ -169,30 +169,30 @@ export function MigrateSourceSheet({ id, title, attached, mainId, listed, colore
         <Img src={pick.coverUrl ? sourceCover(pick.source, pick.coverUrl) : ''} alt="" fallbackSrc={pick.coverUrl || undefined} className="h-16 w-11 shrink-0 rounded" />
         <div className="min-w-0 flex-1">
           <p className="line-clamp-2 text-sm text-fog-100" dir="auto">{pick.title}</p>
-          {detail.data?.author && <p className="line-clamp-2 text-[11px] text-fog-400" dir="auto">{tr('by {author}', { author: detail.data.author })}</p>}
-          {preview.facts && <p className="truncate text-[11px] text-fog-500">{preview.facts}</p>}
-          <p className="truncate text-[11px] text-fog-400">
+          {detail.data?.author && <p className="line-clamp-2 text-xs text-fog-400" dir="auto">{tr('by {author}', { author: detail.data.author })}</p>}
+          {preview.facts && <p className="truncate text-xs text-fog-500">{preview.facts}</p>}
+          <p className="truncate text-xs text-fog-400">
             {pick.name}{detail.isFetching ? ` · ${tr('checking…')}` : detail.data ? ` · ${bookCountText(detail.data.count)}` : ''}
           </p>
           {delta != null && listed != null && (
-            <p className={`text-[11px] ${delta >= 0 ? 'text-emerald-400' : 'text-amber-400'}`}>
+            <p className={`text-xs ${delta >= 0 ? 'text-emerald-400' : 'text-amber-400'}`}>
               {tr('This series lists {n} now', { n: listed })}
             </p>
           )}
         </div>
       </div>
-      {preview.summary && <details key={`${pick.source}:${pick.sourceId}`} className="text-[11px] leading-relaxed text-fog-400">
+      {preview.summary && <details key={`${pick.source}:${pick.sourceId}`} className="text-xs leading-relaxed text-fog-400">
         <summary className="cursor-pointer text-accent">{tr('More')}</summary>
         <p className="max-h-32 overflow-y-auto" data-lenis-prevent>{preview.summary}</p>
       </details>}
-      {refusal && <p role="alert" className="text-[11px] leading-relaxed text-amber-300" data-migrate-refusal>{refusal}</p>}
+      {refusal && <p role="alert" className="text-xs leading-relaxed text-amber-300" data-migrate-refusal>{refusal}</p>}
       {differs && (
         <button type="button" onClick={() => act(differs, true)} disabled={busy} className="btn-key w-full" data-migrate-anyway>
           {tr('Attach anyway')}
         </button>
       )}
       {!colored && buttons.main && mainId && (
-        <label className="flex items-center gap-2 text-[11px] text-fog-400">
+        <label className="flex items-center gap-2 text-xs text-fog-400">
           <input type="checkbox" checked={keepOld} onChange={(e) => setKeepOld(e.target.checked)} className="pointer-coarse:size-5 pointer-coarse:shrink-0 accent-[rgb(var(--accent))]" />
           {tr('Keep the current main source as a backup')}
         </label>
@@ -232,7 +232,7 @@ export function MigrateSourceSheet({ id, title, attached, mainId, listed, colore
           <div className="mt-1.5 flex flex-wrap gap-1.5">
             {terms.map((t) => (
               <button key={t} type="button" onClick={() => setTerm(t)} aria-pressed={t === term.trim()}
-                className={`chip max-w-full truncate text-[11px] ${t === term.trim() ? 'chip-active' : ''}`}>{t}</button>
+                className={`chip max-w-full truncate text-xs ${t === term.trim() ? 'chip-active' : ''}`}>{t}</button>
             ))}
           </div>
         )}
@@ -247,7 +247,7 @@ export function MigrateSourceSheet({ id, title, attached, mainId, listed, colore
           </button>
           {choosing && (
             <div className="mt-2 rounded-xl border border-ink-700 bg-ink-900/40 p-2">
-              <div className="mb-1 flex gap-3 px-1 text-[11px]">
+              <div className="mb-1 flex gap-3 px-1 text-xs">
                 <button type="button" onClick={() => setSelected(allIds)} className="text-accent pointer-coarse:px-1 pointer-coarse:py-2" data-migrate-sources-all>{tr('Select all')}</button>
                 <button type="button" onClick={() => setSelected([])} className="text-accent pointer-coarse:px-1 pointer-coarse:py-2" data-migrate-sources-none>{tr('Select none')}</button>
               </div>
@@ -262,7 +262,7 @@ export function MigrateSourceSheet({ id, title, attached, mainId, listed, colore
                 ))}
               </div>
               {selected && selected.length === 0 && (
-                <p className="px-1 pt-1 text-[11px] text-amber-300">{tr('Pick at least one source to search them; searching all for now.')}</p>
+                <p className="px-1 pt-1 text-xs text-amber-300">{tr('Pick at least one source to search them; searching all for now.')}</p>
               )}
             </div>
           )}
@@ -312,7 +312,7 @@ export function MigrateSourceSheet({ id, title, attached, mainId, listed, colore
                           className={`aspect-[2/3] w-24 rounded-lg border ${selected ? 'border-accent ring-2 ring-accent' : 'border-ink-700'}`} />
                         {selected && <span className="absolute end-1 top-1 grid size-5 place-items-center rounded-full bg-accent text-black"><IcCheck aria-hidden width={12} height={12} /></span>}
                       </span>
-                      <p className="mt-1 line-clamp-2 text-[11px] leading-tight text-fog-300" dir="auto">{r.title}</p>
+                      <p className="mt-1 line-clamp-2 text-xs leading-tight text-fog-300" dir="auto">{r.title}</p>
                     </button>
                   );
                 })}
@@ -329,6 +329,6 @@ export function MigrateSourceSheet({ id, title, attached, mainId, listed, colore
 /** A source the series already uses, marked as a squared tag (no capsules for statuses: noPills.test.ts). */
 function Marker({ main }: { main: boolean }) {
   return main
-    ? <span className="shrink-0 rounded-[4px] border border-accent/40 px-1.5 text-[10px] leading-4 text-accent pointer-coarse:text-[11px]">{tr('main')}</span>
-    : <span className="shrink-0 rounded-[4px] border border-ink-700 px-1.5 text-[10px] leading-4 text-fog-300 pointer-coarse:text-[11px]">{tr('attached')}</span>;
+    ? <span className="shrink-0 rounded-[4px] border border-accent/40 px-1.5 text-xs leading-4 text-accent">{tr('main')}</span>
+    : <span className="shrink-0 rounded-[4px] border border-ink-700 px-1.5 text-xs leading-4 text-fog-300">{tr('attached')}</span>;
 }

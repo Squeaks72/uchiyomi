@@ -98,7 +98,7 @@ function AskView({ sourceId, name, fr, slot, refusal, onClose }: {
       footer={
         <div className="flex flex-wrap items-center justify-end gap-2 pb-1">
           {(busy || refusal) && (
-            <p role="status" className="me-auto min-w-0 flex-1 basis-48 text-[11px] leading-snug text-amber-300/90" data-replace-busy>{busy ? busyLine() : refusal}</p>
+            <p role="status" className="me-auto min-w-0 flex-1 basis-48 text-xs leading-snug text-amber-300/90" data-replace-busy>{busy ? busyLine() : refusal}</p>
           )}
           <button type="button" onClick={onClose} className="btn-key" data-replace-cancel>{tr('Cancel')}</button>
           <button type="button" onClick={start} disabled={!p || p.main === 0 || busy || !fr} className="btn-key btn-key-primary" data-replace-start>
@@ -115,7 +115,7 @@ function AskView({ sourceId, name, fr, slot, refusal, onClose }: {
             {lines.map((l, i) => (
               <li key={l.kind} data-replace-line={l.kind} data-n={l.n ?? undefined} className="flex items-start gap-3 text-[13px] leading-snug text-fog-200">
                 {/* A circle, equal sides and no padding: a number, never a capsule. */}
-                <span aria-hidden className="mt-px grid h-5 w-5 shrink-0 place-items-center rounded-full bg-accent-soft text-[11px] font-semibold tabular-nums text-accent">
+                <span aria-hidden className="mt-px grid h-5 w-5 shrink-0 place-items-center rounded-full bg-accent-soft text-xs font-semibold tabular-nums text-accent">
                   {numberText(i + 1)}
                 </span>
                 <span className="min-w-0">{l.text}</span>
@@ -136,7 +136,7 @@ function AskView({ sourceId, name, fr, slot, refusal, onClose }: {
                 className="mt-0.5 h-4 w-4 shrink-0 pointer-coarse:size-5 accent-[rgb(var(--accent))]" data-replace-review />
               <span className="min-w-0">
                 {tr('Let me review each match first')}
-                {review && <span className="mt-0.5 block text-[11px] leading-relaxed text-fog-500">{tr('Nothing moves until you choose: each series’ match waits in the results, with Make main.')}</span>}
+                {review && <span className="mt-0.5 block text-xs leading-relaxed text-fog-500">{tr('Nothing moves until you choose: each series’ match waits in the results, with Make main.')}</span>}
               </span>
             </label>
           </fieldset>
@@ -239,7 +239,7 @@ function RunView({ sourceId, name, fr, slot, live, onClose, onResults, onAgain }
 function Count({ id, n, label, tone }: { id: string; n: number; label: string; tone: string }) {
   return (
     <div className="flex min-w-0 flex-col-reverse" data-replace-count={id}>
-      <dt className="mt-0.5 text-[11px] leading-tight text-fog-500">{label}</dt>
+      <dt className="mt-0.5 text-xs leading-tight text-fog-500">{label}</dt>
       <dd className={`font-display text-2xl font-semibold tabular-nums ${tone}`}>{numberText(n)}</dd>
     </div>
   );
@@ -255,14 +255,14 @@ function RunRow({ r }: { r: FindResult }) {
           ? <bdi dir="auto" className="min-w-0 truncate text-[13px] text-fog-100">{r.title}</bdi>
           : <span className="min-w-0 truncate text-[13px] text-fog-500">{tr('Hidden by the 18+ filter')}</span>}
         {r.promoted && (
-          <span className="shrink-0 rounded-[4px] bg-ink-800 px-1.5 text-[11px] font-semibold leading-4 text-fog-400">
+          <span className="shrink-0 rounded-[4px] bg-ink-800 px-1.5 text-xs font-semibold leading-4 text-fog-400">
             {/* The row's own words, singular: "Moved" and "New source found" are the counts' (plural in es, fr and pt-BR). */}
             {r.promoted.via === 'search' ? tr('Found by searching') : tr('A source it already follows')}
           </span>
         )}
       </p>
       {r.promoted ? (
-        <p className="mt-0.5 text-[11px] text-fog-400">
+        <p className="mt-0.5 text-xs text-fog-400">
           {/* Read out as a sentence; drawn as "from → to", the arrow pointing the reading way (the other way in Arabic). */}
           <span className="sr-only">{tr('From {from} to {to}', { from: `\u2068${r.promoted.fromName}\u2069`, to: `\u2068${r.promoted.toName}\u2069` })}</span>
           <span aria-hidden className="flex min-w-0 items-center gap-1.5">
@@ -272,7 +272,7 @@ function RunRow({ r }: { r: FindResult }) {
           </span>
         </p>
       ) : (
-        <p className="mt-0.5 text-[11px] leading-relaxed text-fog-500">{state === 'review' ? tr('To review') : findWhyLine(r.why)}</p>
+        <p className="mt-0.5 text-xs leading-relaxed text-fog-500">{state === 'review' ? tr('To review') : findWhyLine(r.why)}</p>
       )}
     </li>
   );

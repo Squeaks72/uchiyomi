@@ -103,7 +103,7 @@ function Menu({ items, at, label, onClose }: { items: MenuItem[]; at: At; label:
         {items.map((it, k) => (
           <Fragment key={k}>
             {it.heading && (
-              <div role="presentation" className={`px-3.5 pb-1 pt-2.5 text-[11px] font-medium text-fog-500 ${k > 0 ? 'border-t border-ink-800' : ''}`}>
+              <div role="presentation" className={`px-3.5 pb-1 pt-2.5 text-xs font-medium text-fog-500 ${k > 0 ? 'border-t border-ink-800' : ''}`}>
                 {it.heading}
               </div>
             )}

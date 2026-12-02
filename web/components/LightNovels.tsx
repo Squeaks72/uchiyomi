@@ -96,7 +96,7 @@ function NovelList({ data, seriesId }: { data: NovelAnswer; seriesId: string }) 
               </div>
               <div className="min-w-0 flex-1">
                 <p dir="auto" className="line-clamp-2 text-sm font-medium leading-snug text-fog-100">{n.title}</p>
-                <p className="mt-0.5 text-[11px] text-fog-500">
+                <p className="mt-0.5 text-xs text-fog-500">
                   {[rel >= 0 ? tr(REL_LABELS[rel]) : '', n.status ? statusText(n.status) : '', n.score ? `★ ${(n.score / 10).toFixed(1)}` : ''].filter(Boolean).join(' · ')}
                 </p>
                 <div className="mt-2 flex flex-wrap items-center gap-2">
@@ -105,11 +105,11 @@ function NovelList({ data, seriesId }: { data: NovelAnswer; seriesId: string }) 
                       {tr('Open in BookOrbit')}{n.held!.volumes > 1 ? ` · ${tr('{n} volumes', { n: n.held!.volumes })}` : ''}
                     </a>
                   ) : (
-                    <span className="text-[11px] text-fog-500">{data.bookorbit ? tr('Not in BookOrbit yet') : tr('BookOrbit is not linked')}</span>
+                    <span className="text-xs text-fog-500">{data.bookorbit ? tr('Not in BookOrbit yet') : tr('BookOrbit is not linked')}</span>
                   )}
-                  {n.anilistId && <a href={`https://anilist.co/manga/${n.anilistId}`} target="_blank" rel="noopener noreferrer" className="text-[11px] text-fog-400 hover:text-fog-100">AniList</a>}
+                  {n.anilistId && <a href={`https://anilist.co/manga/${n.anilistId}`} target="_blank" rel="noopener noreferrer" className="text-xs text-fog-400 hover:text-fog-100">AniList</a>}
                   {data.canEdit && n.manual && n.held && (
-                    <button type="button" onClick={() => void link(n.held!.id, false)} className="text-[11px] text-fog-500 hover:text-fog-100" data-novel-detach>{tr('Detach')}</button>
+                    <button type="button" onClick={() => void link(n.held!.id, false)} className="text-xs text-fog-500 hover:text-fog-100" data-novel-detach>{tr('Detach')}</button>
                   )}
                 </div>
               </div>
@@ -141,11 +141,11 @@ function AttachSearch({ onPick, onCancel }: { onPick: (boSeriesId: number) => vo
           {(data?.content ?? []).map((s) => (
             <li key={s.id} className="flex items-center gap-2 py-2">
               <span dir="auto" className="min-w-0 flex-1 truncate text-sm text-fog-100">{s.name}</span>
-              <span className="shrink-0 text-[11px] text-fog-500">{s.volumes > 1 ? tr('{n} volumes', { n: s.volumes }) : tr('1 volume')}</span>
+              <span className="shrink-0 text-xs text-fog-500">{s.volumes > 1 ? tr('{n} volumes', { n: s.volumes }) : tr('1 volume')}</span>
               <button type="button" onClick={() => onPick(s.id)} className="btn-key text-xs">{tr('Attach')}</button>
             </li>
           ))}
-          {!isFetching && data && !data.content.length && <li className="py-2 text-[11px] text-fog-500">{tr('No ebook series found')}</li>}
+          {!isFetching && data && !data.content.length && <li className="py-2 text-xs text-fog-500">{tr('No ebook series found')}</li>}
         </ul>
       )}
     </div>

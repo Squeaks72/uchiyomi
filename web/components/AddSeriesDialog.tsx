@@ -562,18 +562,18 @@ export function AddSeriesDialog({ seed, sources, mayFollow, onClose, onAdded }: 
     // The three answers this add acted on, and so the three the server may have judged candidates for.
     const fresh = !!done.started || !!done.nothing || !!done.alreadyHere;
     const followBlock = (() => {
-      if (seed.kind === 'result') return <p className="text-start text-[11px] text-fog-500">{tr('Other sources: Find missing chapters on the series page.')}</p>;
+      if (seed.kind === 'result') return <p className="text-start text-xs text-fog-500">{tr('Other sources: Find missing chapters on the series page.')}</p>;
       if (!offered || !fresh) return null;
       // A member never had the switch, so there are no results to show and nothing was "checked": one dim
       // line naming who can, and where.
-      if (!mayFollow) return <p className="text-start text-[11px] text-fog-500">{tr('Other sources: an admin can follow them from Sources & translations.')}</p>;
-      if (others.length === 0) return <p className="text-start text-[11px] text-fog-500">{tr('None of the other sources checked lists this title.')}</p>;
+      if (!mayFollow) return <p className="text-start text-xs text-fog-500">{tr('Other sources: an admin can follow them from Sources & translations.')}</p>;
+      if (others.length === 0) return <p className="text-start text-xs text-fog-500">{tr('None of the other sources checked lists this title.')}</p>;
       if (!sentFollow) return null;
       if (!af || !af.done) {
         // A download that died before its listing existed has no judgement to wait for.
         if (job?.status === 'error') return null;
         return (
-          <p role="status" className="text-start text-[11px] text-fog-500" data-auto-follow="checking">
+          <p role="status" className="text-start text-xs text-fog-500" data-auto-follow="checking">
             {sentFollow === 1
               ? tr('Checking this source…')
               : tr('Checking {n} sources — this can take a minute. You can close this; anything followed shows under Sources & translations.', { n: sentFollow })}
@@ -584,7 +584,7 @@ export function AddSeriesDialog({ seed, sources, mayFollow, onClose, onAdded }: 
       const followed = af.results.filter((r) => r.followed).length;
       const m = af.results.length;
       return (
-        <div role="status" className="space-y-1 text-start text-[11px]" data-auto-follow="done">
+        <div role="status" className="space-y-1 text-start text-xs" data-auto-follow="done">
           {af.results.map((r) => (
             <p key={r.source} className={`break-words ${r.followed ? 'text-emerald-400' : 'text-fog-500'}`}>{autoFollowLine(r)}</p>
           ))}
@@ -611,7 +611,7 @@ export function AddSeriesDialog({ seed, sources, mayFollow, onClose, onAdded }: 
               {added ? tr('The {language} edition of {title}', { language: languageName(added.lang), title: done.title }) : done.title}
             </p>
             {unlinked && (
-              <p className="mt-1 text-[11px] leading-relaxed text-amber-300" data-edition-unlinked={unlinked}>
+              <p className="mt-1 text-xs leading-relaxed text-amber-300" data-edition-unlinked={unlinked}>
                 {unlinked === 'taken'
                   ? tr('It was added as a series of its own: another add took the {language} edition a moment earlier.', { language: languageName(added!.lang) })
                   : tr('It was added as a series of its own: the series it was an edition of is no longer in the library.')}
@@ -636,12 +636,12 @@ export function AddSeriesDialog({ seed, sources, mayFollow, onClose, onAdded }: 
                   and one that arrived short is saved with placeholders. Both are worth a line under the
                   counter while it runs, in the same words as the downloads pill. */}
               {jobNoteLines(job, (id) => offered?.find((p) => p.source === id)?.name ?? id).map((line, i) => (
-                <p key={i} className="text-start text-[11px] leading-relaxed text-fog-400" data-job-note>{line}</p>
+                <p key={i} className="text-start text-xs leading-relaxed text-fog-400" data-job-note>{line}</p>
               ))}
             </>
           )}
           {/* Where the rest went, when "Archive the rest slowly" was on. */}
-          {done.archive && <p className="text-start text-[11px] leading-relaxed text-fog-400" data-archive-outcome={done.archive}>{archiveAddLine(done.archive, !!done.nothing)}</p>}
+          {done.archive && <p className="text-start text-xs leading-relaxed text-fog-400" data-archive-outcome={done.archive}>{archiveAddLine(done.archive, !!done.nothing)}</p>}
           {followBlock}
           <ListChoiceField value={listChoice} onChange={(v) => { if (!listApplied.current) setListChoice(v); }} />
           <div className="flex gap-2">
@@ -681,19 +681,19 @@ export function AddSeriesDialog({ seed, sources, mayFollow, onClose, onAdded }: 
                 <button key={l.lang} type="button" onClick={() => setEdPick(l.lang)}
                   className="flex w-full items-center gap-3 px-2.5 py-2.5 text-start hover:bg-ink-800/60">
                   <span className="min-w-0 flex-1 truncate text-sm text-fog-100">{languageName(l.lang)}</span>
-                  <span className="shrink-0 text-[11px] text-fog-500">{l.sources.length === 1 ? tr('1 source') : tr('{n} sources', { n: l.sources.length })}</span>
+                  <span className="shrink-0 text-xs text-fog-500">{l.sources.length === 1 ? tr('1 source') : tr('{n} sources', { n: l.sources.length })}</span>
                 </button>
               ))}
               {c.unstated.length > 0 && (
                 <button type="button" onClick={() => setEdPick('unstated')}
                   className="flex w-full items-center gap-3 px-2.5 py-2.5 text-start hover:bg-ink-800/60">
                   <span className="min-w-0 flex-1 text-sm text-fog-300">{tr('Sources that do not say their language')}</span>
-                  <span className="shrink-0 text-[11px] text-fog-500">{c.unstated.length === 1 ? tr('1 source') : tr('{n} sources', { n: c.unstated.length })}</span>
+                  <span className="shrink-0 text-xs text-fog-500">{c.unstated.length === 1 ? tr('1 source') : tr('{n} sources', { n: c.unstated.length })}</span>
                 </button>
               )}
             </div>
             {/* The language wanted may be a MangaDex switch away, with others on already: an admin is told where. */}
-            {isAdmin && <Link href={MANGADEX_LANGUAGES_HREF} className="mt-3 inline-block text-[11px] text-fog-500 hover:text-accent">{tr('Turn on more MangaDex languages in Admin → Sources.')}</Link>}
+            {isAdmin && <Link href={MANGADEX_LANGUAGES_HREF} className="mt-3 inline-block text-xs text-fog-500 hover:text-accent">{tr('Turn on more MangaDex languages in Admin → Sources.')}</Link>}
           </>
         )}
       </Modal>
@@ -711,7 +711,7 @@ export function AddSeriesDialog({ seed, sources, mayFollow, onClose, onAdded }: 
         {edSeed && (
           <p className="-mt-2 mb-3 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-sm text-fog-400">
             <span dir="auto" className="min-w-0 truncate">{edSeed.title}</span>
-            <button type="button" onClick={() => setEdPick(null)} className="chip py-0.5 text-[11px]">{tr('Other languages')}</button>
+            <button type="button" onClick={() => setEdPick(null)} className="chip py-0.5 text-xs">{tr('Other languages')}</button>
           </p>
         )}
         {/* A card for a title the library holds in another language: which, and the way to it. */}
@@ -747,16 +747,16 @@ export function AddSeriesDialog({ seed, sources, mayFollow, onClose, onAdded }: 
                       <SourceIcon id={p.source} name={p.name} size={20} />
                       <span className="truncate">{p.name}</span>
                       {/* Its language, as the versions sheet marks a copy's (v0.52.0): which edition picking it adds. */}
-                      {p.lang && <span className="shrink-0 rounded border border-ink-700 px-1 text-[11px] leading-4 text-fog-500">{codeLabel(p.lang)}</span>}
+                      {p.lang && <span className="shrink-0 rounded border border-ink-700 px-1 text-xs leading-4 text-fog-500">{codeLabel(p.lang)}</span>}
                     </span>
-                    <span dir="auto" className="block truncate text-[11px] text-fog-500">{p.title}</span>
+                    <span dir="auto" className="block truncate text-xs text-fog-500">{p.title}</span>
                   </span>
                   {/* The page's own rank: health first, then what the library actually came from. "Most used"
                       is what that is; "preferred" made it sound like a setting someone had chosen. A provider in a
                       language the library holds says so instead: picking it is the copy you already have. */}
                   {p.inLibrary
-                    ? <span className="shrink-0 text-[11px] text-fog-500">{tr('in your library')}</span>
-                    : i === 0 && !edSeed && <span className="chip shrink-0 text-[11px]">{tr('most used')}</span>}
+                    ? <span className="shrink-0 text-xs text-fog-500">{tr('in your library')}</span>
+                    : i === 0 && !edSeed && <span className="chip shrink-0 text-xs">{tr('most used')}</span>}
                 </button>
               ))}
             </div>
@@ -817,7 +817,7 @@ export function AddSeriesDialog({ seed, sources, mayFollow, onClose, onAdded }: 
               <span className="text-fog-200">{picked.name}</span>
             </span>
             {((offered && offered.length > 1) || !!edSeed) && (
-              <button type="button" onClick={() => { setPicked(null); setPickChoice(null); }} className="chip py-0.5 text-[11px]">
+              <button type="button" onClick={() => { setPicked(null); setPickChoice(null); }} className="chip py-0.5 text-xs">
                 {tr('Change')}
               </button>
             )}
@@ -853,7 +853,7 @@ export function AddSeriesDialog({ seed, sources, mayFollow, onClose, onAdded }: 
                 No controls -- there is no series to set preferences on yet. */}
             {!!detail.groups?.length && (
               <div className="mt-1.5">
-                <p className="text-[11px] font-semibold uppercase tracking-wider text-fog-500">{tr('Translated by')}</p>
+                <p className="text-xs font-semibold uppercase tracking-wider text-fog-500">{tr('Translated by')}</p>
                 {[...detail.groups].sort((a, b) => b.releases - a.releases).slice(0, 5).map((g) => {
                   const cadence = cadenceText(g.cadence, g.lastReleaseAt);
                   // The twelve-week strip when there is anything to draw (lib/activity.ts says when there is
@@ -868,7 +868,7 @@ export function AddSeriesDialog({ seed, sources, mayFollow, onClose, onAdded }: 
                     // -- no release in 100 ..." lost the day count, "ships weekly · last release ..." lost
                     // when. The name still gets a `title` in case it is the long part. Reintroduce by
                     // putting the cadence back on the first line with `truncate`: the day count is gone.
-                    <div key={g.name} className="mt-0.5 text-[11px] text-fog-500">
+                    <div key={g.name} className="mt-0.5 text-xs text-fog-500">
                       <p className="flex flex-wrap items-center gap-x-1.5 break-words">
                         <GroupAvatar name={g.name} size={16} />
                         <span className="text-fog-300" title={g.name}>{g.name}</span>
@@ -885,12 +885,12 @@ export function AddSeriesDialog({ seed, sources, mayFollow, onClose, onAdded }: 
                   );
                 })}
                 {(detail.versions ?? 0) > 0 && (
-                  <p className="mt-0.5 text-[11px] text-fog-500">{detail.versions === 1 ? tr('1 chapter has more than one version') : tr('{n} chapters have more than one version', { n: detail.versions ?? 0 })}</p>
+                  <p className="mt-0.5 text-xs text-fog-500">{detail.versions === 1 ? tr('1 chapter has more than one version') : tr('{n} chapters have more than one version', { n: detail.versions ?? 0 })}</p>
                 )}
               </div>
             )}
             {detail.genres.length > 0 && (
-              <p className="mt-1 line-clamp-1 text-[11px] text-fog-500">{detail.genres.slice(0, 4).join(' · ')}</p>
+              <p className="mt-1 line-clamp-1 text-xs text-fog-500">{detail.genres.slice(0, 4).join(' · ')}</p>
             )}
 
             {/* "Fetch now", not "download": the chapters land on the server, and the server side of the app
@@ -904,11 +904,11 @@ export function AddSeriesDialog({ seed, sources, mayFollow, onClose, onAdded }: 
               <option value="none">{tr('Nothing yet — pick chapters later')}</option>
             </select>
             {pick === 'none' ? (
-              <p className="mt-1.5 text-[11px] text-fog-500">
+              <p className="mt-1.5 text-xs text-fog-500">
                 {tr('Nothing is fetched now. New chapters arrive with auto-update; older ones can be fetched from the series page.')}
               </p>
             ) : chapterFrom === 'newest' && (
-              <p className="mt-1.5 text-[11px] text-fog-500">
+              <p className="mt-1.5 text-xs text-fog-500">
                 {tr('Older chapters are not fetched by auto-update; fetch them from the series page when you want them.')}
               </p>
             )}
@@ -920,7 +920,7 @@ export function AddSeriesDialog({ seed, sources, mayFollow, onClose, onAdded }: 
                   <span className="text-sm text-fog-200">{tr('Archive the rest slowly')}</span>
                   <Switch on={archiveOn} onChange={setArchiveOn} label={tr('Archive the rest slowly')} />
                 </div>
-                <p className="mt-1 text-[11px] leading-relaxed text-fog-500">
+                <p className="mt-1 text-xs leading-relaxed text-fog-500">
                   {archiveSwitchHelp(pick === 'none' ? 'none' : chapterFrom === 'newest' ? 'latest' : 'first', archiveRest, perHour)}
                 </p>
               </div>
@@ -938,13 +938,13 @@ export function AddSeriesDialog({ seed, sources, mayFollow, onClose, onAdded }: 
               was filed. It names no limit: how many a series may follow is the server's (Admin → Settings → Other sources per
               series, three by default). */}
           {mayFollow && others.length > 0 && view?.posting && (
-            <p className="mt-3 text-[11px] text-fog-500" data-also-follow="posting_order">
+            <p className="mt-3 text-xs text-fog-500" data-also-follow="posting_order">
               {tr('Other sources are not followed for a series numbered by posting order: their chapter numbers do not line up.')}
             </p>
           )}
 
           {count > 40 && (
-            <p className="mt-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 text-[11px] text-amber-300">
+            <p className="mt-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 text-xs text-amber-300">
               {tr('Grabbing many chapters at once can get you rate-limited. It pauses on its own and you can resume later.')}
               {/* The gentle way to the same chapters, where there is a smaller pick to make. */}
               {presets.length > 0 && <> {tr('Or fetch fewer now and archive the rest slowly.')}</>}
@@ -953,7 +953,7 @@ export function AddSeriesDialog({ seed, sources, mayFollow, onClose, onAdded }: 
           {/* The duplicate prompt. "Open it" is offered only when the server sent the id -- it withholds
               one for a series this account may not see, and the note still reads the same without it. */}
           {dup && (
-            <div role="alert" className="mt-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 text-[11px] text-amber-300">
+            <div role="alert" className="mt-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 text-xs text-amber-300">
               <p>{dup.message}</p>
               {dup.id && (
                 <button
@@ -1034,12 +1034,12 @@ function EditionNotice({ title, held, lang, onLang, askOfLang, ofLang, onOfLang,
   return (
     <div data-add-edition className="mt-2 border-s-2 border-accent/60 bg-accent/5 py-2 pe-2.5 ps-2.5">
       <p dir="auto" className="text-[12px] font-semibold text-fog-100">{tr('A new language for {title}', { title })}</p>
-      <p className="mt-0.5 text-[11px] leading-relaxed text-fog-400">
+      <p className="mt-0.5 text-xs leading-relaxed text-fog-400">
         {have && lang
           ? tr('You have it in {languages}. This adds {language} as a separate edition, with its own chapters, folder and reading progress. The Library keeps one card for both.', { languages: have, language: languageName(lang) })
           : tr('This adds it as a separate edition, with its own chapters, folder and reading progress. The Library keeps one card for both.')}
       </p>
-      <label className="mt-2 block text-[11px] text-fog-400">
+      <label className="mt-2 block text-xs text-fog-400">
         <span className="mb-0.5 block">{tr('This one is in')}</span>
         <select value={lang} onChange={(e) => onLang(e.target.value)} className="field" required aria-invalid={!lang || undefined}>
           {!lang && <option value="">{tr('Choose a language')}</option>}
@@ -1047,7 +1047,7 @@ function EditionNotice({ title, held, lang, onLang, askOfLang, ofLang, onOfLang,
         </select>
       </label>
       {askOfLang && (
-        <label className="mt-2 block text-[11px] text-fog-400">
+        <label className="mt-2 block text-xs text-fog-400">
           <span className="mb-0.5 block">{tr('The copy you have is in')}</span>
           <select value={ofLang} onChange={(e) => onOfLang(e.target.value)} className="field">
             {choices.map((c) => <option key={c} value={c}>{languageName(c)}</option>)}
@@ -1055,7 +1055,7 @@ function EditionNotice({ title, held, lang, onLang, askOfLang, ofLang, onOfLang,
         </label>
       )}
       {refusal && (
-        <p className="mt-2 text-[11px] leading-relaxed text-amber-300" data-edition-refusal={refusal.error}>
+        <p className="mt-2 text-xs leading-relaxed text-amber-300" data-edition-refusal={refusal.error}>
           {refusal.error === 'edition_lang' ? tr('Choose the language this one is in.')
             : refusal.error === 'edition_hidden'
               ? tr('A removed edition holds {language}. Put it back under Admin → Library, or forget it.', { language: languageName(refusal.lang) })
@@ -1065,7 +1065,7 @@ function EditionNotice({ title, held, lang, onLang, askOfLang, ofLang, onOfLang,
           )}
         </p>
       )}
-      <button type="button" onClick={onAlone} disabled={busy} className="mt-2 text-start text-[11px] text-fog-400 underline underline-offset-2 hover:text-fog-200 disabled:opacity-50">
+      <button type="button" onClick={onAlone} disabled={busy} className="mt-2 text-start text-xs text-fog-400 underline underline-offset-2 hover:text-fog-200 disabled:opacity-50">
         {tr('It is a different series. Add it on its own.')}
       </button>
     </div>
@@ -1100,7 +1100,7 @@ function AddNumberingNotice({ n, count, view, flipped, sourceName, admin, onFlip
       {/* The reading the add will use, as the counts are: switched to the source's numbers, it no longer says
           "Numbered by posting order" above its own switch (the e2e walk's shot). */}
       <p className="text-[12px] font-semibold text-fog-100" data-add-numbering-heading>{addNoticeHeading(view)}</p>
-      <p className="mt-0.5 text-[11px] leading-relaxed text-fog-400">
+      <p className="mt-0.5 text-xs leading-relaxed text-fog-400">
         {titles ? titlesLine(sourceName, n.titles) : strong
           ? (big && big.posts > 1
             ? tr('{source} gives many different posts the same chapter number ({posts} posts are all numbered {number}).', { source: sourceName, posts: big.posts, number: numLabel(big.number) })
@@ -1111,7 +1111,7 @@ function AddNumberingNotice({ n, count, view, flipped, sourceName, admin, onFlip
           titles both count every post, so there is nothing to set side by side. */}
       {strong && !titles && (
         // Counted in words ("226 chapters by posting order"): a bare "Posting order: 226" read as a position.
-        <p className="mt-0.5 text-[11px] tabular-nums text-fog-300" data-add-numbering-counts data-posts={posts} data-numbers={numbers}>
+        <p className="mt-0.5 text-xs tabular-nums text-fog-300" data-add-numbering-counts data-posts={posts} data-numbers={numbers}>
           {posts === 1
             ? tr('1 chapter by posting order · {m} by the source’s own numbers', { m: numbers })
             : tr('{n} chapters by posting order · {m} by the source’s own numbers', { n: posts, m: numbers })}
@@ -1122,7 +1122,7 @@ function AddNumberingNotice({ n, count, view, flipped, sourceName, admin, onFlip
         <Switch on={flipped} onChange={onFlip} label={strong ? tr('Keep the source’s numbers') : tr('Number by posting order')} />
       </div>
       {admin && n.extSourceId && (
-        <Link href={extensionSettingsHref(n.extSourceId)} className="mt-1 inline-block text-[11px] font-medium text-accent hover:underline">{tr('Source settings')}</Link>
+        <Link href={extensionSettingsHref(n.extSourceId)} className="mt-1 inline-block text-xs font-medium text-accent hover:underline">{tr('Source settings')}</Link>
       )}
     </div>
   );

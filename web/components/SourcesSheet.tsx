@@ -183,7 +183,7 @@ function FindMore({ id, onFound, onAddEdition }: { id: string; onFound: () => vo
   const mineRow = slot?.phase === 'ended' && run?.review ? run.results.find((r) => r.seriesId === id && r.proposals?.length) : undefined;
   return (
     <div data-find-more-block className="mt-4 pb-1">
-      <p className="mb-1.5 max-w-prose text-[11px] leading-relaxed text-fog-500">{spec.what}</p>
+      <p className="mb-1.5 max-w-prose text-xs leading-relaxed text-fog-500">{spec.what}</p>
       <div className="mb-2"><FindModeChoice review={review} onChange={setReview} /></div>
       <ActionKeys actions={[spec]} />
       <ActionStatus state={state} />
@@ -242,7 +242,7 @@ function OtherNames({ id }: { id: string }) {
   return (
     <section data-alt-titles className="mt-5">
       <Eyebrow>{tr('Other names')}</Eyebrow>
-      <p className="mb-1.5 max-w-prose text-[11px] leading-relaxed text-fog-500">
+      <p className="mb-1.5 max-w-prose text-xs leading-relaxed text-fog-500">
         {tr('Other sources may list this series under another name. Searches for sources use these names too, and a name must match exactly.')}
       </p>
       {isLoading && <div className="skeleton h-9 rounded-lg" />}
@@ -257,7 +257,7 @@ function OtherNames({ id }: { id: string }) {
               <span className="min-w-0 flex-1">
                 {/* A name in any script, in its own direction. */}
                 <span dir="auto" className="block truncate text-sm text-fog-100" title={a.title}>{a.title}</span>
-                {altOriginLabel(a.origin) && <span className="block text-[11px] text-fog-500">{altOriginLabel(a.origin)}</span>}
+                {altOriginLabel(a.origin) && <span className="block text-xs text-fog-500">{altOriginLabel(a.origin)}</span>}
               </span>
               <button type="button" onClick={() => remove(a)} disabled={busy} aria-label={tr('Remove {name}', { name: a.title })}
                 className="-me-1 shrink-0 px-2.5 py-1.5 text-fog-500 hover:text-rose-400 disabled:opacity-50 pointer-coarse:min-h-10 pointer-coarse:min-w-10"><span aria-hidden>×</span></button>
@@ -274,7 +274,7 @@ function OtherNames({ id }: { id: string }) {
           className={`min-w-0 flex-1 px-2.5 py-1.5 text-fog-100 ${FIELD_BASE}`} />
         <button type="submit" disabled={busy || !draft.trim()} className="btn-key">{tr('Add')}</button>
       </form>
-      {refusal && <p id={`alt-refusal-${id}`} role="alert" data-alt-refusal className="mt-1 text-[11px] leading-relaxed text-rose-300">{refusal}</p>}
+      {refusal && <p id={`alt-refusal-${id}`} role="alert" data-alt-refusal className="mt-1 text-xs leading-relaxed text-rose-300">{refusal}</p>}
     </section>
   );
 }
@@ -313,11 +313,11 @@ function Languages({ series, onAdd, onChange, onUnlink, onOpen }: {
       {!editions ? (
         <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-fog-300">
           <span>{tr('This series is in {language}.', { language: languageName(series.lang) })}</span>
-          {onChange && <button type="button" onClick={onChange} className="text-[11px] text-accent hover:underline">{tr('Change')}</button>}
+          {onChange && <button type="button" onClick={onChange} className="text-xs text-accent hover:underline">{tr('Change')}</button>}
         </p>
       ) : (
         <>
-          <p className="mb-1.5 max-w-prose text-[11px] leading-relaxed text-fog-500">
+          <p className="mb-1.5 max-w-prose text-xs leading-relaxed text-fog-500">
             {tr('Each language is its own edition, with its own chapters, sources and reading progress. The Library shows one card for them.')}
           </p>
           <div className="divide-y divide-ink-800/70">
@@ -325,10 +325,10 @@ function Languages({ series, onAdd, onChange, onUnlink, onOpen }: {
               <div key={e.seriesId} className="flex min-w-0 items-center gap-2 py-2 text-sm" data-edition-row={e.lang}>
                 <span className="min-w-0 flex-1 truncate text-fog-100">
                   {names[i]}
-                  <span className="text-[11px] text-fog-500"> · {e.booksCount === 1 ? tr('1 chapter') : tr('{n} chapters', { n: e.booksCount })}</span>
+                  <span className="text-xs text-fog-500"> · {e.booksCount === 1 ? tr('1 chapter') : tr('{n} chapters', { n: e.booksCount })}</span>
                 </span>
                 {e.current
-                  ? <span className="shrink-0 rounded-[4px] border border-accent/40 px-1.5 text-[11px] leading-4 text-accent">{tr('this edition')}</span>
+                  ? <span className="shrink-0 rounded-[4px] border border-accent/40 px-1.5 text-xs leading-4 text-accent">{tr('this edition')}</span>
                   : <Link href={`/series/?id=${encodeURIComponent(e.seriesId)}`} onClick={onOpen} className="btn-key">{tr('Open')}</Link>}
                 {onUnlink && (
                   <button type="button" onClick={() => onUnlink(e)} aria-label={tr('Unlink the {language} edition', { language: languageName(e.lang) })}
@@ -416,10 +416,10 @@ export function SourceRow({ s, seriesId, onUnfollow, unfollowing, makeMain, remo
               and "also checked" + "followed automatically" + × left ~90 px for the name -- "MangaKakalot"
               truncated on exactly the row whose name you need to read before pressing ×. The × keeps its
               plain "Stop following {s}" label; undoing an automatic follow is the same act. */}
-          <span className="chip shrink-0 px-2 py-0.5 text-[11px]">{s.primary ? tr('main') : s.auto ? tr('followed for you') : tr('also checked')}</span>
-          {!s.registered && !unknown && <span className="shrink-0 text-[11px] text-fog-500">{tr('not installed')}</span>}
+          <span className="chip shrink-0 px-2 py-0.5 text-xs">{s.primary ? tr('main') : s.auto ? tr('followed for you') : tr('also checked')}</span>
+          {!s.registered && !unknown && <span className="shrink-0 text-xs text-fog-500">{tr('not installed')}</span>}
         </span>
-        <span className="block truncate text-[11px] text-fog-500">
+        <span className="block truncate text-xs text-fog-500">
           {s.chapters != null && tr('{n} chapters listed', { n: s.chapters })}
           {s.chapters != null && s.checkedAt && ' · '}
           {s.checkedAt && tr('checked {ago}', { ago: relativeTime(s.checkedAt) })}
@@ -427,10 +427,10 @@ export function SourceRow({ s, seriesId, onUnfollow, unfollowing, makeMain, remo
         {/* v0.81.0: why a source nobody here chose is followed, in the reader's words, before they press ×. v0.82.0: a
             backup extension's says that it is one, and that it goes again. */}
         {!s.primary && s.backup && (
-          <span className="block text-[11px] leading-snug text-fog-500" data-backup-source>{backupText(s.followedAt)}</span>
+          <span className="block text-xs leading-snug text-fog-500" data-backup-source>{backupText(s.followedAt)}</span>
         )}
         {!s.backup && s.auto && s.foundFor && s.followedAt && (
-          <span className="block text-[11px] leading-snug text-fog-500" data-found-for={s.foundFor}>{foundForText(s.foundFor, s.followedAt)}</span>
+          <span className="block text-xs leading-snug text-fog-500" data-found-for={s.foundFor}>{foundForText(s.foundFor, s.followedAt)}</span>
         )}
       </span>
       {makeMain && !makeMain.asking && (
@@ -453,7 +453,7 @@ export function SourceRow({ s, seriesId, onUnfollow, unfollowing, makeMain, remo
         </div>
       </div>
     )}
-    {makeMain?.refusal && <p role="alert" className="mb-2 text-[11px] leading-relaxed text-amber-300" data-make-main-refusal>{makeMain.refusal}</p>}
+    {makeMain?.refusal && <p role="alert" className="mb-2 text-xs leading-relaxed text-amber-300" data-make-main-refusal>{makeMain.refusal}</p>}
     {removeAsk && (
       <div role="alertdialog" aria-labelledby={`remove-q-${s.sourceId}`} className="mb-2 border-s-2 border-rose-400/70 bg-ink-850/80 py-2 pe-2 ps-2.5" data-remove-source-confirm={s.sourceId}>
         <p id={`remove-q-${s.sourceId}`} className="text-[12px] leading-relaxed text-fog-100">
@@ -508,7 +508,7 @@ function GroupRow({ g, blocked, serverBlocked, haveNumbers, seriesStatus, contro
           <GroupAvatar name={g.name} size={18} />
           <span className="min-w-0 flex-1">
             <span className={`block truncate text-sm ${struck ? 'text-fog-600 line-through' : 'text-fog-100'}`} title={g.name}>{g.name}</span>
-            <span className="block truncate text-[11px] text-fog-500">
+            <span className="block truncate text-xs text-fog-500">
               {/* A group known only from file stamps (no check yet, or an engine source) has nothing listed:
                   "0 releases" would read as "released nothing", so the row starts at what is on disk. */}
               {g.releases > 0 && (g.releases === 1 ? tr('1 release') : tr('{n} releases', { n: g.releases }))}
@@ -518,7 +518,7 @@ function GroupRow({ g, blocked, serverBlocked, haveNumbers, seriesStatus, contro
             {weeks
               ? <span className="mt-1 block"><ActivityDots weeks={weeks} status={status} label={cadence} /></span>
               : fallback.length > 0 && (
-                <span className={`block text-[11px] ${status === 'quiet' ? 'text-amber-300' : 'text-fog-500'}`} title={cadence}>
+                <span className={`block text-xs ${status === 'quiet' ? 'text-amber-300' : 'text-fog-500'}`} title={cadence}>
                   {fallback.map((p) => tr(p.key, p.args)).join(' · ')}
                 </span>
               )}
@@ -529,7 +529,7 @@ function GroupRow({ g, blocked, serverBlocked, haveNumbers, seriesStatus, contro
             {controls}
             {g.chapters.length > 0 && (
               <button type="button" onClick={() => setShowChapters((s) => !s)} aria-expanded={showChapters}
-                className="chip shrink-0 px-2 py-0.5 text-[11px]">
+                className="chip shrink-0 px-2 py-0.5 text-xs">
                 {showChapters ? tr('Hide chapters') : tr('Show chapters')}
               </button>
             )}
@@ -540,7 +540,7 @@ function GroupRow({ g, blocked, serverBlocked, haveNumbers, seriesStatus, contro
         <div className="mt-1.5 flex flex-wrap gap-1 pointer-coarse:gap-1.5">
           {g.chapters.map((n) => (
             <button key={n} type="button" onClick={() => onJump(n)}
-              className={`rounded-full border px-1.5 text-[11px] leading-4 pointer-coarse:px-2.5 pointer-coarse:py-1.5 pointer-coarse:text-xs ${haveNumbers.has(n) ? 'border-ink-600 bg-ink-800 text-fog-200' : 'border-ink-800 text-fog-600'}`}>
+              className={`rounded-full border px-1.5 text-xs leading-4 pointer-coarse:px-2.5 pointer-coarse:py-1.5 pointer-coarse:text-xs ${haveNumbers.has(n) ? 'border-ink-600 bg-ink-800 text-fog-200' : 'border-ink-800 text-fog-600'}`}>
               {chapterLabel({ number: n })}
             </button>
           ))}
@@ -832,13 +832,13 @@ export function SourcesSheet({ id, title: seriesTitle, series, groups, admin, er
         onChange={(e) => setPatience(e.target.value)} placeholder={String(serverDefault)} className={fld}
         title={patienceHelp} aria-describedby={`patience-help-${id}`} />
       <span className="text-xs text-fog-400">{tr('days')}</span>
-      <span className="text-[11px] text-fog-500">
+      <span className="text-xs text-fog-500">
         <span aria-hidden className="text-ink-600">· </span>{tr('Currently {n}', { n: admin.effective.patienceDays })}
       </span>
       <p id={`patience-help-${id}`} className="sr-only">{patienceHelp}</p>
       <span className="ms-auto flex shrink-0 gap-1.5">
         <button onClick={savePatience} disabled={busy} className="btn-accent px-3 py-1 text-xs disabled:opacity-50 pointer-coarse:py-2.5 pointer-coarse:text-sm">{tr('Save')}</button>
-        <button onClick={useDefaults} disabled={busy || !admin.prefs} className="chip px-2.5 py-1 text-[11px] disabled:opacity-50">{tr('Use server defaults')}</button>
+        <button onClick={useDefaults} disabled={busy || !admin.prefs} className="chip px-2.5 py-1 text-xs disabled:opacity-50">{tr('Use server defaults')}</button>
       </span>
     </div>
   );
@@ -921,7 +921,7 @@ export function SourcesSheet({ id, title: seriesTitle, series, groups, admin, er
         )}
         {isAdmin && series?.borrowNamesEffective !== undefined && (
           <div className="mt-3">
-            <label className="flex items-start gap-2 text-[11px] leading-relaxed text-fog-500">
+            <label className="flex items-start gap-2 text-xs leading-relaxed text-fog-500">
               <input type="checkbox" className="mt-0.5 shrink-0 pointer-coarse:size-5 accent-[rgb(var(--accent))]"
                 checked={series.borrowNamesEffective} disabled={borrowing}
                 onChange={(e) => setBorrow(e.target.checked)} />
@@ -929,13 +929,13 @@ export function SourcesSheet({ id, title: seriesTitle, series, groups, admin, er
             </label>
             {series.borrowNames !== null && series.borrowNames !== undefined && (
               <button type="button" disabled={borrowing} onClick={() => setBorrow(null)}
-                className="mt-1 ms-6 text-[11px] text-fog-500 underline disabled:opacity-50">{tr('Use the server default')}</button>
+                className="mt-1 ms-6 text-xs text-fog-500 underline disabled:opacity-50">{tr('Use the server default')}</button>
             )}
           </div>
         )}
         {isAdmin && series?.hideNoticesEffective !== undefined && (
           <div className="mt-3" data-hide-notices>
-            <label className="flex items-start gap-2 text-[11px] leading-relaxed text-fog-500">
+            <label className="flex items-start gap-2 text-xs leading-relaxed text-fog-500">
               <input type="checkbox" className="mt-0.5 shrink-0 pointer-coarse:size-5 accent-[rgb(var(--accent))]"
                 checked={series.hideNoticesEffective} disabled={hidingNotices}
                 onChange={(e) => setHideNotices(e.target.checked)} />
@@ -952,8 +952,8 @@ export function SourcesSheet({ id, title: seriesTitle, series, groups, admin, er
             </label>
             {series.hideNotices !== null && series.hideNotices !== undefined
               ? <button type="button" disabled={hidingNotices} onClick={() => setHideNotices(null)}
-                  className="mt-1 ms-6 text-[11px] text-fog-500 underline disabled:opacity-50">{tr('Use the server default')}</button>
-              : <p className="mt-1 ms-6 text-[11px] text-fog-500">{tr('Following the switch for {type} in Settings.', { type: tr(seriesTypeKey(series.seriesType ?? 'unknown')) })}</p>}
+                  className="mt-1 ms-6 text-xs text-fog-500 underline disabled:opacity-50">{tr('Use the server default')}</button>
+              : <p className="mt-1 ms-6 text-xs text-fog-500">{tr('Following the switch for {type} in Settings.', { type: tr(seriesTypeKey(series.seriesType ?? 'unknown')) })}</p>}
           </div>
         )}
       </section>
@@ -970,7 +970,7 @@ export function SourcesSheet({ id, title: seriesTitle, series, groups, admin, er
               className="mt-0.5 size-4 shrink-0 accent-[rgb(var(--accent))] pointer-coarse:size-5" data-notify-only-preferred />
             <span>
               {tr('Only notify me about new chapters from a preferred group')}
-              <span className="block text-[11px] text-fog-500">
+              <span className="block text-xs text-fog-500">
                 {admin.effective.priority.length
                   ? tr('Every chapter is still fetched; chapters from other groups just do not send a notification.')
                   : tr('Prefer at least one group below first. Until then every new chapter notifies.')}
@@ -991,7 +991,7 @@ export function SourcesSheet({ id, title: seriesTitle, series, groups, admin, er
                 </label>
               ))}
             </div>
-            <p className="mt-0.5 text-[11px] text-fog-500">
+            <p className="mt-0.5 text-xs text-fog-500">
               {notifySources.length ? tr('Chapters from the other sources are still fetched; they just do not notify.') : tr('Nothing ticked: a chapter from any source notifies.')}
             </p>
           </fieldset>
@@ -1015,14 +1015,14 @@ export function SourcesSheet({ id, title: seriesTitle, series, groups, admin, er
               )}
               <button onClick={() => togglePrefer(g.name)} disabled={busy || (serverBlocked && rank < 0)}
                 aria-pressed={rank >= 0} aria-label={`${rank >= 0 ? `#${rank + 1}` : tr('Prefer')}: ${g.name}`}
-                className={`chip shrink-0 px-2 py-0.5 text-[11px] disabled:opacity-40 ${rank >= 0 ? 'chip-active' : ''}`}>
+                className={`chip shrink-0 px-2 py-0.5 text-xs disabled:opacity-40 ${rank >= 0 ? 'chip-active' : ''}`}>
                 {rank >= 0 ? `#${rank + 1}` : tr('Prefer')}
               </button>
               {serverBlocked
-                ? <span className="shrink-0 text-[11px] text-fog-500">{tr('blocked on server')}</span>
+                ? <span className="shrink-0 text-xs text-fog-500">{tr('blocked on server')}</span>
                 : <button onClick={() => toggleBlock(g.name)} disabled={busy}
                     aria-pressed={blocked} aria-label={`${blocked ? tr('Blocked') : tr('Block')}: ${g.name}`}
-                    className={`chip shrink-0 px-2 py-0.5 text-[11px] disabled:opacity-40 ${blocked ? 'border-rose-500/40 text-rose-300' : ''}`}>
+                    className={`chip shrink-0 px-2 py-0.5 text-xs disabled:opacity-40 ${blocked ? 'border-rose-500/40 text-rose-300' : ''}`}>
                     {blocked ? tr('Blocked') : tr('Block')}
                   </button>}
             </>

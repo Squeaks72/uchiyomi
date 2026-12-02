@@ -172,7 +172,7 @@ function CollectionSheet({ seriesId, onClose }: { seriesId: string; onClose: () 
               className="flex w-full items-center gap-2.5 rounded-xl border border-ink-700 px-3 py-2.5 text-start transition hover:border-accent/50 disabled:opacity-50">
               <span aria-hidden className="h-4 w-1.5 shrink-0 rounded-full" style={{ background: safeColor(c.accent, 'rgb(var(--accent))') }} />
               <span className="min-w-0 truncate text-sm text-fog-100">{c.name}</span>
-              <span className="ms-auto shrink-0 text-[11px] text-fog-500">{c.item_count}</span>
+              <span className="ms-auto shrink-0 text-xs text-fog-500">{c.item_count}</span>
               <span aria-hidden className={`grid h-5 w-5 shrink-0 place-items-center rounded border ${c.contains ? 'border-accent bg-accent-soft text-accent' : 'border-ink-600'}`}>
                 {c.contains && <IcCheck width={13} height={13} />}
               </span>
@@ -255,7 +255,7 @@ function RenameFolderModal({ id, folder, title, onClose, onSaved }: {
         </label>
         {/* One sentence split around the folder, which is set in mono: `tr('Currently')` glued to it read
             "Currentlymanga/Solo Leveling" in every language. */}
-        <p className="text-[11px] text-fog-600">{currentlyBefore}<span dir="ltr" className="font-mono">{folder}</span>{currentlyAfter}</p>
+        <p className="text-xs text-fog-600">{currentlyBefore}<span dir="ltr" className="font-mono">{folder}</span>{currentlyAfter}</p>
 
         {refusal && (
           <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-200">
@@ -307,7 +307,7 @@ function ChapterEditModal({ book, onClose, onSaved }: { book: Book; onClose: () 
       <label className="mb-1 mt-3 block text-xs font-semibold uppercase tracking-wider text-fog-500">{tr('Title')}</label>
       <input value={title} onChange={(e) => setTitle(e.target.value)} className={fld} />
       {completed && (
-        <p className="mt-3 rounded-lg border border-amber-500/30 bg-amber-500/10 p-2.5 text-[11px] leading-relaxed text-amber-200">
+        <p className="mt-3 rounded-lg border border-amber-500/30 bg-amber-500/10 p-2.5 text-xs leading-relaxed text-amber-200">
           {tr('You have finished this chapter. Changing its number changes what gets reported to a connected tracker. Progress never moves backwards on its own: if the new number is lower, the tracker keeps the higher one until an admin imports your list again under Admin → Import (From your tracker).')}
         </p>
       )}
@@ -403,19 +403,19 @@ function RowCaption({ group, via, versions, tone = 'text-fog-500', pruned, lead,
       // line's width and wraps inside it when even that does not fit -- squared, as the chapter sheet's tags are, so
       // a second line reads as one box. The group's caption follows, on the same line when both fit, and ends in an
       // ellipsis as before (one shrinking part, never a row of shrink-0 ones that would run under the date).
-      <div className={`mt-0.5 flex flex-wrap items-center gap-x-1 gap-y-0.5 text-[11px] ${tone}`} title={title}>
+      <div className={`mt-0.5 flex flex-wrap items-center gap-x-1 gap-y-0.5 text-xs ${tone}`} title={title}>
         {/* Shown even when a copy is saved on this device -- it is still gone from the server, and "yours is the
             last one" is exactly what somebody wants to know before clearing downloads. One wording for every
             tombstone the server deleted: the same mark is left by an admin's Delete from server as by the scheduled
             cleanup, and the row cannot tell which, so "to free space" blamed a job that is off on most installs. A
             file Rescan everything found gone from a library built by hand has words of its own (prunedLabel,
             v0.55.4): nothing deleted it. */}
-        <span data-tombstone className="max-w-full break-words rounded-[4px] border border-ink-700 px-1 text-[10px] leading-4 text-fog-600 pointer-coarse:text-[11px]">
+        <span data-tombstone className="max-w-full break-words rounded-[4px] border border-ink-700 px-1 text-xs leading-4 text-fog-600">
           <span aria-hidden="true" className="lg:hidden">{pruned.full}</span>
           <span aria-hidden="true" className="hidden lg:inline">{pruned.short}</span>
           <span className="sr-only">{pruned.full}</span>
         </span>
-        {short && <span className="max-w-full truncate rounded-full border border-amber-500/40 bg-amber-500/10 px-1.5 text-[10px] leading-4 text-amber-300 pointer-coarse:text-[11px]">{short}</span>}
+        {short && <span className="max-w-full truncate rounded-full border border-amber-500/40 bg-amber-500/10 px-1.5 text-xs leading-4 text-amber-300">{short}</span>}
         {parts.length > 0 && <span className="min-w-12 flex-1 basis-0 truncate">{caption}</span>}
       </div>
     );
@@ -423,17 +423,17 @@ function RowCaption({ group, via, versions, tone = 'text-fog-500', pruned, lead,
   return (
     // One block that truncates as a whole (inline children, no flex): a flex row of shrink-0 parts would
     // run under the date at the end of the row instead of ending in an ellipsis.
-    <p className={`mt-0.5 truncate text-[11px] ${tone}`} title={title}>
+    <p className={`mt-0.5 truncate text-xs ${tone}`} title={title}>
       {/* Shown even when a copy is saved on this device -- it is still gone from the server, and "yours is
           the last one" is exactly what somebody wants to know before clearing downloads. One wording for
           every tombstone the server deleted: the same mark is left by an admin's Delete from server as by the
           scheduled cleanup, and the row cannot tell which, so "to free space" blamed a job that is off on most
           installs. A file Rescan everything found gone from a library built by hand has words of its own
           (prunedLabel, v0.55.4): nothing deleted it. */}
-      {pruned && <span className="me-1 rounded-full border border-ink-700 px-1.5 text-[11px] leading-4 text-fog-600">{pruned}</span>}
+      {pruned && <span className="me-1 rounded-full border border-ink-700 px-1.5 text-xs leading-4 text-fog-600">{pruned}</span>}
       {/* Before the group, as a chip and not a caption part: "3 pages missing · Asura Scans" would read as
           the group's fault. The count is the file's -- the reader shows the caption on exactly those pages. */}
-      {short && <span className="me-1 rounded-full border border-amber-500/40 bg-amber-500/10 px-1.5 text-[11px] leading-4 text-amber-300">{short}</span>}
+      {short && <span className="me-1 rounded-full border border-amber-500/40 bg-amber-500/10 px-1.5 text-xs leading-4 text-amber-300">{short}</span>}
       {parts.map((n, i) => (
         <span key={i}>
           {i > 0 && <span aria-hidden className="text-ink-600"> · </span>}
@@ -469,7 +469,7 @@ function RowDate({ iso, className = '' }: { iso: string; className?: string }) {
   // Under the title and its "translated by" line, not in a column of its own beside them: that column took ~50 px
   // from every row, and in the columns layout the title is what is read first and what got cut. With the whole width
   // there is no need for the short form either.
-  return <p className={`truncate text-[11px] text-fog-500 ${className}`}>{relativeTime(iso)}</p>;
+  return <p className={`truncate text-xs text-fog-500 ${className}`}>{relativeTime(iso)}</p>;
 }
 
 /**
@@ -621,11 +621,11 @@ function ChapterRow({ book, downloaded, sourceNames, primarySource, versions, gr
           <div className="flex min-w-0 items-baseline gap-2">
             <RowCaption via={altSource} versions={onToggleCopies ? undefined : versions} pruned={prunedWords(book)} missing={book.missingPages?.length} talk={talk} />
             {state === 'reading' && rp && (
-              <span className="shrink-0 text-[11px] text-accent">{tr('Page {n} of {m}', { n: rp.page, m: book.media.pagesCount })}</span>
+              <span className="shrink-0 text-xs text-accent">{tr('Page {n} of {m}', { n: rp.page, m: book.media.pagesCount })}</span>
             )}
             {/* Phones (2026-11-20): the date lives on this line, not in a column of its own -- beside the versions key and two
                 buttons that column left the title ~50 px, and the chapter number vanished. */}
-            {book.metadata?.releaseDate && <span data-row-date-inline className="min-w-0 truncate text-[11px] text-fog-500 lg:hidden">{rowDateShort(book.metadata.releaseDate)}</span>}
+            {book.metadata?.releaseDate && <span data-row-date-inline className="min-w-0 truncate text-xs text-fog-500 lg:hidden">{rowDateShort(book.metadata.releaseDate)}</span>}
           </div>
         </div>
       </button>
@@ -668,7 +668,7 @@ function ChapterRow({ book, downloaded, sourceNames, primarySource, versions, gr
         // copies one to this device, and one word for both promised the wrong thing on one of them.
         aria-label={downloaded ? tr('Saved on this device') : tr('Save offline')}
       >
-        {busy ? <span className="text-[11px] font-semibold text-accent">…</span> : downloaded ? <IcCheck width={16} height={16} /> : <IcDownload width={16} height={16} />}
+        {busy ? <span className="text-xs font-semibold text-accent">…</span> : downloaded ? <IcCheck width={16} height={16} /> : <IcDownload width={16} height={16} />}
       </button>}
       <div className="relative shrink-0">
         <button onClick={(e) => menu.openFrom(e.currentTarget)} aria-label={tr('Chapter actions')} aria-haspopup="menu" aria-expanded={menu.open}
@@ -687,7 +687,7 @@ function ChapterRow({ book, downloaded, sourceNames, primarySource, versions, gr
 /** The group a chapter came from, as a squared tag beside its title (mangadot's): avatar and name, cut with an ellipsis when long. */
 function GroupTag({ name }: { name: string }) {
   return (
-    <span data-group-tag title={name} className="block min-w-0 max-w-[45%] shrink truncate rounded-[4px] border border-ink-700 px-1 text-[10px] leading-4 text-fog-400 pointer-coarse:text-[11px]">
+    <span data-group-tag title={name} className="block min-w-0 max-w-[45%] shrink truncate rounded-[4px] border border-ink-700 px-1 text-xs leading-4 text-fog-400">
       <GroupAvatar name={name} size={14} className="me-1 align-text-bottom" />{name}
     </span>
   );
@@ -726,10 +726,10 @@ function CopyRow({ copy: c, fetching, onRead, onReadNewTab, items }: { copy: Cha
         className={`flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-start text-xs transition-colors hover:bg-white/[0.05] disabled:cursor-wait pointer-coarse:py-2.5 ${c.reading ? 'bg-accent/[0.07]' : ''} ${c.held ? '' : 'opacity-70 hover:opacity-100'}`}>
         <span aria-hidden className="shrink-0 text-fog-600">└</span>
         <span dir="auto" className={`min-w-0 truncate font-medium ${c.reading ? 'text-accent' : c.held ? 'text-fog-100' : 'text-fog-300'}`}>{c.sourceName ?? tr('This server')}</span>
-        {c.endorsed && <span data-copy-endorsed className="shrink-0 rounded-[4px] border border-accent/50 px-1 text-[10px] font-semibold uppercase tracking-wide text-accent">{tr('Endorsed')}</span>}
-        {c.colored && <span data-copy-colored className="shrink-0 rounded-[4px] border border-amber-300/50 px-1 text-[10px] font-semibold uppercase tracking-wide text-amber-300">{tr('Colored')}</span>}
+        {c.endorsed && <span data-copy-endorsed className="shrink-0 rounded-[4px] border border-accent/50 px-1 text-xs font-semibold uppercase tracking-wide text-accent">{tr('Endorsed')}</span>}
+        {c.colored && <span data-copy-colored className="shrink-0 rounded-[4px] border border-amber-300/50 px-1 text-xs font-semibold uppercase tracking-wide text-amber-300">{tr('Colored')}</span>}
         {/* The source stamped its banner or logo on this copy's pages (Admin → Health → Source stamps). */}
-        {c.stamped && <span data-copy-stamped title={tr('This source put its banner or logo on the pages')} className="shrink-0 rounded-[4px] border border-fog-500/50 px-1 text-[10px] font-semibold uppercase tracking-wide text-fog-400">{tr('Stamped')}</span>}
+        {c.stamped && <span data-copy-stamped title={tr('This source put its banner or logo on the pages')} className="shrink-0 rounded-[4px] border border-fog-500/50 px-1 text-xs font-semibold uppercase tracking-wide text-fog-400">{tr('Stamped')}</span>}
         {/* The chapter's title as this copy's source lists it: sources name the same chapter differently. */}
         {c.title && <span dir="auto" data-copy-title className="min-w-0 truncate text-fog-300">{c.title}</span>}
         {c.group && (
@@ -968,7 +968,7 @@ function EditionChips({ editions, onAdd, className = '' }: { editions: EditionRo
         ? <span key={e.seriesId} aria-current="page" className="chip chip-active text-xs">{labels[i]}</span>
         : <Link key={e.seriesId} href={`/series/?id=${encodeURIComponent(e.seriesId)}`} className="chip text-xs">{labels[i]}</Link>))}
       {onAdd && (
-        <button type="button" onClick={onAdd} aria-label={tr('Add a language')} className="btn-key h-7 text-[11px] pointer-coarse:h-10">{tr('+ Language')}</button>
+        <button type="button" onClick={onAdd} aria-label={tr('Add a language')} className="btn-key h-7 text-xs pointer-coarse:h-10">{tr('+ Language')}</button>
       )}
     </div>
   );
@@ -1465,7 +1465,7 @@ function SeriesInner() {
       <span aria-hidden className="h-2 w-2 shrink-0 rounded-full border border-dashed border-ink-500" />
       <div className="min-w-0 flex-1">
         <p className="truncate text-sm text-fog-300">{tr('Ch. {n}', { n: nextNumber })}</p>
-        <p className="text-[11px] text-fog-500">{tr('Not out yet')}</p>
+        <p className="text-xs text-fog-500">{tr('Not out yet')}</p>
       </div>
       <FollowButton inline seriesId={id} favorite={series?.yomi?.favorite} />
     </div>
@@ -2347,7 +2347,7 @@ function SeriesInner() {
       </div>
       {ctaText.caption && <p data-continue-caption className="-mt-1 truncate text-center text-xs text-fog-500">{ctaText.caption}</p>}
       {readLine && <ReadProgress read={readCount.read} total={readCount.total} text={readLine} />}
-      {outlook && <p data-series-outlook className="-mt-1 text-start text-[11px] leading-snug text-fog-500">{outlook}</p>}
+      {outlook && <p data-series-outlook className="-mt-1 text-start text-xs leading-snug text-fog-500">{outlook}</p>}
       {/* Four keys -- Follow, Offline, List, More -- or three where there is nothing to save offline. Equal widths, whatever
           their number. Follow (components/Follow.tsx, 2026-12-02) is what Favourite and Subscribe were, as one key. */}
       <div data-series-keys className="mt-0.5 grid auto-cols-fr grid-flow-col gap-1.5">
@@ -2490,16 +2490,16 @@ function SeriesInner() {
                 {/* The two chips travel together: when the sentence leaves no room they wrap as one pair to
                     the end of the next line, not one chip after the sentence and one orphaned below. */}
                 <span className="ms-auto flex shrink-0 gap-1.5">
-                  <button type="button" onClick={() => toggleRun(r.from, keys)} aria-expanded={r.open} className={`chip shrink-0 px-2.5 py-1 text-[11px] ${r.open ? 'chip-active' : ''}`}>
+                  <button type="button" onClick={() => toggleRun(r.from, keys)} aria-expanded={r.open} className={`chip shrink-0 px-2.5 py-1 text-xs ${r.open ? 'chip-active' : ''}`}>
                     {r.open ? tr('Hide') : tr('Show')}
                   </button>
                   {!archiving && canDownload(user) && numbers.length > 0 && (
-                    <button type="button" onClick={() => fetchMany(numbers)} disabled={acting} className="chip shrink-0 px-2.5 py-1 text-[11px] disabled:opacity-50">
+                    <button type="button" onClick={() => fetchMany(numbers)} disabled={acting} className="chip shrink-0 px-2.5 py-1 text-xs disabled:opacity-50">
                       <IcCloudDownload width={14} height={14} />{tr('Fetch all {n}', { n: numbers.length })}
                     </button>
                   )}
                   {!archiving && mayArchive && numbers.length > 0 && (
-                    <button type="button" onClick={archiveSlowly} disabled={acting} data-archive-slowly className="btn-key h-7 shrink-0 px-2.5 text-[11px] pointer-coarse:h-10">
+                    <button type="button" onClick={archiveSlowly} disabled={acting} data-archive-slowly className="btn-key h-7 shrink-0 px-2.5 text-xs pointer-coarse:h-10">
                       <IcHourglass width={14} height={14} />{tr('Archive slowly')}
                     </button>
                   )}
@@ -2593,7 +2593,7 @@ function SeriesInner() {
             <button onClick={() => setFilterOpen(true)} aria-haspopup="dialog" className={`btn-key relative ${activeFilters > 0 ? 'btn-key-accent' : ''}`}>
               {tr('Filter')}
               {activeFilters > 0 && (
-                <span data-testid="filter-count" className="absolute -end-1.5 -top-1.5 grid h-4 min-w-4 place-items-center rounded-[4px] bg-accent px-[3px] text-[10px] font-bold leading-none text-black pointer-coarse:text-[11px]">{activeFilters}</span>
+                <span data-testid="filter-count" className="absolute -end-1.5 -top-1.5 grid h-4 min-w-4 place-items-center rounded-[4px] bg-accent px-[3px] text-[10px] font-bold leading-none text-black">{activeFilters}</span>
               )}
             </button>
           )}
@@ -2720,7 +2720,7 @@ function SeriesInner() {
         )}
         <button disabled={acting} onClick={leaveSelect} className="btn-key text-fog-400">{tr('Cancel')}</button>
       </div>
-      <div className="mx-auto mt-2 flex max-w-3xl flex-wrap items-center gap-1.5 text-[11px]" data-select-helpers>
+      <div className="mx-auto mt-2 flex max-w-3xl flex-wrap items-center gap-1.5 text-xs" data-select-helpers>
         <button type="button" disabled={acting} onClick={() => selectBooks(filteredBooks.map((b) => b.id), true)} className="btn-key">{tr('Select all')}</button>
         <button type="button" disabled={acting || !pickedCount} onClick={clearPicks} className="btn-key">{tr('Select none')}</button>
         {sourcesHere.length > 1 && (
@@ -2738,7 +2738,7 @@ function SeriesInner() {
       {/* Nothing to remove ticked: how to, and the whole series' Remove, which this bar is not. Reintroduce by dropping
           this line: "the bar says how to remove chapters, and where the series' own Remove is" in seriesPage.test.ts. */}
       {isAdmin && !deletable.length && (
-        <p className="mx-auto mt-2 flex max-w-3xl flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-fog-500" data-remove-hint>
+        <p className="mx-auto mt-2 flex max-w-3xl flex-wrap items-center gap-x-3 gap-y-1 text-xs text-fog-500" data-remove-hint>
           <span>{tr('Tick chapters to remove them')}</span>
           <button type="button" onClick={() => { leaveSelect(); setDeleting(true); }} className="text-rose-300 underline underline-offset-2">
             {tr('Remove the whole series')}

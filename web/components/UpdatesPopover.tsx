@@ -41,7 +41,7 @@ export function UpdatesBell({ count, className }: { count: number; className: st
       aria-haspopup="dialog" aria-expanded={open} className={`${className} ${open ? 'text-accent' : ''}`}>
       <IcBell width={19} height={19} />
       {/* A squared tag: a round one grows into a capsule at "9+". */}
-      {count > 0 && <span data-updates-count className="absolute -end-1.5 -top-1 grid h-4 min-w-4 place-items-center rounded-[4px] bg-accent px-[3px] text-[10px] pointer-coarse:text-[11px] font-bold leading-none tabular-nums text-black">{count > 9 ? '9+' : count}</span>}
+      {count > 0 && <span data-updates-count className="absolute -end-1.5 -top-1 grid h-4 min-w-4 place-items-center rounded-[4px] bg-accent px-[3px] text-[10px] font-bold leading-none tabular-nums text-black">{count > 9 ? '9+' : count}</span>}
     </button>
   );
 }
@@ -173,7 +173,7 @@ function ExpectedThisWeek() {
   return (
     <section data-expected className="border-t border-ink-800 pb-2 pt-3">
       <h3 className="px-4 text-sm font-semibold text-fog-200">{tr('Expected this week')}</h3>
-      <p className="px-4 text-[11px] text-fog-500">{tr('Estimated from when chapters usually arrive, not promised.')}</p>
+      <p className="px-4 text-xs text-fog-500">{tr('Estimated from when chapters usually arrive, not promised.')}</p>
       <ul className="mt-1">
         {list.map((series) => (
           <li key={series.id}>
@@ -183,7 +183,7 @@ function ExpectedThisWeek() {
               </div>
               <div className="min-w-0 flex-1">
                 <p dir="auto" className="truncate text-sm text-fog-100">{series.metadata?.title || series.name}</p>
-                <p className="text-[11px] text-fog-400">{radarText(series.yomi?.radar, { autoUpdate: series.autoUpdate !== false })}</p>
+                <p className="text-xs text-fog-400">{radarText(series.yomi?.radar, { autoUpdate: series.autoUpdate !== false })}</p>
               </div>
             </Link>
           </li>

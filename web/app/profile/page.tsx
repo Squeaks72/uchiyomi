@@ -221,7 +221,7 @@ function ProfileHero({ mode, stats, anchorId, onDeckBook, shelf, onGoal, onQuick
   });
 
   // Uppercase labels: spaced in Latin, never in Arabic, whose letters join (`rtl:tracking-normal`).
-  const label = 'text-[11px] uppercase tracking-wider text-fog-400 rtl:tracking-normal';
+  const label = 'text-xs uppercase tracking-wider text-fog-400 rtl:tracking-normal';
   const pill = band ? 'px-3 py-1.5' : 'px-3 py-1.5 lg:px-3.5 lg:py-2';
   const pills = (
     <motion.dl className={band ? 'flex flex-wrap items-center gap-2' : 'mt-4 flex flex-wrap items-center gap-2'} {...rise(0.08)}>

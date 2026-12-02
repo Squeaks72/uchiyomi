@@ -135,7 +135,7 @@ export function CopyFacts({ item, index, compact }: { item: HealthItem; index: n
   const mark = copy.source ? standingMark(copy.source.standing) : null;
   return (
     <span data-merge-copy={copy.id}
-      className={`flex items-center text-[11px] leading-snug text-fog-400 ${compact ? 'shrink-0 basis-full gap-1.5 sm:ms-auto sm:basis-auto' : 'mt-1 min-w-0 flex-wrap gap-x-2 gap-y-1'}`}>
+      className={`flex items-center text-xs leading-snug text-fog-400 ${compact ? 'shrink-0 basis-full gap-1.5 sm:ms-auto sm:basis-auto' : 'mt-1 min-w-0 flex-wrap gap-x-2 gap-y-1'}`}>
       <span className="whitespace-nowrap tabular-nums">{bookCountText(copy.chapters)}</span>
       <span aria-hidden className="text-fog-600">·</span>
       {copy.source ? (
@@ -147,7 +147,7 @@ export function CopyFacts({ item, index, compact }: { item: HealthItem; index: n
         <span className="whitespace-nowrap text-fog-500">{tr('No source')}</span>
       )}
       {!compact && item.keep === copy.id && (
-        <span data-merge-recommended className="shrink-0 rounded bg-ink-700 px-1.5 py-0.5 text-[10px] text-fog-300">{tr('Recommended')}</span>
+        <span data-merge-recommended className="shrink-0 rounded bg-ink-700 px-1.5 py-0.5 text-xs text-fog-300">{tr('Recommended')}</span>
       )}
     </span>
   );
@@ -811,7 +811,7 @@ export function HealthRow({ check, item: itemIn, rowKey, links, children, compac
                   {(item.titles || []).map((t, i) => (
                     <li key={i} className="flex min-w-0 items-center gap-2 rounded-lg border border-ink-700 px-3 py-2 text-sm">
                       <span dir="auto" className="min-w-0 truncate text-fog-100">{t}</span>
-                      {item.langs?.[i] && <span className="shrink-0 text-[11px] text-fog-500">{languageName(item.langs[i])}</span>}
+                      {item.langs?.[i] && <span className="shrink-0 text-xs text-fog-500">{languageName(item.langs[i])}</span>}
                     </li>
                   ))}
                 </ul>
@@ -911,11 +911,11 @@ export function HealthRow({ check, item: itemIn, rowKey, links, children, compac
           <svg aria-hidden width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8" /><circle cx="12" cy="12" r="1.8" /><circle cx="19" cy="12" r="1.8" /></svg>
         </button>
         <div className="col-start-2 col-end-5 row-start-3 min-w-0">
-          {outcome && <p data-health-outcome className="mt-1 text-[11px] leading-relaxed text-fog-300">{outcome}</p>}
+          {outcome && <p data-health-outcome className="mt-1 text-xs leading-relaxed text-fog-300">{outcome}</p>}
           {caveats.map((c) => (
-            <p key={c.text} data-health-caveat={c.tone} className={`mt-1 text-[11px] leading-relaxed ${c.tone === 'calm' ? 'text-fog-300' : 'text-amber-300'}`}>{c.text}</p>
+            <p key={c.text} data-health-caveat={c.tone} className={`mt-1 text-xs leading-relaxed ${c.tone === 'calm' ? 'text-fog-300' : 'text-amber-300'}`}>{c.text}</p>
           ))}
-          {rc.note && <p data-health-recheck-note={rc.note.kind} role="status" className={`mt-1 text-[11px] leading-relaxed ${rc.note.kind === 'failed' ? 'text-amber-300' : 'text-fog-300'}`}>{rc.note.text}</p>}
+          {rc.note && <p data-health-recheck-note={rc.note.kind} role="status" className={`mt-1 text-xs leading-relaxed ${rc.note.kind === 'failed' ? 'text-amber-300' : 'text-fog-300'}`}>{rc.note.text}</p>}
           <ActionStatus state={rowNow} />
           {finds.length > 0 && <ActionStatus state={findNow} />}
           {reviewKey}
@@ -938,9 +938,9 @@ export function HealthRow({ check, item: itemIn, rowKey, links, children, compac
         <div className="min-w-0 flex-1">{children}</div>
         {links && <div className="flex shrink-0 flex-col items-end gap-1 pt-0.5">{links}</div>}
       </div>
-      {outcome && <p data-health-outcome className="mt-1 text-[11px] leading-relaxed text-fog-300">{outcome}</p>}
+      {outcome && <p data-health-outcome className="mt-1 text-xs leading-relaxed text-fog-300">{outcome}</p>}
       {caveats.map((c) => (
-        <p key={c.text} data-health-caveat={c.tone} className={`mt-1 text-[11px] leading-relaxed ${c.tone === 'calm' ? 'text-fog-300' : 'text-amber-300'}`}>{c.text}</p>
+        <p key={c.text} data-health-caveat={c.tone} className={`mt-1 text-xs leading-relaxed ${c.tone === 'calm' ? 'text-fog-300' : 'text-amber-300'}`}>{c.text}</p>
       ))}
       <FailedChapters item={item} onChanged={() => { void rr.recheck().catch(() => {}); }} />
       <div className="mt-2 flex flex-wrap items-center gap-1.5">
@@ -951,7 +951,7 @@ export function HealthRow({ check, item: itemIn, rowKey, links, children, compac
           {rc.busy ? tr('Checking…') : tr('Recheck')}
         </button>
       </div>
-      {rc.note && <p data-health-recheck-note={rc.note.kind} role="status" className={`mt-1 text-[11px] leading-relaxed ${rc.note.kind === 'failed' ? 'text-amber-300' : 'text-fog-300'}`}>{rc.note.text}</p>}
+      {rc.note && <p data-health-recheck-note={rc.note.kind} role="status" className={`mt-1 text-xs leading-relaxed ${rc.note.kind === 'failed' ? 'text-amber-300' : 'text-fog-300'}`}>{rc.note.text}</p>}
       <ActionStatus state={rowNow} />
       {finds.length > 0 && <ActionStatus state={findNow} />}
           {reviewKey}
@@ -1005,7 +1005,7 @@ function FailedChapters({ item, onChanged }: { item: HealthItem; onChanged: () =
   return (
     <ul data-health-failed className="mt-2 space-y-1.5">
       {rows.map((c) => (
-        <li key={`${c.seriesId}:${c.number}`} className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] leading-relaxed text-fog-300">
+        <li key={`${c.seriesId}:${c.number}`} className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs leading-relaxed text-fog-300">
           <a href={seriesHref(c.seriesId, c.number)} dir="auto" className="min-w-0 truncate text-fog-100 hover:underline">{c.title}</a>
           <span className="shrink-0 tabular-nums">{tr('Ch. {n}', { n: c.number })}</span>
           <span className={c.waiting ? 'text-fog-400' : 'text-amber-300'}>
@@ -1015,10 +1015,10 @@ function FailedChapters({ item, onChanged }: { item: HealthItem; onChanged: () =
           </span>
           <button type="button" data-health-fetch disabled={busy === `${c.seriesId}:${c.number}`} onClick={() => void fetchNow(c.seriesId, c.number)}
             title={tr('Try again now from every source this series follows, and keep the best copy if none has it whole.')}
-            aria-label={`${tr('Fetch now')}: ${c.title} ${tr('Ch. {n}', { n: c.number })}`} className="btn-key ms-auto text-[11px]">{tr('Fetch now')}</button>
+            aria-label={`${tr('Fetch now')}: ${c.title} ${tr('Ch. {n}', { n: c.number })}`} className="btn-key ms-auto text-xs">{tr('Fetch now')}</button>
           <button type="button" data-health-skip disabled={busy === `${c.seriesId}:${c.number}`} onClick={() => void skip(c.seriesId, c.number)}
             title={tr('Never fetch this chapter. Nothing is deleted, and the series page can show it again.')}
-            aria-label={`${tr('Skip')}: ${c.title} ${tr('Ch. {n}', { n: c.number })}`} className="btn-key ms-auto text-[11px]">{tr('Skip')}</button>
+            aria-label={`${tr('Skip')}: ${c.title} ${tr('Ch. {n}', { n: c.number })}`} className="btn-key ms-auto text-xs">{tr('Skip')}</button>
         </li>
       ))}
     </ul>
@@ -1263,7 +1263,7 @@ export function HealthCardActions({ check, className = 'border-b border-ink-800/
                           <span className="flex min-w-0 max-w-full items-center gap-2">
                             <span dir="auto" className={`truncate ${j === keptIndex(p) ? 'text-fog-100' : 'text-fog-400'}`}>{t}</span>
                             {j === keptIndex(p) && (
-                              <span className="shrink-0 rounded bg-ink-700 px-1.5 py-0.5 text-[11px] text-fog-300">{tr('kept')}</span>
+                              <span className="shrink-0 rounded bg-ink-700 px-1.5 py-0.5 text-xs text-fog-300">{tr('kept')}</span>
                             )}
                           </span>
                           <CopyFacts item={p} index={j} compact />

@@ -42,8 +42,8 @@ export function RequestsInbox() {
             </div>
             <div className="min-w-0 flex-1">
               <p dir="auto" className="truncate text-sm text-fog-100">{g.title}{g.who.length > 1 && <span className="text-fog-500"> · ×{g.who.length}</span>}</p>
-              <p className="truncate text-[11px] text-fog-500">{g.who.join(', ')} · {relativeTime(g.firstAt)}</p>
-              {g.notes.map((n, i) => <p key={i} dir="auto" className="truncate text-[11px] text-fog-400">“{n.note}” — {n.who}</p>)}
+              <p className="truncate text-xs text-fog-500">{g.who.join(', ')} · {relativeTime(g.firstAt)}</p>
+              {g.notes.map((n, i) => <p key={i} dir="auto" className="truncate text-xs text-fog-400">“{n.note}” — {n.who}</p>)}
             </div>
             <button type="button" className="btn-key btn-key-primary shrink-0 text-xs"
               onClick={() => window.location.assign(`/discover/?tab=sources&q=${encodeURIComponent(g.title)}`)} data-request-find>{tr('Find and add')}</button>
@@ -51,7 +51,7 @@ export function RequestsInbox() {
           </li>
         ))}
       </ul>
-      <p className="mt-2 text-[11px] text-fog-500">{tr('A request is answered by itself once the series is in the library, and the readers who asked are told.')}</p>
+      <p className="mt-2 text-xs text-fog-500">{tr('A request is answered by itself once the series is in the library, and the readers who asked are told.')}</p>
       {declining && (
         <Modal title={tr('Decline “{title}”?', { title: `⁨${declining.title}⁩` })} onClose={() => setDeclining(null)}>
           <textarea value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} rows={3} placeholder={tr('Why, for the readers who asked (optional)')}

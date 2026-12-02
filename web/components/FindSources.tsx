@@ -89,7 +89,7 @@ export function FindResultRow({ r, onOpen }: { r: FindResult; onOpen: () => void
         : <p data-find-hidden className="truncate text-sm text-fog-500">{tr('Hidden by the 18+ filter')}</p>}
       {/* v0.54.0, Replace: the series' new main source, "from → to", the arrow pointing the reading way. */}
       {r.promoted ? (
-        <p className="mt-0.5 text-[11px] text-fog-400" data-find-promoted={r.promoted.via}>
+        <p className="mt-0.5 text-xs text-fog-400" data-find-promoted={r.promoted.via}>
           <span className="sr-only">{tr('From {from} to {to}', { from: `\u2068${r.promoted.fromName}\u2069`, to: `\u2068${r.promoted.toName}\u2069` })}</span>
           <span aria-hidden className="flex min-w-0 items-center gap-1.5">
             <bdi className="min-w-0 truncate">{r.promoted.fromName}</bdi>
@@ -100,12 +100,12 @@ export function FindResultRow({ r, onOpen }: { r: FindResult; onOpen: () => void
         </p>
       ) : r.followed.length > 0
         ? r.followed.map((f) => (
-          <p key={f.sourceId} className="mt-0.5 flex min-w-0 gap-1.5 text-[11px] text-fog-400">
+          <p key={f.sourceId} className="mt-0.5 flex min-w-0 gap-1.5 text-xs text-fog-400">
             <bdi className="truncate text-fog-200">{f.name}</bdi>
             {f.chapters != null && <span className="shrink-0 tabular-nums text-fog-500">{f.chapters === 1 ? tr('1 chapter') : tr('{n} chapters', { n: f.chapters })}</span>}
           </p>
         ))
-        : r.why !== 'not_tried' && <p className="mt-0.5 text-[11px] leading-relaxed text-fog-500">{findWhyLine(r.why)}</p>}
+        : r.why !== 'not_tried' && <p className="mt-0.5 text-xs leading-relaxed text-fog-500">{findWhyLine(r.why)}</p>}
     </li>
   );
 }
@@ -117,7 +117,7 @@ function Group({ id, title, rows, note, onOpen }: { id: string; title: string; r
       <h3 id={`find-${id}`} className="flex items-baseline gap-2 text-xs font-semibold uppercase tracking-wider text-fog-500">
         {title}<span className="tabular-nums text-fog-500">{rows.length}</span>
       </h3>
-      {note && <p className="mt-1 text-[11px] leading-relaxed text-fog-500">{note}</p>}
+      {note && <p className="mt-1 text-xs leading-relaxed text-fog-500">{note}</p>}
       <ul role="list" className="divide-y divide-ink-800/70">
         {rows.map((r) => <FindResultRow key={r.seriesId} r={r} onOpen={onOpen} />)}
       </ul>
@@ -256,7 +256,7 @@ export function FindResultsSheet({ onClose, poll = true }: { onClose: () => void
                 {earlier.map((r) => (
                   <li key={r.id}>
                     <button type="button" onClick={() => setOpenId(r.id)} data-find-earlier={r.id}
-                      className="block w-full py-2 text-start text-[11px] leading-relaxed text-fog-400 hover:text-fog-200">
+                      className="block w-full py-2 text-start text-xs leading-relaxed text-fog-400 hover:text-fog-200">
                       <span className="text-fog-300">{runStatusWord(r.status)}</span>
                       {whenLine(r) && <span className="text-fog-500"> · {whenLine(r)}</span>}
                       {r.review && <span className="text-fog-500"> · {tr('Review first')}</span>}
@@ -292,7 +292,7 @@ export function FindModeChoice({ review, onChange }: { review: boolean; onChange
             data-find-mode-option={o.on ? 'review' : 'auto'} />
           <span className="min-w-0">
             <span className="block text-sm text-fog-100">{o.label}</span>
-            <span className="block text-[11px] leading-relaxed text-fog-500">{o.what}</span>
+            <span className="block text-xs leading-relaxed text-fog-500">{o.what}</span>
           </span>
         </label>
       ))}
@@ -369,7 +369,7 @@ export function BackupStartDialog({ sourceId, name, onStart, onClose }: {
             {tr('{name} is not replaced or removed: if its trouble is only temporary, it carries on as before.', { name: `\u2068${name}\u2069` })}
           </p>
           <div className="mt-3"><FindModeChoice review={review} onChange={setReview} /></div>
-          {review && <p className="mt-1.5 text-[11px] leading-relaxed text-fog-500">{tr('In the review, a match can also be made the main source; {name} stays as a backup.', { name: `\u2068${name}\u2069` })}</p>}
+          {review && <p className="mt-1.5 text-xs leading-relaxed text-fog-500">{tr('In the review, a match can also be made the main source; {name} stays as a backup.', { name: `\u2068${name}\u2069` })}</p>}
           {refusal && <p role="alert" className="mt-2 text-[12px] text-amber-300" data-backup-refusal>{refusal}</p>}
         </div>
         <div className="mt-4 flex justify-end gap-2">
@@ -512,21 +512,21 @@ function ProposalRow({ r, p, act, replace = false, makeMain = false }: {
         {p.url
           ? <a href={p.url} target="_blank" rel="noopener noreferrer" dir="auto" className="line-clamp-2 break-words text-sm text-fog-100 hover:text-accent">{p.title}</a>
           : <p dir="auto" className="line-clamp-2 break-words text-sm text-fog-100">{p.title}</p>}
-        <p className="mt-0.5 flex min-w-0 items-center gap-1.5 text-[11px] text-fog-400">
+        <p className="mt-0.5 flex min-w-0 items-center gap-1.5 text-xs text-fog-400">
           <SourceIcon id={p.sourceId} name={p.sourceName} size={16} />
           <bdi className="truncate text-fog-200">{p.sourceName}</bdi>
           <span className="shrink-0 tabular-nums text-fog-500">{p.chapters === 1 ? tr('1 chapter') : tr('{n} chapters', { n: p.chapters })}</span>
         </p>
         {/* v0.54.0, Replace: a source the series already follows, or one the search found. */}
         {replace && p.kind && (
-          <p className="mt-0.5 text-[11px] text-fog-500" data-review-kind={p.kind}>
+          <p className="mt-0.5 text-xs text-fog-500" data-review-kind={p.kind}>
             {p.kind === 'follower' ? tr('A source it already follows') : tr('Found by searching')}{p.promote ? ` · ${tr('Suggested')}` : ''}
           </p>
         )}
-        <p className={`mt-0.5 text-[11px] tabular-nums ${p.verdict === 'green' ? 'text-fog-400' : 'text-amber-300'}`}>{lineUpText(p)}</p>
-        {note && !p.state && <p data-amber-note className="mt-0.5 text-[11px] leading-relaxed text-amber-300">{note}</p>}
+        <p className={`mt-0.5 text-xs tabular-nums ${p.verdict === 'green' ? 'text-fog-400' : 'text-amber-300'}`}>{lineUpText(p)}</p>
+        {note && !p.state && <p data-amber-note className="mt-0.5 text-xs leading-relaxed text-amber-300">{note}</p>}
         {p.state
-          ? <p data-review-state={p.state} className="mt-1 text-[11px] text-fog-300">{p.state === 'followed' ? tr('Followed') : p.state === 'promoted' ? tr('Made main') : tr('Skipped for good')}</p>
+          ? <p data-review-state={p.state} className="mt-1 text-xs text-fog-300">{p.state === 'followed' ? tr('Followed') : p.state === 'promoted' ? tr('Made main') : tr('Skipped for good')}</p>
           : !settled && <ActionKeys actions={keys} className="mt-1.5" />}
         {/* Followed already, and still the series' backup: it can be made main now. */}
         {makeMain && p.state === 'followed' && (
@@ -670,7 +670,7 @@ function ReviewStepper({ run, step, setStep, onClose, onOpen, onAddEdition }: {
   const footer = (
     <div className="flex items-center gap-2">
       <button type="button" className="btn-key" disabled={step.at === 0} onClick={() => go(step.at - 1)} data-stepper-prev>{tr('Previous')}</button>
-      <span className="flex-1 text-center text-[11px] tabular-nums text-fog-500" data-stepper-count>
+      <span className="flex-1 text-center text-xs tabular-nums text-fog-500" data-stepper-count>
         {tr('Series {n} of {total}', { n: step.at + 1, total })}
       </span>
       <button type="button" className={`btn-key ${done ? 'btn-key-primary' : ''}`} data-stepper-next={done ? 'next' : 'skip'}
@@ -694,14 +694,14 @@ function ReviewStepper({ run, step, setStep, onClose, onOpen, onAddEdition }: {
                   {r.title
                     ? <Link href={seriesHref(r.seriesId)} onClick={onOpen} className="block truncate text-sm font-medium text-fog-100 hover:text-accent" dir="auto">{r.title}</Link>
                     : <p data-find-hidden className="truncate text-sm text-fog-500">{tr('Hidden by the 18+ filter')}</p>}
-                  <p className="mt-1 text-[11px] leading-relaxed text-fog-500">{r.why ? findWhyLine(r.why) : tr('Nothing found')}</p>
+                  <p className="mt-1 text-xs leading-relaxed text-fog-500">{r.why ? findWhyLine(r.why) : tr('Nothing found')}</p>
                 </div>
               )}
-              {done && <p data-stepper-done className="mt-2 text-[11px] text-fog-300">{tr('Done with this series')}</p>}
+              {done && <p data-stepper-done className="mt-2 text-xs text-fog-300">{tr('Done with this series')}</p>}
               {r.title && (
                 <div className="mt-3">
                   <button type="button" className="btn-key" onClick={() => setManual(true)} data-stepper-manual>{tr('Search by hand')}</button>
-                  <p className="mt-1 text-[11px] leading-relaxed text-fog-500">
+                  <p className="mt-1 text-xs leading-relaxed text-fog-500">
                     {tr('Change what is searched, look through the sources yourself and pick the match.')}
                   </p>
                 </div>
@@ -735,7 +735,7 @@ function ReviewGroup({ run, rows, onOpen, onAddEdition }: {
       <h3 id="find-review" className="flex items-baseline gap-2 text-xs font-semibold uppercase tracking-wider text-fog-500">
         {tr('To review')}<span className="tabular-nums text-fog-500">{rows.length}</span>
       </h3>
-      <p className="mt-1 text-[11px] leading-relaxed text-fog-500">
+      <p className="mt-1 text-xs leading-relaxed text-fog-500">
         {replace
           ? tr('Nothing moves until you choose. Each series’ suggested source is the one Replace would have made its main source; amber ones need a look first.')
           : tr('Nothing is followed until you choose. Green matches are the ones an automatic search would follow; amber ones need a look first.')}

@@ -336,7 +336,7 @@ const inputCls = `w-full rounded-2xl border bg-black/40 px-4 py-3.5 text-lg text
               <>
                 <div className="my-4 flex items-center gap-3">
                   <span className="h-px flex-1 bg-ink-700" />
-                  <span className="text-[11px] uppercase tracking-wider text-fog-600 rtl:tracking-normal">{tr('or')}</span>
+                  <span className="text-xs uppercase tracking-wider text-fog-600 rtl:tracking-normal">{tr('or')}</span>
                   <span className="h-px flex-1 bg-ink-700" />
                 </div>
                 <a href="/auth/oidc/start" className="block w-full rounded-xl border border-ink-700 bg-ink-850/60 py-2.5 text-center text-sm text-fog-100 transition hover:border-accent hover:text-white">

@@ -345,7 +345,7 @@ function AltTitles({ id, shown, save }: { id: string; shown: string; save: (p: P
   return (
     <div className="mt-1 mb-3" data-alt-titles>
       <p className="text-xs font-semibold uppercase tracking-wider text-fog-500">{tr('Other names')}</p>
-      <p className="mt-1 text-[11px] leading-relaxed text-fog-600">{tr('Choose one to make it the title. The series folder is renamed to match, and the current title stays here.')}</p>
+      <p className="mt-1 text-xs leading-relaxed text-fog-600">{tr('Choose one to make it the title. The series folder is renamed to match, and the current title stays here.')}</p>
       {others.length > 0 && (
         <ul className="mt-2 flex flex-wrap gap-1.5">
           {others.map((t) => (
@@ -648,7 +648,7 @@ function UpdatesPane({ id, series, onSaved, onOpenSources }: { id: string; serie
             )}
             {caught === 'asking' && (
               <div className="rounded-xl border border-ink-700 bg-ink-900/40 p-3">
-                <p className="max-w-prose text-[11px] leading-relaxed text-fog-300">
+                <p className="max-w-prose text-xs leading-relaxed text-fog-300">
                   {tr('Only chapters released after the next check are fetched. Chapters already here stay, and you can still fetch older ones from the chapter list.')}
                 </p>
                 <div className="mt-2 flex flex-wrap gap-2">
@@ -658,7 +658,7 @@ function UpdatesPane({ id, series, onSaved, onOpenSources }: { id: string; serie
               </div>
             )}
             {caught !== null && caught !== 'asking' && (
-              <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] leading-relaxed text-fog-300">
+              <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs leading-relaxed text-fog-300">
                 <span>{caughtNewest ? tr('Caught up: only chapters after {number} are fetched.', { number: caughtNewest }) : tr('Marked caught up')}</span>
                 <button type="button" onClick={() => void floorTo(caught.previous)} disabled={caughtBusy} className="btn-key">{tr('Undo')}</button>
               </p>
@@ -672,7 +672,7 @@ function UpdatesPane({ id, series, onSaved, onOpenSources }: { id: string; serie
           they are gone. */}
       {onOpenSources
         ? <LinkRow label={tr('Sources & translations')} help={tr('Where its chapters come from, and which translation groups come first.')} onClick={onOpenSources} />
-        : <p className="py-3 text-[11px] text-fog-500">{tr('Translation groups are ranked in Sources & translations')}</p>}
+        : <p className="py-3 text-xs text-fog-500">{tr('Translation groups are ranked in Sources & translations')}</p>}
     </>
   );
 }
@@ -691,7 +691,7 @@ function FilesPane({ id, series, onSaved }: { id: string; series: Series; onSave
           <div data-series-paths className="space-y-1.5">
             {series.paths.map((path) => (
               <div key={path} className="flex min-w-0 items-start gap-2">
-                <code dir="ltr" className="min-w-0 flex-1 select-all break-all rounded-lg bg-ink-900/60 px-2.5 py-1.5 font-mono text-[11px] leading-relaxed text-fog-200">{path}</code>
+                <code dir="ltr" className="min-w-0 flex-1 select-all break-all rounded-lg bg-ink-900/60 px-2.5 py-1.5 font-mono text-xs leading-relaxed text-fog-200">{path}</code>
                 <button type="button" onClick={() => void copyPath(path, toast)} className="btn-key shrink-0">{tr('Copy')}</button>
               </div>
             ))}
@@ -917,7 +917,7 @@ function ArtPanel({ id, series, onSaved, onNewBanner }: { id: string; series: Se
         {/* What the cover is when nobody chose one -- what Reset to automatic gives back -- and the one choice that stays
             put whatever is found online. An upload or a link needs no words: it is the picture above. */}
         {(ov?.cover === FIRST_PAGE_COVER || !ov?.cover) && (
-          <p data-art-cover-note className="mt-2 text-[11px] leading-relaxed text-fog-500">
+          <p data-art-cover-note className="mt-2 text-xs leading-relaxed text-fog-500">
             {ov?.cover === FIRST_PAGE_COVER
               ? tr('The first page, by your choice: nothing found online replaces it.')
               : tr('Automatic: the source’s cover, or AniList’s when its entry has the same name, else the first page.')}
@@ -958,7 +958,7 @@ function ArtPanel({ id, series, onSaved, onNewBanner }: { id: string; series: Se
             onClick={() => void change('logo', { mode: 'text' }, tr('Styled title selected'))} className="btn-key">{tr('Use styled title')}</button>
           <TitleExtractionButton series={series} disabled={!!busy} onSaved={onSaved} />
         </div>
-        {series.titleArt && series.titleArt.mode !== 'automatic' && <p className="mt-2 text-[11px] text-fog-500">{tr('Reset to automatic before looking for another logo.')}</p>}
+        {series.titleArt && series.titleArt.mode !== 'automatic' && <p className="mt-2 text-xs text-fog-500">{tr('Reset to automatic before looking for another logo.')}</p>}
         {linkFor === 'logo' && <LinkField kind="logo" busy={busy === 'logo'} onSet={(u) => void fromLink('logo', u)} onCancel={() => setLinkFor(null)} />}
         <label className="mt-3 block text-xs text-fog-300">
           {tr('Style for titles without a logo')}
@@ -967,8 +967,8 @@ function ArtPanel({ id, series, onSaved, onNewBanner }: { id: string; series: Se
             {TITLE_ART_STYLES.map((style) => <option key={style} value={style}>{tr(TITLE_ART_STYLE_LABELS[style])}</option>)}
           </select>
         </label>
-        <p className="mt-2 text-[11px] leading-relaxed text-fog-500">{tr('Transparent PNG or WebP works best. Original-language logos keep a readable title beneath them.')}</p>
-        <p data-title-art-status aria-live="polite" className="mt-1 text-[11px] leading-relaxed text-fog-500">
+        <p className="mt-2 text-xs leading-relaxed text-fog-500">{tr('Transparent PNG or WebP works best. Original-language logos keep a readable title beneath them.')}</p>
+        <p data-title-art-status aria-live="polite" className="mt-1 text-xs leading-relaxed text-fog-500">
           {series.titleArt?.mode === 'text' ? tr('Styled text, by your choice. No automatic logo lookup.')
             : series.titleArt?.status === 'pending' ? tr('Looking for original title artwork…')
             : series.titleArt?.mode === 'custom' ? tr('Your title logo. Automatic lookups will not replace it.')
@@ -977,7 +977,7 @@ function ArtPanel({ id, series, onSaved, onNewBanner }: { id: string; series: Se
             : series.titleArt?.status === 'disabled' ? tr('Automatic logo lookup is off or this manga has no confirmed AniList link.')
             : tr('Automatic: verified title artwork, otherwise a style matched to this manga.')}
         </p>
-        {series.titleArt?.attribution && <div className="mt-2 space-y-1 text-[11px] text-fog-400">
+        {series.titleArt?.attribution && <div className="mt-2 space-y-1 text-xs text-fog-400">
           {series.titleArt.attribution.sourceUrl && webLink(series.titleArt.attribution.sourceUrl)
             ? <a href={series.titleArt.attribution.sourceUrl} target="_blank" rel="noopener noreferrer" className="text-accent underline">{titleArtSource(series.titleArt.attribution.source)}</a>
             : <p>{titleArtSource(series.titleArt.attribution.source)}</p>}
@@ -988,7 +988,7 @@ function ArtPanel({ id, series, onSaved, onNewBanner }: { id: string; series: Se
         </div>}
       </div>
 
-      <div className="space-y-1 text-[11px] leading-relaxed text-fog-500">
+      <div className="space-y-1 text-xs leading-relaxed text-fog-500">
         <p>{tr('Images up to {n} MB. You can also drop one onto a preview.', { n: ART_MAX_MB })}</p>
         <p>{tr('Manual AniList actions can contact AniList even when automatic lookups are off.')}</p>
       </div>

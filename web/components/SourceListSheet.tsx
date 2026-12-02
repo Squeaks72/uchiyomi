@@ -64,7 +64,7 @@ export function SourceListSheet({ sources, total, stateOf, selected, onSelect, o
         </button>
       }
       footer={
-        <p className="text-[11px] text-fog-500">
+        <p className="text-xs text-fog-500">
           {/* Every source is asked (v0.58.0), and the footer says so: "Asking 29 of 29" would be a puzzle, not a fact. */}
           {sources.length < total
             ? tr('Asking {n} of {m} · tap a source to browse it alone', { n: sources.length, m: total })
@@ -76,7 +76,7 @@ export function SourceListSheet({ sources, total, stateOf, selected, onSelect, o
           said out loud; and a long list can be filtered or put in A-Z, which changes only what is shown here. */}
       <div className="sticky top-0 z-10 -mx-4 mb-1 bg-ink-950/90 px-4 pb-2 backdrop-blur-xs">
         <div className="mb-2 flex items-start justify-between gap-3">
-          <p className="text-[11px] leading-snug text-fog-500" data-source-order-note>
+          <p className="text-xs leading-snug text-fog-500" data-source-order-note>
             {sort === 'default'
               ? tr('Listed by priority: the best sources come first and are asked first.')
               : tr('Sorted by name. Choose Priority to see the order sources are asked in.')}
@@ -119,7 +119,7 @@ export function SourceListSheet({ sources, total, stateOf, selected, onSelect, o
                   {DOT[dot] && <span aria-hidden className={`h-1.5 w-1.5 shrink-0 rounded-full ${DOT[dot]}`} />}
                 </span>
                 {note && (
-                  <span className="block text-[11px] leading-relaxed text-fog-500">
+                  <span className="block text-xs leading-relaxed text-fog-500">
                     {note}{when ? ` · ${when}` : ''}
                   </span>
                 )}

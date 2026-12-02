@@ -194,7 +194,7 @@ export function DiscoveryFilterBar({ filters, open = false, onOpen, onClear, onS
       aria-haspopup="dialog" aria-expanded={open} onClick={onOpen} data-discovery-filters-trigger>
       <IcSliders width={17} height={17} className="shrink-0 text-accent" />
       <span className="shrink-0">{tr('Filters')}</span>
-      {!!active.length && <><span aria-hidden="true" className="grid size-5 shrink-0 place-items-center rounded-md bg-accent-soft text-[11px] font-semibold text-accent">{active.length}</span>
+      {!!active.length && <><span aria-hidden="true" className="grid size-5 shrink-0 place-items-center rounded-md bg-accent-soft text-xs font-semibold text-accent">{active.length}</span>
         <span className="min-w-0 truncate text-xs font-normal text-fog-400" data-discovery-filter-summary>{active.join(' · ')}</span></>}
     </button>
     {!!active.length && <button type="button" onClick={onClear} className="btn-ghost min-h-11 min-w-11 shrink-0 rounded-xl px-2 text-fog-400"

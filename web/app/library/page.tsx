@@ -998,7 +998,7 @@ function ViewSwitch({ view, onView }: { view: LibraryView; onView: (v: LibraryVi
               <ProgressRing progress={ring.progress} size={16} tone={ring.slow ? 'amber' : 'accent'} static={ring.slow} />
             )}
             {v === 'downloads' && ring.count > 0 && (
-              <span className="rounded-[4px] bg-ink-800 px-[3px] text-[10px] font-bold leading-[14px] tabular-nums text-accent">{ring.count}</span>
+              <span className="rounded-[4px] bg-ink-800 px-[3px] text-xs font-bold leading-[14px] tabular-nums text-accent">{ring.count}</span>
             )}
             {v === 'downloads' && ring.attention && <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-amber-400" />}
             {on && (

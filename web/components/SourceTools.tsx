@@ -51,13 +51,13 @@ export function SourceTools({ query, onQuery, sort, onSort, defaultLabel, sorts 
       </div>
       {sorts.length > 1 && (
         <div role="group" aria-label={tr('Sort sources')} className="mt-2 flex flex-wrap items-center gap-1.5">
-          <span className="text-[11px] text-fog-500">{tr('Sort')}</span>
+          <span className="text-xs text-fog-500">{tr('Sort')}</span>
           {sorts.map((s) => (
             <button key={s} type="button" onClick={() => onSort(s)} aria-pressed={sort === s}
-              className={`chip py-0.5 text-[11px] ${sort === s ? 'chip-active' : ''}`}>{label[s]}</button>
+              className={`chip py-0.5 text-xs ${sort === s ? 'chip-active' : ''}`}>{label[s]}</button>
           ))}
           {query.trim() && shown !== undefined && total !== undefined && (
-            <span className="ms-auto text-[11px] tabular-nums text-fog-500">{shown}/{total}</span>
+            <span className="ms-auto text-xs tabular-nums text-fog-500">{shown}/{total}</span>
           )}
         </div>
       )}

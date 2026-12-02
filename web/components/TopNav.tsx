@@ -38,7 +38,7 @@ export function TopNav({ onSearchFocus }: { onSearchFocus?: () => void }) {
           className="flex min-w-0 max-w-xl flex-1 @container items-center justify-center gap-2 overflow-hidden rounded-xl border border-ink-700 bg-ink-850/80 px-3.5 py-2 text-start transition hover:border-accent/50">
           <IcSearch width={18} height={18} className="shrink-0 text-fog-500" />
           <span data-search-label className="hidden min-w-0 flex-1 truncate text-sm text-fog-500 @[4.5rem]:block">{tr('Search…')}</span>
-          <kbd data-search-kbd className="hidden shrink-0 rounded-md border border-ink-700 px-1.5 py-0.5 text-[10px] text-fog-500 xl:@[12rem]:block">⌘K</kbd>
+          <kbd data-search-kbd className="hidden shrink-0 rounded-md border border-ink-700 px-1.5 py-0.5 text-xs text-fog-500 xl:@[12rem]:block">⌘K</kbd>
         </button>
         <div className="ms-auto flex shrink-0 items-center gap-3">
           <UpdatesBell count={updCount} className="relative grid h-10 w-10 shrink-0 place-items-center rounded-full border border-ink-700 text-fog-300 transition hover:text-accent" />

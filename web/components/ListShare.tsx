@@ -130,7 +130,7 @@ export function ImportListModal({ onClose, onDone }: { onClose: () => void; onDo
                   <input type="checkbox" checked={!skip.has(m.pkgName)} disabled={busy}
                     onChange={(e) => setSkip((cur) => { const n = new Set(cur); if (e.target.checked) n.delete(m.pkgName); else n.add(m.pkgName); return n; })} className="pointer-coarse:size-5 pointer-coarse:shrink-0" />
                   <span className="min-w-0 flex-1 truncate">{m.name}{m.lang ? ` (${m.lang})` : ''}</span>
-                  {m.nsfw && <span className="rounded border border-rose-400/50 px-1 text-[10px] pointer-coarse:text-[11px] text-rose-300">18+</span>}
+                  {m.nsfw && <span className="rounded border border-rose-400/50 px-1 text-xs text-rose-300">18+</span>}
                 </label>
               </li>
             ))}

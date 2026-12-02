@@ -283,7 +283,7 @@ export function TrendingCard<T extends CardItem>({ t, onPick, rank, why, bind }:
       <p className={`mt-1.5 line-clamp-2 text-xs font-medium leading-tight text-fog-300 transition group-hover:text-fog-100 ${rank ? 'min-h-[2lh]' : ''}`} dir="auto">{t.title}</p>
       {why?.reason && (
         // Two lines: on a phone's card one line held "Because you read…" and none of the title it was about.
-        <span className="mt-1 flex items-start gap-1.5 text-[11px] leading-tight text-fog-500" data-pick-why>
+        <span className="mt-1 flex items-start gap-1.5 text-xs leading-tight text-fog-500" data-pick-why>
           {why.art && <Img src={why.art} alt="" className="size-4 shrink-0 rounded-full ring-1 ring-ink-700" />}
           <span className="line-clamp-2" dir="auto">{why.reason}</span>
         </span>

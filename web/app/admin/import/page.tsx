@@ -112,9 +112,9 @@ function TrackerIntake({ starting, onStart, canStart }: {
 
   return (
     <div className="mb-4 rounded-xl border border-ink-700 bg-ink-900/50 p-2.5" data-tracker-intake>
-      <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-fog-500">{tr('From your tracker')}</p>
+      <p className="mb-1.5 text-xs font-semibold uppercase tracking-wider text-fog-500">{tr('From your tracker')}</p>
       {!connected.length ? (
-        <Link href="/profile/?tab=Connections&card=tracking" className="block text-[11px] text-fog-500 underline decoration-ink-600 underline-offset-2 hover:text-fog-300">
+        <Link href="/profile/?tab=Connections&card=tracking" className="block text-xs text-fog-500 underline decoration-ink-600 underline-offset-2 hover:text-fog-300">
           {broken.length ? tr('Your tracker token no longer works. Reconnect it under Profile.') : NOT_CONNECTED()}
         </Link>
       ) : (
@@ -163,7 +163,7 @@ function OpenImports({ batches, onOpen }: { batches: ImportBatchSummary[]; onOpe
   if (!batches.length) return null;
   return (
     <div className="mb-4 rounded-xl border border-ink-700 bg-ink-900/50 p-2.5">
-      <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-fog-500">{tr('Open imports')}</p>
+      <p className="mb-1.5 text-xs font-semibold uppercase tracking-wider text-fog-500">{tr('Open imports')}</p>
       <ul className="space-y-1">
         {batches.map((b) => {
           const counts = b.state === 'resolving'
@@ -178,7 +178,7 @@ function OpenImports({ batches, onOpen }: { batches: ImportBatchSummary[]; onOpe
                   <span className="block truncate text-sm text-fog-100">{batchOriginLabel(b.origin, b.tracker)} · {counts}</span>
                   {/* `stale` is the list route's word for "resolving, and nobody is": after a restart the raw
                       state read "Matching… 12/40" on the intake card while nothing was matching. */}
-                  <span className="block truncate text-[11px] text-fog-500">{b.canContinue ? tr('More titles to review') : b.stale ? tr('Interrupted — resume') : batchStateLabel(b.state)} · {relativeTime(b.created_at)}</span>
+                  <span className="block truncate text-xs text-fog-500">{b.canContinue ? tr('More titles to review') : b.stale ? tr('Interrupted — resume') : batchStateLabel(b.state)} · {relativeTime(b.created_at)}</span>
                 </span>
                 <span className="chip shrink-0 text-xs">{tr('Open')}</span>
               </button>
@@ -231,7 +231,7 @@ function IntakeCard({ backupRef, mdUrl, setMdUrl, pasted, setPasted, starting, c
       <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-fog-500">{tr('Bring your library over')}</p>
       {/* Names the button that commits, not a "Continue" this page never shows -- the wording was written
           before the button was, and a promise about a control that does not exist is not a promise. */}
-      <p className="mb-3 text-[11px] text-fog-500">
+      <p className="mb-3 text-xs text-fog-500">
         {tr('Uchiyomi finds each title in your sources and lets you review the matches. Nothing is added until you press Import selected.')}
       </p>
 
@@ -241,14 +241,14 @@ function IntakeCard({ backupRef, mdUrl, setMdUrl, pasted, setPasted, starting, c
         <button onClick={() => backupRef.current?.click()} disabled={starting || !canStart} className="btn-ghost px-3 py-1.5 text-xs disabled:opacity-50">
           {tr('Mihon / Tachiyomi backup')}
         </button>
-        <span className="text-[11px] text-fog-600">{tr('or')}</span>
+        <span className="text-xs text-fog-600">{tr('or')}</span>
         {/* A floor on the link field so it wraps to its own row on a phone: `min-w-0 flex-1` let it shrink to
             55 px beside the backup button at 390 px, showing "publi" of its placeholder. */}
         <input value={mdUrl} onChange={(e) => setMdUrl(e.target.value)} placeholder={tr('public MangaDex list link')}
           autoCapitalize="none" className="field min-w-44 flex-1" />
         <button onClick={onMangadex} disabled={starting || !canStart || !mdUrl.trim()} className="chip text-xs disabled:opacity-50">{tr('Load')}</button>
       </div>
-      <p className="mb-2 text-[10px] text-fog-600">
+      <p className="mb-2 text-xs text-fog-600">
         {tr('A .tachibk backup stays on your server. Titles, source addresses, tracker links, progress and privacy are read. Passwords and tokens are not imported.')}
       </p>
 
@@ -284,13 +284,13 @@ function ResolvingCard({ batch, note, onResume }: { batch: ImportBatch; note: st
       <p role="status" className="mb-1 text-sm font-semibold text-fog-100">
         {batch.stale ? tr('Matching was interrupted') : tr('Matching your titles…')}<Note note={note} />
       </p>
-      <p className="mb-3 text-[11px] text-fog-500">
+      <p className="mb-3 text-xs text-fog-500">
         {batch.stale
           ? tr('The server restarted before this finished. Resume to pick up where it left off.')
           : tr('Matching each title to your sources. A long list takes a few minutes. You can leave this page; your progress is saved.')}
       </p>
       <ProgressBar value={batch.total ? batch.resolved / batch.total : 0} />
-      <p className="mt-1.5 text-[11px] tabular-nums text-fog-500">{tr('{done}/{total} · {pct}%', { done: batch.resolved, total: batch.total, pct })}</p>
+      <p className="mt-1.5 text-xs tabular-nums text-fog-500">{tr('{done}/{total} · {pct}%', { done: batch.resolved, total: batch.total, pct })}</p>
       {batch.stale && <button onClick={onResume} className="btn-accent mt-3 w-full py-2 text-sm">{tr('Resume matching')}</button>}
     </div>
   );
@@ -321,11 +321,11 @@ function ReviewRow({ c, sourceName, selected, onToggle, onEdit }: {
         fallbackSrc={c.match_cover || undefined} className="h-14 w-10 shrink-0 rounded" />
       <div className="min-w-0 flex-1">
         <p className="truncate text-sm text-fog-100" dir="auto">{c.backup_title}</p>
-        {c.content_scope?.visibility==='private' && <span className="text-[11px] text-accent">{tr('Private library')}</span>}
+        {c.content_scope?.visibility==='private' && <span className="text-xs text-accent">{tr('Private library')}</span>}
         {(c.tracker_links?.length ? c.tracker_links : c.tracker && c.progress != null ? [{provider:c.tracker,progress:c.progress}] : []).map((link,i) =>
-          <p key={i} className="text-[11px] text-fog-500">{trackerProgressLine(link.provider,link.progress,!c.tracker)}</p>)}
+          <p key={i} className="text-xs text-fog-500">{trackerProgressLine(link.provider,link.progress,!c.tracker)}</p>)}
         {/* How far the backup has the title read (#433), beside the trackers' numbers: what Mark chapters I've read marks. */}
-        {c.read_to != null && <p className="text-[11px] text-fog-500" data-read-to>{readToLine(c)}</p>}
+        {c.read_to != null && <p className="text-xs text-fog-500" data-read-to>{readToLine(c)}</p>}
         {/* What the title was matched TO, on every matched row. Without it "Solo Leveling · MangaDex · close
             match" read the same whether the pick was Solo Leveling or Solo Leveling: Ragnarok, and the only
             hint was a 40-px cover -- a wrong pick was invisible without opening the row. Dim when it is the
@@ -343,19 +343,19 @@ function ReviewRow({ c, sourceName, selected, onToggle, onEdit }: {
             same title under the name the source uses, and without this line a reviewer reads it as a wrong
             pick. Dim, because it explains the line above rather than adding to it. */}
         {matched && matchedViaAlt(c) && (
-          <p className="text-[11px] text-fog-600" data-matched-via>{tr('matched under its other name')}</p>
+          <p className="text-xs text-fog-600" data-matched-via>{tr('matched under its other name')}</p>
         )}
         {c.status ? (
-          <p className={`text-[11px] ${runStatusColor(c.status)}`}>{runStatusLabel(c.status, !!c.linked)}</p>
+          <p className={`text-xs ${runStatusColor(c.status)}`}>{runStatusLabel(c.status, !!c.linked)}</p>
         ) : c.decision === 'skip' ? (
           // A title the library already holds is skipped at intake; a tracker intake links it to the tracker
           // entry on the spot, so progress sync covers the titles a person actually reads -- and the row
           // says so, or "0 added · N already had" would look like nothing happened for exactly those.
-          <p className="text-[11px] text-fog-500">
+          <p className="text-xs text-fog-500">
             {c.in_library && c.linked ? tr('Already in your library — linked for progress sync') : c.in_library ? tr('Already in your library') : tr('Skipped')}
           </p>
         ) : matched ? (
-          <p className="flex flex-wrap items-center gap-x-1.5 text-[11px] text-fog-400">
+          <p className="flex flex-wrap items-center gap-x-1.5 text-xs text-fog-400">
             <SourceIcon id={c.match_source!} name={sourceName(c.match_source)} size={16} />
             <span className="truncate text-fog-300">{sourceName(c.match_source)}</span>
             {/* A manual pick has no confidence tier (the server clears it), and a person just chose it: say so,
@@ -367,10 +367,10 @@ function ReviewRow({ c, sourceName, selected, onToggle, onEdit }: {
               : <span className={attention ? 'text-amber-400' : confidenceColor(c.confidence)}>· {confidenceLabel(c.confidence)}</span>}
           </p>
         ) : (
-          <p className="text-[11px] text-amber-400">{tr('No match found')}</p>
+          <p className="text-xs text-amber-400">{tr('No match found')}</p>
         )}
       </div>
-      {c.ambiguous && c.decision === 'auto' && <span className="text-[11px] text-amber-300">{tr('Confirm this match')}</span>}
+      {c.ambiguous && c.decision === 'auto' && <span className="text-xs text-amber-300">{tr('Confirm this match')}</span>}
       {!c.status && !c.in_library && <button onClick={() => onEdit(c)} className="chip shrink-0 text-xs">{tr('Change')}</button>}
     </div>
   );
@@ -409,14 +409,14 @@ function ReviewCard({
     <div className="card grad-border wide p-4">
       <p className="mb-1 text-sm font-semibold text-fog-100">{tr('{n} titles matched', { n: allCount })}<Note note={note} /></p>
       {/* A backup of the library you already have is all owned rows, which never leave review: this is where it says so. */}
-      {marked && <p className="mb-1 text-[11px] text-fog-300" data-import-marked>{marked}</p>}
+      {marked && <p className="mb-1 text-xs text-fog-300" data-import-marked>{marked}</p>}
       {/* "A few minutes", not "seconds": adding a title with nothing downloaded still asks its source for the
           series and its chapter list, one title at a time, so two hundred rows is minutes, not a database
           write. */}
-      <p className="mb-3 text-[11px] text-fog-500">
+      <p className="mb-3 text-xs text-fog-500">
         {tr('Selected titles are added to your library without downloading any chapters. Each title is looked up on its source, so a long list takes a few minutes. New chapters arrive automatically; fetch older ones from the series page.')}
       </p>
-      <p className="mb-3 text-[11px] text-fog-500">{tr('The selected library is the default. Entries marked private by your tracker or backup stay in your private library.')}</p>
+      <p className="mb-3 text-xs text-fog-500">{tr('The selected library is the default. Entries marked private by your tracker or backup stay in your private library.')}</p>
 
       <div className="mb-2 grid gap-2 sm:grid-cols-2">
         <label className="text-xs text-fog-400">{tr('Match status')}
@@ -437,7 +437,7 @@ function ReviewCard({
         </label>
       </div>
       <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={tr('Filter by title…')} className="field mb-3" />
-      <p className="mb-2 text-[11px] text-fog-500">{tr('Selection applies to the current filter. Only confirmed matches can be imported.')}</p>
+      <p className="mb-2 text-xs text-fog-500">{tr('Selection applies to the current filter. Only confirmed matches can be imported.')}</p>
 
       {/* Bulk actions. "Select all" marks every row, including a skipped or still-unmatched one — Import
           selected then quietly imports only what is actually ready, so it is never a mistake to press. */}
@@ -456,7 +456,7 @@ function ReviewCard({
             accept them together; what is not held is left as it is. */}
         {confirmCount > 0 && <button type="button" onClick={onConfirm} disabled={running} className="chip text-xs" data-import-confirm>{tr('Confirm selected')} · {confirmCount}</button>}
         {selectedIds.size > 0 && <button type="button" onClick={onSkip} disabled={running} className="chip text-xs" data-import-skip>{tr('Skip selected')} · {selectedIds.size}</button>}
-        <span className="ms-auto text-[11px] text-fog-500">{selectedText(selectedIds.size)}</span>
+        <span className="ms-auto text-xs text-fog-500">{selectedText(selectedIds.size)}</span>
       </div>
 
       <div className="space-y-1.5">
@@ -512,9 +512,9 @@ function RunCard({ batch, items, runIds, runTotal, note, marked, onStartOver }: 
         <Note note={linked} />
         <Note note={note} />
       </p>
-      {batch.state === 'done' && marked && <p className="mb-3 text-[11px] text-fog-300" data-import-marked>{marked}</p>}
+      {batch.state === 'done' && marked && <p className="mb-3 text-xs text-fog-300" data-import-marked>{marked}</p>}
       {batch.state === 'importing' && (
-        <p className="mb-3 text-[11px] text-fog-500">
+        <p className="mb-3 text-xs text-fog-500">
           {tr('Each title is looked up on its source, so a long list takes a few minutes. You can leave this page; your progress is saved.')}
         </p>
       )}

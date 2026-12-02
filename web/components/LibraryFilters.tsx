@@ -132,7 +132,7 @@ function FilterSection({ id, title, help, picked, fold, children }: {
       </button>
       {open && (
         <div className="mt-1.5">
-          {help && <p className="mb-1.5 text-[11px] leading-snug text-fog-600">{help}</p>}
+          {help && <p className="mb-1.5 text-xs leading-snug text-fog-600">{help}</p>}
           <div className="space-y-0.5">{children}</div>
         </div>
       )}

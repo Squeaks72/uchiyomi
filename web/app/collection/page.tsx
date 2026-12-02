@@ -326,7 +326,7 @@ function CollectionInner() {
                 </div>
                 <p dir="auto" className="mt-1.5 line-clamp-2 text-xs font-medium text-fog-100">{w.title}</p>
                 {canDownload(user) && (
-                  <button type="button" onClick={() => setBringing(w)} data-want-add className="chip mt-1.5 w-full justify-center text-[11px]">{tr('Add to library')}</button>
+                  <button type="button" onClick={() => setBringing(w)} data-want-add className="chip mt-1.5 w-full justify-center text-xs">{tr('Add to library')}</button>
                 )}
               </li>
             ))}

@@ -142,7 +142,7 @@ export function TypeTag({ type, libraryId, className = '' }: { type?: SeriesType
   const { label } = tag;
   return (
     <span data-type-tag={tag.kind}
-      className={`inline-block rounded-[4px] border border-ink-600/70 px-1.5 py-px text-[9px] font-semibold uppercase leading-snug tracking-wider text-fog-400 ${className}`}>
+      className={`inline-block rounded-[4px] border border-ink-600/70 px-1.5 py-px text-xs font-semibold uppercase leading-snug tracking-wider text-fog-400 ${className}`}>
       {label}
     </span>
   );
@@ -179,7 +179,7 @@ export function CoverCorner({ series, compact, below }: { series: Series; compac
     <span className={`pointer-events-none absolute start-1.5 ${below ? 'top-9' : 'top-1.5'} z-10 flex max-w-[calc(100%-3.5rem)] flex-col items-start gap-1`}>
       {tag && (
         <span data-type-tag={tag.kind}
-          className={`max-w-full truncate rounded-[4px] ${TAG_TONE[tag.kind] ?? 'bg-black/65 text-fog-100'} font-semibold uppercase leading-snug tracking-wider backdrop-blur ${compact ? 'px-1 text-[8px] pointer-coarse:text-[10px]' : 'px-1.5 py-px text-[9px] pointer-coarse:text-[10px]'}`}>
+          className={`max-w-full truncate rounded-[4px] ${TAG_TONE[tag.kind] ?? 'bg-black/65 text-fog-100'} font-semibold uppercase leading-snug tracking-wider backdrop-blur ${compact ? 'px-1 text-xs pointer-coarse:text-[10px]' : 'px-1.5 py-px text-xs pointer-coarse:text-[10px]'}`}>
           {tag.label}
         </span>
       )}
@@ -310,7 +310,7 @@ export function SeriesCard({ series, w = CARD_W, eager = false, note }: {
           </span>
         )}
         {(series.yomi?.newCount ?? 0) > 0 && (
-          <span className="absolute bottom-2 start-2 z-10 rounded-[4px] bg-accent px-2 py-0.5 text-[10px] pointer-coarse:text-[11px] font-bold uppercase tracking-wide text-black shadow-glow rtl:tracking-normal">{tr('New')}</span>
+          <span className="absolute bottom-2 start-2 z-10 rounded-[4px] bg-accent px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-black shadow-glow rtl:tracking-normal">{tr('New')}</span>
         )}
         <div className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-linear-to-t from-black/85 to-transparent opacity-0 transition-opacity duration-300 group-hover:opacity-100" />
         <CoverReadBar series={series} />
@@ -318,7 +318,7 @@ export function SeriesCard({ series, w = CARD_W, eager = false, note }: {
       <p className="mt-2 line-clamp-2 px-0.5 text-[13px] font-medium leading-tight text-fog-200 transition group-hover:text-fog-50">
         {title}
       </p>
-      <NoteLine note={note} attr="data-card-note" className="mt-0.5 flex min-w-0 items-center gap-1 px-0.5 text-[11px] leading-tight text-fog-500 tabular-nums" />
+      <NoteLine note={note} attr="data-card-note" className="mt-0.5 flex min-w-0 items-center gap-1 px-0.5 text-xs leading-tight text-fog-500 tabular-nums" />
     </Link>
     {/* The cover's box, lifted and tilted with it, so the ⋯ stays on its corner. */}
     <div style={{ transform: tilt.style?.transform, transition: tilt.style?.transition }}
@@ -504,24 +504,24 @@ export function SeriesTile({ series, eager = false, selectable, selected, onTogg
         {/* dir="ltr" on the text (UnreadCount), as SeriesCard's: "99+" read "+99" in Arabic, and on the box it put the box top-right there.
             Squared, as SeriesCard's. */}
         {unread > 0 && (
-          <span className={`absolute end-1.5 top-1.5 z-10 rounded-[4px] bg-accent font-bold text-black ${compact ? 'px-1 text-[9px] pointer-coarse:text-[11px]' : 'px-1.5 py-0.5 text-[10px] pointer-coarse:text-[11px]'}`}>
+          <span className={`absolute end-1.5 top-1.5 z-10 rounded-[4px] bg-accent font-bold text-black ${compact ? 'px-1 text-[9px]' : 'px-1.5 py-0.5 text-[10px]'}`}>
             <UnreadCount n={unread} />
           </span>
         )}
         {(series.yomi?.newCount ?? 0) > 0 && (
-          <span className={`absolute bottom-1.5 start-1.5 z-10 rounded-[4px] bg-accent font-bold uppercase text-black ${compact ? 'px-1 text-[8px] pointer-coarse:text-[11px]' : 'px-1.5 py-0.5 text-[9px] pointer-coarse:text-[11px]'}`}>{tr('New')}</span>
+          <span className={`absolute bottom-1.5 start-1.5 z-10 rounded-[4px] bg-accent font-bold uppercase text-black ${compact ? 'px-1 text-[8px]' : 'px-1.5 py-0.5 text-[9px]'}`}>{tr('New')}</span>
         )}
         <CoverReadBar series={series} />
       </div>
-      <p dir="auto" className={`${compact ? 'mt-1 truncate text-[11px]' : 'mt-1.5 line-clamp-2 text-xs'} font-medium leading-tight text-fog-300 transition group-hover:text-fog-100`}>
+      <p dir="auto" className={`${compact ? 'mt-1 truncate text-xs' : 'mt-1.5 line-clamp-2 text-xs'} font-medium leading-tight text-fog-300 transition group-hover:text-fog-100`}>
         {title}
       </p>
       <NoteLine note={note} attr="data-sort-value"
-        className={`mt-0.5 flex min-w-0 items-center gap-1 ${compact ? 'text-[10px] pointer-coarse:text-[11px]' : 'text-[11px]'} leading-tight text-fog-500 tabular-nums`} />
+        className={`mt-0.5 flex min-w-0 items-center gap-1 ${compact ? 'text-xs' : 'text-xs'} leading-tight text-fog-500 tabular-nums`} />
       {/* The work's languages (v0.52.0, #72): the Library shows one card for every language edition the viewer may
           browse, and this line says so -- `EN · ES-419`, the edition this card opens brighter. The names are its
           title, for a hover and a screen reader. */}
-      <EditionLangs series={series} className="mt-0.5 truncate text-[10px] pointer-coarse:text-[11px] font-semibold tracking-wide text-fog-600" />
+      <EditionLangs series={series} className="mt-0.5 truncate text-xs font-semibold tracking-wide text-fog-600" />
     </>
   );
   if (selectable) {
@@ -583,10 +583,10 @@ export function SeriesRow({ series, eager = false, selectable, selected, onToggl
       <div className="min-w-0 flex-1">
         <p dir="auto" className="truncate text-sm font-medium leading-snug text-fog-100">{title}</p>
         <TypeTag type={series.seriesType} libraryId={series.libraryId} className="mt-0.5" />
-        <EditionLangs series={series} className="truncate text-[10px] pointer-coarse:text-[11px] font-semibold tracking-wide text-fog-600" />
+        <EditionLangs series={series} className="truncate text-xs font-semibold tracking-wide text-fog-600" />
         {sorted
-          ? <NoteLine note={note} attr="data-sort-value" className="mt-0.5 flex min-w-0 items-center gap-1 text-[11px] leading-tight text-fog-500 tabular-nums" />
-          : readLine && <p data-row-read className="mt-0.5 truncate text-[11px] leading-tight text-fog-500">{readLine}</p>}
+          ? <NoteLine note={note} attr="data-sort-value" className="mt-0.5 flex min-w-0 items-center gap-1 text-xs leading-tight text-fog-500 tabular-nums" />
+          : readLine && <p data-row-read className="mt-0.5 truncate text-xs leading-tight text-fog-500">{readLine}</p>}
         {progress && (
           <div className="mt-1.5 flex items-center gap-2">
             <span aria-hidden className="h-1 min-w-0 flex-1 overflow-hidden rounded-full bg-ink-700/80">
@@ -594,7 +594,7 @@ export function SeriesRow({ series, eager = false, selectable, selected, onToggl
                 style={{ width: `${(progress.fraction * 100).toFixed(1)}%` }} />
             </span>
             {/* Two counts and a slash: the same in every language, and left to right in Arabic too. */}
-            <span dir="ltr" data-row-progress className="shrink-0 text-[11px] tabular-nums text-fog-500">
+            <span dir="ltr" data-row-progress className="shrink-0 text-xs tabular-nums text-fog-500">
               {numberText(progress.read)} / {numberText(progress.total)}
             </span>
           </div>
@@ -603,7 +603,7 @@ export function SeriesRow({ series, eager = false, selectable, selected, onToggl
       <div className="flex shrink-0 flex-col items-end gap-1.5">
         {/* AniList's score, unless the line under the title already says it. */}
         {score !== null && sorted?.kind !== 'score' && (
-          <span className="flex items-center gap-1 text-[11px] tabular-nums text-fog-400">
+          <span className="flex items-center gap-1 text-xs tabular-nums text-fog-400">
             <AnilistMark />
             {numberText(score)}
           </span>
@@ -611,10 +611,10 @@ export function SeriesRow({ series, eager = false, selectable, selected, onToggl
         <span className="flex items-center gap-1">
           {series.yomi?.favorite && <IcHeart aria-label={tr('Following')} role="img" width={12} height={12} fill="currentColor" stroke="none" className="text-accent" />}
           {(series.yomi?.newCount ?? 0) > 0 && (
-            <span className="rounded-[4px] bg-accent px-1.5 py-0.5 text-[9px] pointer-coarse:text-[11px] font-bold uppercase text-black">{tr('New')}</span>
+            <span className="rounded-[4px] bg-accent px-1.5 py-0.5 text-xs font-bold uppercase text-black">{tr('New')}</span>
           )}
           {unread > 0 && (
-            <span className="rounded-[4px] bg-accent px-1.5 py-0.5 text-[10px] pointer-coarse:text-[11px] font-bold text-black">
+            <span className="rounded-[4px] bg-accent px-1.5 py-0.5 text-xs font-bold text-black">
               <UnreadCount n={unread} />
             </span>
           )}
@@ -748,7 +748,7 @@ export function SourceCard({ item, providers, altCovers, onAdd, onSearch, eager 
                 </span>
               ))}
             </span>
-            {stack.more > 0 && <bdi dir="ltr" className="pe-0.5 text-[10px] font-semibold tabular-nums text-fog-200">+{stack.more}</bdi>}
+            {stack.more > 0 && <bdi dir="ltr" className="pe-0.5 text-xs font-semibold tabular-nums text-fog-200">+{stack.more}</bdi>}
           </span>
         )}
         {/* Known to be 18+ (v0.55.4, #158): a search for one title answers with whatever the sources hold, and an 18+ one
@@ -815,8 +815,8 @@ export function StillLoadingCard({ names, shown = 3 }: { names: string[]; shown?
     <div data-still-loading={names.length} className="w-full">
       <div className="flex aspect-[2/3] flex-col items-center justify-center gap-2 overflow-hidden rounded-2xl border border-dashed border-ink-700 bg-ink-900/40 px-2 text-center">
         <ProgressRing progress="spin" size={18} tone="muted" />
-        <p className="text-[11px] font-medium text-fog-300">{tr('Still loading')}</p>
-        <ul className="w-full space-y-0.5 text-[11px] leading-tight text-fog-500">
+        <p className="text-xs font-medium text-fog-300">{tr('Still loading')}</p>
+        <ul className="w-full space-y-0.5 text-xs leading-tight text-fog-500">
           {head.map((n, i) => <li key={`${i}:${n}`} dir="auto" className="truncate">{n}</li>)}
           {more > 0 && <li className="tabular-nums"><bdi dir="ltr">+{more}</bdi></li>}
         </ul>

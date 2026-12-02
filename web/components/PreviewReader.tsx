@@ -154,7 +154,7 @@ export function PreviewReader({ source, sourceName, sourceId, title, initialNumb
             className="flex w-full items-baseline gap-2 rounded-lg px-3 py-2 text-start text-sm text-fog-200 hover:bg-ink-800">
             <span className="shrink-0 tabular-nums">{chapterLabel({ number: c.number })}</span>
             {c.title && <span className="truncate text-fog-500">{c.title}</span>}
-            {c.scanlator && <span className="ms-auto shrink-0 text-[11px] text-fog-600">{c.scanlator}</span>}
+            {c.scanlator && <span className="ms-auto shrink-0 text-xs text-fog-600">{c.scanlator}</span>}
           </button>
         ))}
       </div>
@@ -175,7 +175,7 @@ export function PreviewReader({ source, sourceName, sourceId, title, initialNumb
         <h2 className="min-w-0 flex-1 truncate px-2 text-sm font-normal text-fog-200">
           {title}{number !== null ? ` · ${chapterLabel({ number })}` : ''}
         </h2>
-        <span className="shrink-0 text-[11px] text-fog-600">{tr('Preview')}</span>
+        <span className="shrink-0 text-xs text-fog-600">{tr('Preview')}</span>
         <button type="button" onClick={() => unwind(() => closeRef.current())} aria-label={tr('Close')}
           className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-fog-300 hover:bg-ink-800 hover:text-fog-100">
           <IcX width={20} height={20} />

@@ -290,7 +290,7 @@ function VersionLine() {
   const running: string | null = bridge()?.version || stats?.version || null;
   if (!running) return null;
   return (
-    <p data-admin-version className="px-1 text-[11px] leading-relaxed text-fog-500">
+    <p data-admin-version className="px-1 text-xs leading-relaxed text-fog-500">
       <VersionFacts running={running} update={updateState(health?.checks)} />
     </p>
   );
@@ -365,14 +365,14 @@ function Overview() {
                   <Avatar avatar={m.avatar} size={48} />
                   <div className="min-w-0">
                     <p className="truncate text-sm font-medium text-fog-50">{m.display_name}</p>
-                    <p className="truncate text-[11px] text-fog-500">
+                    <p className="truncate text-xs text-fog-500">
                       {m.last_active ? tr('active {when}', { when: relativeTime(m.last_active) }) : tr('No activity yet.')}
                     </p>
-                    {m.last_series_title && <p className="truncate text-[11px] text-fog-400">{m.last_series_title}</p>}
+                    {m.last_series_title && <p className="truncate text-xs text-fog-400">{m.last_series_title}</p>}
                   </div>
                   <span className="ms-auto shrink-0 text-end">
                     <span className="font-display text-xl font-bold tabular-nums text-accent">{m.week}</span>
-                    <span className="block text-[11px] tabular-nums text-fog-500">{m.total}</span>
+                    <span className="block text-xs tabular-nums text-fog-500">{m.total}</span>
                   </span>
                 </div>
               </motion.div>
@@ -416,7 +416,7 @@ function NeedsAttention({ health, className = '' }: {
       ) : !failing.length ? (
         <>
           <p className="text-sm text-fog-200">{tr('Everything looks healthy')}</p>
-          <p className="mt-1 text-[11px] text-fog-500">{tr('checked {when}', { when: relativeTime(health.generatedAt) })}</p>
+          <p className="mt-1 text-xs text-fog-500">{tr('checked {when}', { when: relativeTime(health.generatedAt) })}</p>
         </>
       ) : (
         <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-3">
@@ -611,14 +611,14 @@ function Members() {
               <Avatar avatar={u.avatar} size={40} />
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm text-fog-100">{u.display_name}</p>
-                <p className="truncate text-[11px] text-fog-500">@{u.username}</p>
+                <p className="truncate text-xs text-fog-500">@{u.username}</p>
               </div>
               {!self && (
                 <button onClick={() => setDeleting(u)} aria-label={tr('Remove')}
                   className="btn-key btn-key-danger h-9 w-9 px-0"><IcTrash width={16} height={16} /></button>
               )}
             </div>
-            <p className="mt-2 text-[11px] text-fog-500">
+            <p className="mt-2 text-xs text-fog-500">
               {/* The provider's name on an account linked to it (v0.63.0), as 2FA marks the accounts that have it. */}
               {[roleText(u.role), self ? tr('you') : null, u.disabled ? tr('disabled') : null, u.totp_enabled ? '2FA' : null, u.sso && provider ? provider : null,
                 u.kind === 'open' ? tr('no password, opens at home') : u.kind === 'hybrid' ? tr('no password at home') : null,
@@ -737,7 +737,7 @@ function HomeNetwork() {
   const { data } = useNetwork();
   if (!data) return null;
   return (
-    <p className="text-[11px] leading-relaxed text-fog-500" data-home-network>
+    <p className="text-xs leading-relaxed text-fog-500" data-home-network>
       {seenText(data)}{' '}
       <a href="/admin/?tab=server&section=local-networks" className="underline decoration-dotted underline-offset-2 hover:text-fog-300">
         {tr('Home network')}
@@ -786,7 +786,7 @@ function NewMemberDefaults({ sso, provider, signup }: { sso?: boolean; provider:
   if (sso) {
     return (
       <div id="member-defaults" className="mt-3 scroll-mt-4 border-t border-ink-800 pt-3 lg:scroll-mt-20">
-        <p className="text-[11px] leading-relaxed text-fog-500">{tr('Each new member starts with these. Existing accounts are not affected.')}</p>
+        <p className="text-xs leading-relaxed text-fog-500">{tr('Each new member starts with these. Existing accounts are not affected.')}</p>
         {chips}
       </div>
     );
@@ -800,7 +800,7 @@ function NewMemberDefaults({ sso, provider, signup }: { sso?: boolean; provider:
           : tr('A member who signs up starts with these.')}
       </p>
       {chips}
-      <p className="mt-2.5 text-[11px] leading-relaxed text-fog-500">{tr('Existing accounts, and accounts you make here, are not affected.')}</p>
+      <p className="mt-2.5 text-xs leading-relaxed text-fog-500">{tr('Existing accounts, and accounts you make here, are not affected.')}</p>
       {!joinsOnTheirOwn({ registration: !!data.allow_registration, provider: provider || null, signup }) && (
         <p className="mt-1 text-xs leading-relaxed text-fog-400">
           {tr('Nobody can sign up right now: Open registration is off.')}{' '}
@@ -869,7 +869,7 @@ function ArtReview() {
           <div>
             <h2 className="font-display text-lg font-semibold">{tr('Cover & banner health')}</h2>
             <p className="text-xs text-fog-500">{tr('Backfill looks for missing art on AniList and MangaDex again. Click a series to pick art by hand.')}</p>
-            <p className="mt-1 text-[11px] text-fog-500">{tr('Manual AniList actions can contact AniList even when automatic lookups are off.')}</p>
+            <p className="mt-1 text-xs text-fog-500">{tr('Manual AniList actions can contact AniList even when automatic lookups are off.')}</p>
           </div>
           <button onClick={startBackfill} disabled={!!job?.running} className="btn-accent px-4 py-2 text-sm disabled:opacity-50">
             {job?.running ? tr('Backfilling {done} of {total}…', { done: job.done, total: job.total }) : tr('Backfill missing banners')}
@@ -898,7 +898,7 @@ function ArtReview() {
               <img src={`${img.seriesThumb(r.id)}&rv=${bust[r.id] || 0}`} alt="" className="h-12 w-8 shrink-0 rounded object-cover" loading="lazy" />
               <div className="min-w-0">
                 <p className="truncate text-xs font-medium text-fog-100">{r.title}</p>
-                <p className="text-[11px] text-fog-500">{artCaption(r)}</p>
+                <p className="text-xs text-fog-500">{artCaption(r)}</p>
               </div>
             </div>
           </button>
@@ -963,11 +963,11 @@ function ArtPicker({ row, onClose, onApplied }: { row: ArtRow; onClose: () => vo
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src={c.banner || c.cover || ''} alt="" className="h-28 w-full object-cover" loading="lazy" />
               <div className="p-2">
-                <p id={`art-cand-${i}`} className="truncate text-[11px] text-fog-300">{c.title}</p>
-                <p className="text-[11px] uppercase tracking-wide text-fog-500">{c.origin}</p>
+                <p id={`art-cand-${i}`} className="truncate text-xs text-fog-300">{c.title}</p>
+                <p className="text-xs uppercase tracking-wide text-fog-500">{c.origin}</p>
                 <div className="mt-1.5 flex gap-1.5">
-                  {c.banner && <button onClick={() => apply('banner', c.banner!)} aria-describedby={`art-cand-${i}`} disabled={busy} className="btn-accent flex-1 px-2 py-1 pointer-coarse:py-2.5 text-[11px] pointer-coarse:text-xs disabled:opacity-50">{tr('Use as banner')}</button>}
-                  {c.cover && <button onClick={() => apply('cover', c.cover!)} aria-describedby={`art-cand-${i}`} disabled={busy} className="btn-ghost flex-1 px-2 py-1 pointer-coarse:py-2.5 text-[11px] pointer-coarse:text-xs disabled:opacity-50">{tr('Use as cover')}</button>}
+                  {c.banner && <button onClick={() => apply('banner', c.banner!)} aria-describedby={`art-cand-${i}`} disabled={busy} className="btn-accent flex-1 px-2 py-1 pointer-coarse:py-2.5 text-xs pointer-coarse:text-xs disabled:opacity-50">{tr('Use as banner')}</button>}
+                  {c.cover && <button onClick={() => apply('cover', c.cover!)} aria-describedby={`art-cand-${i}`} disabled={busy} className="btn-ghost flex-1 px-2 py-1 pointer-coarse:py-2.5 text-xs pointer-coarse:text-xs disabled:opacity-50">{tr('Use as cover')}</button>}
                 </div>
               </div>
             </div>
@@ -1057,7 +1057,7 @@ function Tasks() {
             {/* Wraps rather than truncates: a task's result is the only record of a detached run, and the
                 verify line ("one folder looked unmounted…: /library-dl, 4000 checked, 312 missing…") is
                 900 px wide -- truncated, it read as a clean run on every width. */}
-            <p className="col-start-1 row-start-2 min-w-0 break-words text-[11px] text-fog-500 lg:col-start-2 lg:row-start-1">
+            <p className="col-start-1 row-start-2 min-w-0 break-words text-xs text-fog-500 lg:col-start-2 lg:row-start-1">
               {scheduleText(t)} · {t.lastRun ? tr('last run {when}', { when: relativeTime(new Date(t.lastRun).toISOString()) }) : tr('not run yet')}
               {/* The repair's line is the last FULL run's since v0.49.0 (the nightly, or Run now here): say which. */}
               {t.lastRun && t.lastOrigin === 'nightly' ? ` ${tr('(nightly)')}` : t.lastRun && t.lastOrigin === 'manual' ? ` ${tr('(run by hand)')}` : ''}
@@ -1217,19 +1217,19 @@ function Sessions() {
           <div key={s.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 px-4 py-3 lg:grid-cols-[minmax(0,16rem)_minmax(0,14rem)_minmax(0,10rem)_auto]">
             <p className="col-start-1 row-start-1 min-w-0 truncate text-sm text-fog-100">{s.display_name || s.username}</p>
             {/* Phone folds device and ip under the name; from lg each takes its own track. */}
-            <p className="col-start-1 row-start-2 min-w-0 truncate text-[11px] text-fog-500 lg:col-start-2 lg:row-start-1">
+            <p className="col-start-1 row-start-2 min-w-0 truncate text-xs text-fog-500 lg:col-start-2 lg:row-start-1">
               {/* The stored name through the same mapping as Profile → Sessions: an older sign-in's English "Browser"
                   is not shown, and no name is "Device" in the reader's words. */}
               {shownDeviceName(s.device_name) || tr('Device')}
               <span className="lg:hidden"> · {s.ip || tr('unknown ip')} · {tr('active {when}', { when: relativeTime(s.last_seen) })}</span>
             </p>
-            <p className="hidden min-w-0 truncate font-mono text-[11px] text-fog-500 lg:col-start-3 lg:row-start-1 lg:block">{s.ip || tr('unknown ip')}</p>
+            <p className="hidden min-w-0 truncate font-mono text-xs text-fog-500 lg:col-start-3 lg:row-start-1 lg:block">{s.ip || tr('unknown ip')}</p>
             <div className="col-start-2 row-span-2 row-start-1 flex shrink-0 items-center gap-2 justify-self-end lg:col-start-4 lg:row-span-1">
-              <span className="hidden text-[11px] text-fog-500 lg:inline">{tr('active {when}', { when: relativeTime(s.last_seen) })}</span>
+              <span className="hidden text-xs text-fog-500 lg:inline">{tr('active {when}', { when: relativeTime(s.last_seen) })}</span>
               {/* `current` marks the caller's own session (bff GET /api/admin/sessions, 2026-12-02): no Revoke there, which
                   would sign you out of the page you are on. Profile → Sessions signs out this device. */}
               {s.current ? (
-                <span className="flex items-center gap-1.5 text-[11px] text-fog-500">
+                <span className="flex items-center gap-1.5 text-xs text-fog-500">
                   <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-accent" />{tr('You')}
                 </span>
               ) : (
@@ -1354,7 +1354,7 @@ function AgeCap({ cap, save: store, onSaved }: { cap: number | null; save: (next
           )}
           {/* Two sentences, the first in bold: `tr('Series with')` glued to an English "no rating stay visible" read
               "Series withno rating" in English and half English in every other language. */}
-          <p className="mt-2 text-[11px] text-fog-500">
+          <p className="mt-2 text-xs text-fog-500">
             <strong className="text-fog-300">{tr('Series with no rating stay visible.')}</strong>{' '}
             {tr('Most libraries carry no ratings at all, so hiding them would empty this account rather than filter it. Rate a series from its own page to have a limit apply to it.')}
           </p>
@@ -1420,7 +1420,7 @@ function LibraryAccess({ granted, save: store, onSaved, nothing }: {
                   {l.name}
                 </button>
               ))}
-              {!granted.length && <p className="text-[11px] text-amber-300">{nothing ?? tr('This member currently sees nothing.')}</p>}
+              {!granted.length && <p className="text-xs text-amber-300">{nothing ?? tr('This member currently sees nothing.')}</p>}
             </div>
           )}
         </div>
@@ -1455,14 +1455,14 @@ function FolderPicker({ chosen, held, onToggle }: {
       <div className="flex min-w-0 items-center gap-2 border-b border-ink-800 px-2.5 py-1.5">
         <button type="button" disabled={data?.parent === null} aria-label={tr('Back')}
           onClick={() => setAt(data?.parent ?? '')}
-          className="btn-key h-7 w-7 px-0 text-[11px]">↑</button>
-        <p className={`min-w-0 truncate text-[11px] text-fog-400 ${at ? 'font-mono' : ''}`}><bdi>{at || tr('Library root')}</bdi></p>
+          className="btn-key h-7 w-7 px-0 text-xs">↑</button>
+        <p className={`min-w-0 truncate text-xs text-fog-400 ${at ? 'font-mono' : ''}`}><bdi>{at || tr('Library root')}</bdi></p>
       </div>
       <div data-lenis-prevent className="max-h-52 overflow-y-auto p-1.5">
         {isFetching && !data ? (
-          <p role="status" className="px-2 py-3 text-center text-[11px] text-fog-600">{tr('Loading…')}</p>
+          <p role="status" className="px-2 py-3 text-center text-xs text-fog-600">{tr('Loading…')}</p>
         ) : !data?.folders.length ? (
-          <p className="px-2 py-3 text-center text-[11px] text-fog-600">{tr('No folders here')}</p>
+          <p className="px-2 py-3 text-center text-xs text-fog-600">{tr('No folders here')}</p>
         ) : data.folders.map((f) => {
           const holder = held.get(f.path);
           const on = chosen.includes(f.path);
@@ -1480,7 +1480,7 @@ function FolderPicker({ chosen, held, onToggle }: {
                     <span className="shrink-0 text-fog-600">· {f.series}</span>
                   </span>
                   {/* Under the name, not beside it: a library's name is as long as anyone made it. */}
-                  {holder && <span className="block truncate text-[11px] text-fog-500" data-folder-held>{heldByText(holder)}</span>}
+                  {holder && <span className="block truncate text-xs text-fog-500" data-folder-held>{heldByText(holder)}</span>}
                 </span>
                 <IcChevronRight width={12} height={12} aria-hidden className="shrink-0 text-fog-600 rtl:-scale-x-100" />
               </button>
@@ -1631,7 +1631,7 @@ function LibraryDialog({ editing, start, libs, onClose, onSaved }: {
                       className={`flex min-w-0 items-center gap-2 rounded-lg border py-1 ps-2.5 pe-1 ${holder ? 'border-amber-500/40' : 'border-ink-700'} bg-ink-900/40`}>
                       <span className="min-w-0 flex-1">
                         <span className="block truncate font-mono text-xs text-fog-200" title={p}><bdi>{p}</bdi></span>
-                        {holder && <span className="block truncate text-[11px] text-amber-300">{heldByText(holder)}</span>}
+                        {holder && <span className="block truncate text-xs text-amber-300">{heldByText(holder)}</span>}
                       </span>
                       <button type="button" onClick={() => setPaths((cur) => cur.filter((x) => x !== p))}
                         aria-label={tr('Remove {name}', { name: p })} className="btn-key h-7 w-7 px-0" data-library-folder-remove>
@@ -1648,8 +1648,8 @@ function LibraryDialog({ editing, start, libs, onClose, onSaved }: {
                 placeholder={tr('e.g. Manga/Seinen')} className="field min-w-0 flex-1 font-mono" data-library-folder-input />
               <button type="button" onClick={add} disabled={!typedFolder(typed)} className="btn-key h-auto self-stretch">{tr('Add')}</button>
             </div>
-            {typedHeld && <p className="mt-1 text-[11px] text-amber-300">{heldByText(typedHeld)}</p>}
-            <p id="library-folder-help" className="mb-2 mt-1 max-w-md text-[11px] text-fog-600">
+            {typedHeld && <p className="mt-1 text-xs text-amber-300">{heldByText(typedHeld)}</p>}
+            <p id="library-folder-help" className="mb-2 mt-1 max-w-md text-xs text-fog-600">
               {tr('Type a folder under your library root, or tick folders below. A library can hold several folders. If libraries overlap, the more specific folder wins.')}
             </p>
             <FolderPicker chosen={paths} held={held} onToggle={toggle} />
@@ -1672,7 +1672,7 @@ function LibraryDialog({ editing, start, libs, onClose, onSaved }: {
           <input value={autoGenres} onChange={(e) => setAutoGenres(e.target.value)} placeholder={tr('Ecchi, Isekai')} aria-label={tr('Genres')}
             className="field mt-2" data-library-auto-genres />
         )}
-        <p id="library-kind-help" className="mt-1 text-[11px] text-fog-600">
+        <p id="library-kind-help" className="mt-1 text-xs text-fog-600">
           {kind === 'genre' ? tr('A series with any of these genres goes here, unless it is adult: adult series go to the adult libraries first. Separate genres with commas.')
             : kind === 'ignore' ? tr('Automatic never puts a series here. You can still pick this library by name when adding.')
             : tr('Only used when adding a series with “Automatic”: it goes to the first library that fits, adult libraries first, then genres, then manga or manhwa/manhua.')}
@@ -1683,14 +1683,14 @@ function LibraryDialog({ editing, start, libs, onClose, onSaved }: {
           <option value="">{tr('Not rated — visible to everyone')}</option>
           {[6, 10, 13, 15, 17, 18].map((v) => <option key={v} value={String(v)}>{v}+</option>)}
         </select>
-        <p id="library-age-help" className="mt-1 text-[11px] text-fog-600">
+        <p id="library-age-help" className="mt-1 text-xs text-fog-600">
           {tr('Every series here gets this rating. You can still rate one series differently from its own page.')}
         </p>
 
         <label className="mt-3 flex max-w-md cursor-pointer items-start justify-between gap-4 rounded-lg border border-ink-700 bg-ink-900/40 p-3">
           <span className="min-w-0">
             <span className="block text-xs font-medium text-fog-200">{tr('Visible by default in the library')}</span>
-            <span className="mt-1 block text-[11px] leading-relaxed text-fog-500">
+            <span className="mt-1 block text-xs leading-relaxed text-fog-500">
               {isLib
                 ? tr('The default library is always visible.')
                 : tr("When on, the library view starts with this library selected. When off, its series show only once someone picks it in the Library filter.")}
@@ -1703,7 +1703,7 @@ function LibraryDialog({ editing, start, libs, onClose, onSaved }: {
         <label className="mt-3 flex max-w-md cursor-pointer items-start justify-between gap-4 rounded-lg border border-ink-700 bg-ink-900/40 p-3">
           <span className="min-w-0">
             <span className="block text-xs font-medium text-fog-200">{tr('Look up art and metadata on AniList, Kitsu and MangaUpdates automatically')}</span>
-            <span className="mt-1 block text-[11px] leading-relaxed text-fog-500">
+            <span className="mt-1 block text-xs leading-relaxed text-fog-500">
               {tr("When off, automatic lookups do not send this library's titles to AniList, Kitsu or MangaUpdates. Existing art and matches stay, and manual actions can still connect.")}
             </span>
           </span>
@@ -1714,7 +1714,7 @@ function LibraryDialog({ editing, start, libs, onClose, onSaved }: {
         {editing && <GatherSeries lib={editing} onDone={onSaved} pending={!unchanged} />}
         <div className="mt-3 max-w-md rounded-lg border border-ink-700 bg-ink-900/40 p-3" data-library-reader>
           <span className="block text-xs font-medium text-fog-200">{tr('Reading defaults')}</span>
-          <span className="mt-1 block text-[11px] leading-relaxed text-fog-500">
+          <span className="mt-1 block text-xs leading-relaxed text-fog-500">
             {tr("Used for every series in this library, unless the series or its source has its own.")}
           </span>
           <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -1723,7 +1723,7 @@ function LibraryDialog({ editing, start, libs, onClose, onSaved }: {
               ['spread', tr('Pages per view'), [['false', tr('Single')], ['true', tr('Double spread')]]],
               ['pagedDirection', tr('Reading direction'), [['series', tr('Series default')], ['ltr', tr('Left to right')], ['rtl', tr('Right to left')]]],
             ] as const).map(([k, label, opts]) => (
-              <label key={k} className="block text-[11px] text-fog-400">
+              <label key={k} className="block text-xs text-fog-400">
                 {label}
                 <select value={look[k]} onChange={(e) => setLook({ ...look, [k]: e.target.value })}
                   className="field mt-1" data-library-look={k}>
@@ -1736,7 +1736,7 @@ function LibraryDialog({ editing, start, libs, onClose, onSaved }: {
         </div>
 
         {preview && (
-          <p role="status" className="mt-3 text-[11px] leading-relaxed text-fog-500" data-library-preview={preview.series}>
+          <p role="status" className="mt-3 text-xs leading-relaxed text-fog-500" data-library-preview={preview.series}>
             {previewText(preview.series, preview.sample)}
           </p>
         )}
@@ -1791,10 +1791,10 @@ function TargetFolderPicker({ pick, label }: { pick: ReturnType<typeof useTarget
   const leaf = (p: string) => p.slice(p.lastIndexOf('/') + 1) || p;
   return (
     <>
-        <p className="text-[11px] text-fog-500">{label}</p>
+        <p className="text-xs text-fog-500">{label}</p>
         <p className="mt-0.5 break-all font-mono text-sm text-fog-50" dir="ltr" data-gather-target>
           {top ? tr('Choose a folder below') : target || tr('(library root)')}
-          {isNew && <span className="ms-2 font-sans text-[11px] text-emerald-300">{tr('new, created when you move')}</span>}
+          {isNew && <span className="ms-2 font-sans text-xs text-emerald-300">{tr('new, created when you move')}</span>}
         </p>
         <ul data-lenis-prevent data-gather-folders className="mt-2 max-h-44 overflow-y-auto rounded-md border border-ink-700 bg-ink-950/50 p-1">
           {canUp && (
@@ -1856,10 +1856,10 @@ function RemovedFoldersPrompt({ lib, removed, keep, onSkip, onMoved, onCancel }:
           <TargetFolderPicker pick={pick} label={tr('1 · Choose the folder to move them into')} />
           <button type="button" onClick={() => ask(true)} disabled={busy || !ready} data-relocate-preview
             className={`btn-key mt-2 w-full ${plan ? '' : 'btn-key-primary'}`}>{tr('2 · Preview the move')}</button>
-          {!plan && <p className="mt-1 text-[11px] text-fog-500">{tr('Nothing moves until you have previewed it and pressed Move.')}</p>}
+          {!plan && <p className="mt-1 text-xs text-fog-500">{tr('Nothing moves until you have previewed it and pressed Move.')}</p>}
           </>}
           {plan && (
-            <div role="status" className="mt-2 text-[11px] leading-relaxed text-fog-400">
+            <div role="status" className="mt-2 text-xs leading-relaxed text-fog-400">
               {plan.planned === 1 ? tr('1 series would move.') : tr('{n} series would move.', { n: plan.planned })}
               {plan.sample.length > 0 && (
                 <ul className="mt-1 space-y-0.5 font-mono text-fog-500">
@@ -1928,16 +1928,16 @@ function GatherSeries({ lib, onDone, pending }: { lib: LibraryRow; onDone: () =>
   return (
     <div className="mt-4 max-w-md rounded-lg border border-ink-700 bg-ink-900/40 p-3">
       <p id="library-gather" className="block text-xs font-semibold uppercase tracking-wider text-fog-500">{tr('Gather every series into one folder')}</p>
-      <p className="mb-2 mt-1 text-[11px] leading-relaxed text-fog-600">
+      <p className="mb-2 mt-1 text-xs leading-relaxed text-fog-600">
         {tr('Moves each series folder to <folder>/<series name> on disk, in every root it lives in, so source-name folders disappear. Progress is kept.')}
       </p>
-      {pending && <p role="status" className="mb-2 text-[11px] text-amber-300">{tr('Save your folder changes first. This works on the folders as saved.')}</p>}
+      {pending && <p role="status" className="mb-2 text-xs text-amber-300">{tr('Save your folder changes first. This works on the folders as saved.')}</p>}
       <fieldset disabled={pending} className="min-w-0 border-0 p-0">
         <TargetFolderPicker pick={pick} roots={roots} label={tr('Gather into')} />
         <button type="button" onClick={() => ask(true)} disabled={busy || pending || top} className="btn-key mt-2 w-full">{tr('Preview')}</button>
       </fieldset>
       {plan && (
-        <div role="status" className="mt-2 text-[11px] leading-relaxed text-fog-400">
+        <div role="status" className="mt-2 text-xs leading-relaxed text-fog-400">
           {plan.dryRun
             ? (plan.planned === 1 ? tr('1 series would move, {same} already there.', { same: plan.same }) : tr('{n} series would move, {same} already there.', { n: plan.planned, same: plan.same }))
             : (plan.moved === 1 ? tr('1 series moved, {same} already there.', { same: plan.same }) : tr('{n} series moved, {same} already there.', { n: plan.moved, same: plan.same }))}
@@ -1953,7 +1953,7 @@ function GatherSeries({ lib, onDone, pending }: { lib: LibraryRow; onDone: () =>
                 {plan.problems.map((m) => (
                   <li key={m.id} className="rounded-md border border-amber-500/30 bg-ink-950/50 p-2 text-fog-300">
                     <span className="block break-words font-medium text-amber-200">{m.title}</span>
-                    <span className="block break-words font-mono text-[10px] text-fog-500" dir="ltr">{m.from} → {m.to}</span>
+                    <span className="block break-words font-mono text-xs text-fog-500" dir="ltr">{m.from} → {m.to}</span>
                     {m.reason && <span className="mt-0.5 block break-words">{m.reason}</span>}
                     {m.fix && <span className="mt-0.5 block break-words text-fog-400">{m.fix}</span>}
                   </li>
@@ -2039,8 +2039,8 @@ function LibrariesSection() {
             <div className="min-w-0">
               <p id={`library-name-${l.id}`} className="truncate text-sm text-fog-100">{l.name}</p>
               {/* Its folders: the first, then how many more (v0.55.1, #148). */}
-              <LibraryFolders paths={foldersOf(l)} className="text-[11px] text-fog-500" />
-              <p className="truncate text-[11px] text-fog-600">
+              <LibraryFolders paths={foldersOf(l)} className="text-xs text-fog-500" />
+              <p className="truncate text-xs text-fog-600">
                 {l.n} {tr('series')}
                 {l.pinned > 0 && <> · {l.pinned === 1 ? tr('1 filed by hand') : tr('{n} filed by hand', { n: l.pinned })}</>}
                 {/* Who may open it is per-person access, which desktop does not have (one person, no members). */}
@@ -2145,7 +2145,7 @@ function LibraryAccessDialog({ lib, onClose, onSaved }: { lib: LibraryRow; onClo
           ))}
         </div>
       )}
-      <p className="mt-3 text-[11px] leading-relaxed text-fog-600">
+      <p className="mt-3 text-xs leading-relaxed text-fog-600">
         {tr('Admins can open every library. Members with no limits can open all of them, including new ones. Untick a member to stop them opening this one.')}
       </p>
       <div className="mt-4 flex gap-2">
@@ -2321,7 +2321,7 @@ function LibraryPanel() {
                     deleted" at its end was exactly the part cut off. The explanation is a visible second
                     line, not a title= tooltip -- a phone never shows one. The button stays "Put back": a
                     longer label ("Put back (files were deleted)") squeezed the title to "Gone F…" in German. */}
-                <p className="col-start-1 row-start-2 min-w-0 truncate text-[11px] text-fog-500 lg:col-start-2 lg:row-start-1">
+                <p className="col-start-1 row-start-2 min-w-0 truncate text-xs text-fog-500 lg:col-start-2 lg:row-start-1">
                   {filesGone(r) ? `${tr('files deleted')} · ` : ''}
                   {r.books_count === 1
                     ? tr('1 chapter · removed {when}', { when: relativeTime(r.deleted_at) })
@@ -2329,7 +2329,7 @@ function LibraryPanel() {
                   {' · '}{r.folder}
                 </p>
                 {filesGone(r) && (
-                  <p className="col-span-2 col-start-1 row-start-3 min-w-0 text-[11px] text-fog-400 lg:col-span-1 lg:col-start-2 lg:row-start-2">
+                  <p className="col-span-2 col-start-1 row-start-3 min-w-0 text-xs text-fog-400 lg:col-span-1 lg:col-start-2 lg:row-start-2">
                     {tr('The chapter files are gone. Put back restores the series with its chapters marked as deleted. Use Fetch again on the series page to download them once more.')}
                   </p>
                 )}
@@ -2474,7 +2474,7 @@ function Health() {
                     <StatusMark {...mark} size="xs" />
                     <CardProgress checkId={c.id} />
                   </p>
-                  <p dir="auto" className="mt-0.5 text-[11px] text-fog-500">{checkSummary(c)}</p>
+                  <p dir="auto" className="mt-0.5 text-xs text-fog-500">{checkSummary(c)}</p>
                 </div>
                 {expandable && (
                   <>
@@ -2500,7 +2500,7 @@ function Health() {
               {isOpen && c.id !== 'sources' && (
                 <div id={`health-${c.id}-details`} className="border-t border-ink-800/70">
                   <HealthCardActions check={c} />
-                  {c.note && <p data-health-note dir="auto" className="px-4 pt-3 text-[11px] leading-relaxed text-fog-500">{checkNote(c)}</p>}
+                  {c.note && <p data-health-note dir="auto" className="px-4 pt-3 text-xs leading-relaxed text-fog-500">{checkNote(c)}</p>}
                   <div className="divide-y divide-ink-800/70">
                     {c.items.map((it, i) => (
                       <HealthRow key={rowKeys[i]} rowKey={rowKeys[i]} check={c} item={it}
@@ -2529,7 +2529,7 @@ function Health() {
                             in English where it could not (a folder's own error); a title in any script: `dir="auto"`,
                             or in an Arabic page a sentence's full stop and closing bracket land at its start. */}
                         <p dir="auto" className="break-words text-sm text-fog-100">{itemTitle(it)}</p>
-                        <p dir="auto" className="text-[11px] text-fog-500">{itemDetail(it)}</p>
+                        <p dir="auto" className="text-xs text-fog-500">{itemDetail(it)}</p>
                       </HealthRow>
                     ))}
                   </div>

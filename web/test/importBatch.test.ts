@@ -652,7 +652,7 @@ test('the sources sheet marks an automatic follower in its one chip, not as a th
   // Reintroduce by adding a `{s.auto && <span …>}` beside the chip: "a third span is back" fails.
   const src = code(read('components/SourcesSheet.tsx'));
   const rowSrc = src.slice(src.indexOf('function SourceRow('), src.indexOf('function GroupRow('));
-  assert.match(rowSrc, /<span className="chip shrink-0 px-2 py-0\.5 text-\[11px\]">\{s\.primary \? tr\('main'\) : s\.auto \? tr\('followed for you'\) : tr\('also checked'\)\}<\/span>/, 'the chip does not carry "followed for you"');
+  assert.match(rowSrc, /<span className="chip shrink-0 px-2 py-0\.5 text-xs">\{s\.primary \? tr\('main'\) : s\.auto \? tr\('followed for you'\) : tr\('also checked'\)\}<\/span>/, 'the chip does not carry "followed for you"');
   assert.doesNotMatch(rowSrc, /s\.auto && <span/, 'a third span is back');
   assert.match(rowSrc, /aria-label=\{tr\('Stop following \{s\}', \{ s: s\.name \}\)\}/, 'the × label changed');
   assert.match(read('lib/types.ts'), /auto\?: boolean;/, 'SeriesSource has no `auto`');
@@ -758,9 +758,9 @@ test('an import says what it marked read: a done line over the whole batch, and 
   const src = code(read('app/admin/import/page.tsx'));
   assert.match(src, /const marked = markedLine\(items\);/, 'the line is not counted over every row of the batch');
   const between = (a: string, b: string) => src.slice(src.indexOf(a), src.indexOf(b));
-  assert.match(between('function ReviewRow(', 'function ReviewCard('), /\{c\.read_to != null && <p className="text-\[11px\] text-fog-500" data-read-to>\{readToLine\(c\)\}<\/p>\}/, 'the row has no caption');
-  assert.match(between('function ReviewCard(', 'function RunCard('), /\{marked && <p className="mb-1 text-\[11px\] text-fog-300" data-import-marked>\{marked\}<\/p>\}/, 'the review card does not say what was marked');
-  assert.match(between('function RunCard(', 'function ImportWizardInner('), /\{batch\.state === 'done' && marked && <p className="mb-3 text-\[11px\] text-fog-300" data-import-marked>\{marked\}<\/p>\}/, 'the done card does not say what was marked');
+  assert.match(between('function ReviewRow(', 'function ReviewCard('), /\{c\.read_to != null && <p className="text-xs text-fog-500" data-read-to>\{readToLine\(c\)\}<\/p>\}/, 'the row has no caption');
+  assert.match(between('function ReviewCard(', 'function RunCard('), /\{marked && <p className="mb-1 text-xs text-fog-300" data-import-marked>\{marked\}<\/p>\}/, 'the review card does not say what was marked');
+  assert.match(between('function RunCard(', 'function ImportWizardInner('), /\{batch\.state === 'done' && marked && <p className="mb-3 text-xs text-fog-300" data-import-marked>\{marked\}<\/p>\}/, 'the done card does not say what was marked');
   assert.match(src, /note=\{note\} marked=\{marked\} filter=\{filter\}/, 'the review card is not handed the line');
   assert.match(src, /<RunCard batch=\{batch\} items=\{items\} runIds=\{runIds\} runTotal=\{runTotal\} note=\{note\} marked=\{marked\}/, 'the done card is not handed the line');
   assert.deepEqual(missingIn('es.json', ['Read to ch. {n}', 'Marked 1 chapter read.', 'Marked {n} chapters read in 1 series.', 'Marked {n} chapters read in {m} series.']), []);

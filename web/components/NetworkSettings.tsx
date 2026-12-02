@@ -134,7 +134,7 @@ export function NetworkSettings() {
         {data.recent.length > 0 && (
           <RowBlock>
             <Disclosure label={tr('Signed-in devices')}>
-              <p className="max-w-prose text-[11px] leading-relaxed text-fog-500">
+              <p className="max-w-prose text-xs leading-relaxed text-fog-500">
                 {tr('The address the server sees for each, and whether that is at home. If a phone on mobile data reads at home, a proxy or Docker is hiding who is connecting: write your network above.')}
               </p>
               <ul className="mt-2 space-y-1 text-xs" data-network-devices>

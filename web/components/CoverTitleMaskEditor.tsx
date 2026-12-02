@@ -214,7 +214,7 @@ export function CoverTitleMaskEditor({ jobId, mask, sourceUrl, baselinePath, dis
           style={{ left: `${cursor.x * 100}%`, top: `${cursor.y * 100}%`, width: radius * Math.min(width, height) * scale * 2, height: radius * Math.min(width, height) * scale * 2 }} />}
       </div>
     </div>
-    <p className="text-[11px] leading-relaxed text-fog-500">{tr('The faint cover is a guide. The previews show the actual cutout.')}</p>
-    <p className="text-[11px] leading-relaxed text-fog-500">{tr('The arrow keys move the brush; Space paints. Hold Shift for larger steps.')}</p>
+    <p className="text-xs leading-relaxed text-fog-500">{tr('The faint cover is a guide. The previews show the actual cutout.')}</p>
+    <p className="text-xs leading-relaxed text-fog-500">{tr('The arrow keys move the brush; Space paints. Hold Shift for larger steps.')}</p>
   </div>;
 }

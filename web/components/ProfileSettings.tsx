@@ -435,7 +435,7 @@ function GeneralPane({ pointer }: { pointer: boolean }) {
             help={tr('Translations other than English are machine-assisted and have not been checked by a native speaker. If something reads wrong, the language files are one JSON each — corrections are welcome.')}
             options={LOCALES.map((l) => ({ value: l.code, label: l.name }))} onChange={(code) => setLang(code)} />
           {locked && (
-            <p className="mt-2 max-w-prose text-[11px] text-amber-300">
+            <p className="mt-2 max-w-prose text-xs text-amber-300">
               {tr('Copy what is on screen first. Changing language reloads this page, and the code is shown only once.')}
             </p>
           )}
@@ -648,7 +648,7 @@ function AppearanceSection() {
             onMouseLeave={() => setAboutFrame(null)}
             onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setAboutFrame(null); }}>
             <button type="button" aria-pressed={!av.frame} data-frame-choice="none" onClick={() => saveAvatar({ frame: undefined }, frameSave)}
-              className={`grid justify-items-center gap-1.5 rounded-2xl border px-1 pb-2 pt-3 text-[11px] ${!av.frame ? 'border-accent bg-accent-soft text-accent' : 'border-ink-700 text-fog-300 hover:border-ink-600'}`}>
+              className={`grid justify-items-center gap-1.5 rounded-2xl border px-1 pb-2 pt-3 text-xs ${!av.frame ? 'border-accent bg-accent-soft text-accent' : 'border-ink-700 text-fog-300 hover:border-ink-600'}`}>
               <Avatar avatar={{ ...av, frame: undefined }} size={40} />
               <span>{tr('None')}</span>
             </button>
@@ -660,7 +660,7 @@ function AppearanceSection() {
                   title={frameCaption(fr)}
                   onMouseEnter={() => setAboutFrame(fr)} onFocus={() => setAboutFrame(fr)}
                   onClick={() => { setAboutFrame(fr); if (ok && !on) void saveAvatar({ frame: fr }, frameSave); }}
-                  className={`relative grid justify-items-center gap-1.5 rounded-2xl border px-1 pb-2 pt-3 text-[11px] ${on ? 'border-accent bg-accent-soft text-accent' : ok ? 'border-ink-700 text-fog-200 hover:border-ink-600' : 'border-ink-800 text-fog-500'}`}>
+                  className={`relative grid justify-items-center gap-1.5 rounded-2xl border px-1 pb-2 pt-3 text-xs ${on ? 'border-accent bg-accent-soft text-accent' : ok ? 'border-ink-700 text-fog-200 hover:border-ink-600' : 'border-ink-800 text-fog-500'}`}>
                   <Avatar avatar={{ ...av, frame: fr }} size={40} frameLocked={!ok} />
                   <span className="truncate">{frameName(fr)}</span>
                   {!ok && <IcLock width={12} height={12} aria-hidden className="absolute end-1.5 top-1.5 text-fog-500" />}

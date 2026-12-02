@@ -91,7 +91,7 @@ function RectFields({ label, rect, disabled, onChange }: { label: string; rect: 
   return <fieldset disabled={disabled} className="min-w-0">
     <legend className="mb-2 text-xs font-medium text-fog-200">{label}</legend>
     <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-      {fields.map((field) => <label key={field.key} className="min-w-0 text-[11px] text-fog-400">
+      {fields.map((field) => <label key={field.key} className="min-w-0 text-xs text-fog-400">
         {field.label}<input type="number" min={field.key === 'left' || field.key === 'top' ? 0 : 1} max={100} step={1} inputMode="decimal" dir="ltr"
           data-extract-coordinate={field.key} value={Math.round(rect[field.key] * 100)} className="field mt-1 w-full min-w-0 text-sm"
           onChange={(event) => { if (event.target.value !== '') onChange(editCoverRect(rect, field.key, Number(event.target.value) / 100)); }} />

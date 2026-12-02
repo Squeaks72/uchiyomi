@@ -161,12 +161,12 @@ test('a library card and Move to library say the first folder and "+{n} more"', 
   // Reintroduce `{l.path || tr('everything not in another library')}` on the card: "the card shows one folder" fails.
   const admin = code(read('app/admin/page.tsx'));
   const section = slice(admin, 'function LibrariesSection(', 'function LibraryAccessDialog(');
-  assert.match(section, /<LibraryFolders paths=\{foldersOf\(l\)\} className="text-\[11px\] text-fog-500" \/>/, 'the card shows one folder');
+  assert.match(section, /<LibraryFolders paths=\{foldersOf\(l\)\} className="text-xs text-fog-500" \/>/, 'the card shows one folder');
   // The suggested folders still open the dialog on that folder, and named after it.
   assert.match(section, /onClick=\{\(\) => openNew\(\{ name: c\.path\.split\('\/'\)\.pop\(\) \|\| c\.path, paths: \[c\.path\] \}\)\}/, 'a suggested folder no longer opens the dialog on itself');
   const line = code(read('components/LibraryFolders.tsx'));
   assert.match(line, /const more = moreFoldersText\(paths\);/);
   assert.match(line, /<bdi className="min-w-0 truncate font-mono">\{paths\[0\]\}<\/bdi>\s*\{more && <span className="shrink-0/, 'the count can be truncated away by a long first folder');
   const library = code(read('components/MoveToLibrary.tsx'));
-  assert.match(library, /<LibraryFolders paths=\{foldersOf\(l\)\} className="text-\[11px\] text-fog-500" \/>/, 'Move to library shows one folder');
+  assert.match(library, /<LibraryFolders paths=\{foldersOf\(l\)\} className="text-xs text-fog-500" \/>/, 'Move to library shows one folder');
 });

@@ -52,15 +52,15 @@ export function PageTile({
       <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-linear-to-t from-black/85 via-black/45 to-transparent px-2.5 pb-2 pt-6">
         {/* One key, not "Ch." + number + "p." glued together: a translator needs the whole phrase to reorder
             it, and in RTL the fragments would run in source order regardless of the surrounding direction. */}
-        <p className="truncate text-[11px] font-medium text-white/95">
+        <p className="truncate text-xs font-medium text-white/95">
           {whole
             ? (chapter != null && chapter !== '' ? tr('Ch. {c} · whole chapter', { c: String(chapter) }) : tr('Whole chapter'))
             : chapter != null && chapter !== ''
               ? tr('Ch. {c} · p.{n}', { c: String(chapter), n: page })
               : tr('p.{n}', { n: page })}
         </p>
-        {showSeries && seriesTitle ? <p className="truncate text-[11px] text-white/70">{seriesTitle}</p> : null}
-        {note ? <p className="mt-0.5 line-clamp-2 text-[11px] leading-snug text-white/65">{note}</p> : null}
+        {showSeries && seriesTitle ? <p className="truncate text-xs text-white/70">{seriesTitle}</p> : null}
+        {note ? <p className="mt-0.5 line-clamp-2 text-xs leading-snug text-white/65">{note}</p> : null}
       </div>
     </Link>
   );

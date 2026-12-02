@@ -53,7 +53,7 @@ export function SourceEvidence({ answer, lines, tested, failing, fix, compact, o
         <ul className="space-y-0.5">
           {rows.map((r) => (
             // A stage per line; at 390 px the time and the error wrap UNDER the label rather than squeezing it.
-            <li key={r.key} data-evidence-stage={r.key} data-evidence-state={r.glyph} className="flex items-start gap-1.5 text-[11px] leading-snug">
+            <li key={r.key} data-evidence-stage={r.key} data-evidence-state={r.glyph} className="flex items-start gap-1.5 text-xs leading-snug">
               <span className="mt-[2px]"><StatusGlyph tone={GLYPH_TONE[r.glyph]} size={10} /></span>
               <div className="min-w-0 flex-1">
                 <p>
@@ -63,14 +63,14 @@ export function SourceEvidence({ answer, lines, tested, failing, fix, compact, o
                   {r.when && <span className="text-fog-500"> · {r.when}</span>}
                 </p>
                 {r.error && (
-                  <p dir="auto" className="line-clamp-2 break-words font-mono text-[11px] text-fog-500" title={r.error}>{r.error}</p>
+                  <p dir="auto" className="line-clamp-2 break-words font-mono text-xs text-fog-500" title={r.error}>{r.error}</p>
                 )}
               </div>
             </li>
           ))}
         </ul>
       )}
-      {view.fix && <p dir="auto" className="text-[11px] leading-relaxed text-fog-400">{view.fix}</p>}
+      {view.fix && <p dir="auto" className="text-xs leading-relaxed text-fog-400">{view.fix}</p>}
       {moved && (
         <button type="button" onClick={onMove} className="btn-key text-accent">{tr('Update address')}</button>
       )}

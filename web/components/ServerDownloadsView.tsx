@@ -299,11 +299,11 @@ function DownloadTile({ t, section, admin, nameOf, onCancel, focusRef }: {
       <p className="mt-1.5 line-clamp-2 text-xs font-medium leading-tight text-fog-200">{t.title}</p>
       {/* the chapter coming in now, page by page, with the time left. */}
       {section === 'running' && !t.archive && <PageProgress entries={t.entries} job={job} />}
-      {status && <p className={`mt-0.5 truncate text-[11px] ${job?.cancelRequested ? 'text-fog-300' : 'text-fog-500'}`}>{status}</p>}
-      {origin && <p className="truncate text-[11px] text-fog-500">{origin}</p>}
+      {status && <p className={`mt-0.5 truncate text-xs ${job?.cancelRequested ? 'text-fog-300' : 'text-fog-500'}`}>{status}</p>}
+      {origin && <p className="truncate text-xs text-fog-500">{origin}</p>}
       {/* What the job did that the ring cannot show: a chapter taken from another source, one saved short. */}
       {job && jobNoteLines(job, nameOf).map((line, i) => (
-        <p key={i} className="mt-0.5 text-[11px] leading-snug text-fog-400">{line}</p>
+        <p key={i} className="mt-0.5 text-xs leading-snug text-fog-400">{line}</p>
       ))}
     </div>
   );
@@ -323,7 +323,7 @@ function AttentionRow({ a, nameOf, onRetry, onDismissJob, onDismissRun, focusRef
         <div className="min-w-0 flex-1">
           <p id={titleId} className="truncate text-sm font-medium text-fog-100">{runName(r)}</p>
           <p dir="auto" className="mt-0.5 text-[12px] leading-relaxed text-amber-300">{reasonText(r) || tr('Stopped.')}</p>
-          {runProgress(r) && <p className="mt-0.5 text-[11px] tabular-nums text-fog-500">{runProgress(r)}</p>}
+          {runProgress(r) && <p className="mt-0.5 text-xs tabular-nums text-fog-500">{runProgress(r)}</p>}
           {a.dismiss && (
             <div className="mt-2 flex flex-wrap gap-2">
               <button type="button" onClick={() => onDismissRun(r.kind)} aria-describedby={titleId} className="btn-key">{tr('Dismiss')}</button>
@@ -347,10 +347,10 @@ function AttentionRow({ a, nameOf, onRetry, onDismissJob, onDismissRun, focusRef
                 In the reader's language since v0.49.1 (lib/said.ts), but a source's name or a site's own error in
                 it can be in any script: `dir="auto"`, or in an Arabic page its full stop would jump to the front. */}
             <p dir="auto" className="mt-0.5 text-[12px] leading-relaxed text-amber-300">{reasonText(a.job) || tr('Fetch stopped. Try another source or wait.')}</p>
-            {jobNoteLines(a.job, nameOf).map((line, i) => <p key={i} className="mt-0.5 text-[11px] leading-snug text-fog-400">{line}</p>)}
+            {jobNoteLines(a.job, nameOf).map((line, i) => <p key={i} className="mt-0.5 text-xs leading-snug text-fog-400">{line}</p>)}
             {/* Which kind of download it was: a fill or a Fetch again has no Try again (the server sends no
                 `left` for them), and this says why the card is not like the others. */}
-            {a.job.origin && <p className="mt-0.5 text-[11px] text-fog-500">{originLabel(a.job.origin)}</p>}
+            {a.job.origin && <p className="mt-0.5 text-xs text-fog-500">{originLabel(a.job.origin)}</p>}
           </>
         ) : (
           <>
@@ -359,8 +359,8 @@ function AttentionRow({ a, nameOf, onRetry, onDismissJob, onDismissRun, focusRef
                 {f.reason ? joinPart(tr('Ch. {n} could not be saved', { n: f.number }), reasonText(f), 'colon') : tr('Ch. {n} could not be saved', { n: f.number })}
               </p>
             ))}
-            {a.failed.length > 3 && <p className="mt-0.5 text-[11px] text-fog-500">{tr('and {n} more', { n: a.failed.length - 3 })}</p>}
-            <p className="mt-0.5 text-[11px] text-fog-500">{[...new Set(a.failed.map((f) => originLabel(f.origin)))].join(', ')}</p>
+            {a.failed.length > 3 && <p className="mt-0.5 text-xs text-fog-500">{tr('and {n} more', { n: a.failed.length - 3 })}</p>}
+            <p className="mt-0.5 text-xs text-fog-500">{[...new Set(a.failed.map((f) => originLabel(f.origin)))].join(', ')}</p>
           </>
         )}
         <div className="mt-2 flex flex-wrap gap-2">
@@ -407,33 +407,33 @@ function TaskRow({ r, admin, onCancel, onDismiss }: { r: RunCard; admin: boolean
       <div className="min-w-0 flex-1">
         <p className="truncate text-sm font-medium text-fog-100" data-task-name>{name}</p>
         {step && <p className="mt-0.5 truncate text-[12px] text-fog-300">{step}</p>}
-        {runProgress(r) && <p className="mt-0.5 text-[11px] tabular-nums text-fog-500">{runProgress(r)}</p>}
+        {runProgress(r) && <p className="mt-0.5 text-xs tabular-nums text-fog-500">{runProgress(r)}</p>}
         {/* A find run waiting for a sweep, a repair or the daily check says so, rather than name the series it did last.
             The series' title is cut in its own box and direction: cut as part of the line, which takes the page's, an
             Arabic page's ellipsis took the START of an English title ("الآن: …e until the line runs out of screen").
             The words around it keep their own spaces, which a flex item would drop at its end. */}
         {wait
-          ? <p className="mt-0.5 truncate text-[11px] text-fog-400" data-task-waiting>{wait}</p>
+          ? <p className="mt-0.5 truncate text-xs text-fog-400" data-task-waiting>{wait}</p>
           : running && r.current?.title && (
-            <p className="mt-0.5 flex min-w-0 text-[11px] text-fog-400" data-task-now>
+            <p className="mt-0.5 flex min-w-0 text-xs text-fog-400" data-task-now>
               <span className="shrink-0 whitespace-pre">{nowBefore}</span>
               <bdi dir="auto" className="block min-w-0 truncate">{r.current.title}</bdi>
               {nowAfter && <span className="shrink-0 whitespace-pre">{nowAfter}</span>}
             </p>
           )}
-        <p className="mt-0.5 text-[11px] text-fog-500">
+        <p className="mt-0.5 text-xs text-fog-500">
           {running
             ? tr('Started {time} ago', { time: durationText(Date.now() - r.startedAt) })
             : relativeTime(new Date(r.finishedAt ?? r.startedAt).toISOString())}
         </p>
         {/* A find run stops at once -- the series in flight is not tried unless it already followed a source -- so it
             says the plain word, never "after this series". */}
-        {running && r.cancelRequested && <p className="mt-0.5 text-[11px] text-fog-300">{stops ? tr('Stopping…') : tr('Stopping after this chapter…')}</p>}
+        {running && r.cancelRequested && <p className="mt-0.5 text-xs text-fog-300">{stops ? tr('Stopping…') : tr('Stopping after this chapter…')}</p>}
         {/* A stopped find run downloaded nothing to keep: what it followed stays followed, and its results say which. */}
-        {r.status === 'cancelled' && <p className="mt-0.5 text-[11px] text-fog-400">{stops ? tr('Stopped before it finished') : tr('Cancelled; what landed is kept.')}</p>}
-        {r.status === 'done' && r.reason && <p dir="auto" className="mt-0.5 text-[11px] text-fog-400">{reasonText(r)}</p>}
+        {r.status === 'cancelled' && <p className="mt-0.5 text-xs text-fog-400">{stops ? tr('Stopped before it finished') : tr('Cancelled; what landed is kept.')}</p>}
+        {r.status === 'done' && r.reason && <p dir="auto" className="mt-0.5 text-xs text-fog-400">{reasonText(r)}</p>}
         {(r.seriesId || history || (find && admin)) && (
-          <p className="mt-1 flex flex-wrap gap-x-3 text-[11px]">
+          <p className="mt-1 flex flex-wrap gap-x-3 text-xs">
             {r.seriesId && <Link href={seriesHref(r.seriesId, r.number)} className="text-accent hover:underline">{tr('Open')} ›</Link>}
             {history && <Link href="/admin/?tab=Health#repairs" className="text-accent hover:underline">{tr('Recent repairs')} ›</Link>}
             {find && admin && (
@@ -474,16 +474,16 @@ function CameInTile({ g }: { g: ActivityGroup }) {
       <p className="mt-1.5 line-clamp-2 text-xs font-medium leading-tight text-fog-200">{g.title}</p>
       {/* The time beside the chapters, the origins on their own line: "Added from Discover" alone fills a
           390 px tile, and the time is what a phone cut off when they shared one. */}
-      <p className="mt-0.5 truncate text-[11px] text-fog-400">{[chapterSpan(own), relativeTime(new Date(g.at).toISOString())].filter(Boolean).join(' · ')}</p>
+      <p className="mt-0.5 truncate text-xs text-fog-400">{[chapterSpan(own), relativeTime(new Date(g.at).toISOString())].filter(Boolean).join(' · ')}</p>
       {archived.length > 0 && (
-        <p className="line-clamp-2 text-[11px] leading-snug text-amber-300/90">
+        <p className="line-clamp-2 text-xs leading-snug text-amber-300/90">
           {archived.length === 1 ? tr('Slow archive: 1 chapter today') : tr('Slow archive: {n} chapters today', { n: archived.length })}
         </p>
       )}
-      {g.archiveFinished && <p className="line-clamp-2 text-[11px] leading-snug text-amber-300/90">{archiveProgressText(g.archiveFinished.entry)}</p>}
-      <p className="truncate text-[11px] text-fog-500">{g.origins.filter((o) => !(summed && o === 'archive')).map(originLabel).join(', ')}</p>
+      {g.archiveFinished && <p className="line-clamp-2 text-xs leading-snug text-amber-300/90">{archiveProgressText(g.archiveFinished.entry)}</p>}
+      <p className="truncate text-xs text-fog-500">{g.origins.filter((o) => !(summed && o === 'archive')).map(originLabel).join(', ')}</p>
       {/* The job cards' own words for it ("2 chapters saved with pages missing"), one and many. */}
-      {jobNoteLines({ partial: g.partial }).map((line, i) => <p key={i} className="text-[11px] text-fog-500">{line}</p>)}
+      {jobNoteLines({ partial: g.partial }).map((line, i) => <p key={i} className="text-xs text-fog-500">{line}</p>)}
     </div>
   );
 }

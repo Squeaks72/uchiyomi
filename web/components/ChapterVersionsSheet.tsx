@@ -95,7 +95,7 @@ export function ChapterVersionsSheet({ number, ghost, book, copies, sourceNames,
       {/* The downloader's last error, for admins: it used to ride on the pill's hover title, which no phone
           can reach. The server sends `reason` to nobody else. */}
       {isAdmin && ghost?.why === 'failed' && ghost.reason && (
-        <p className="mb-3 rounded-lg border border-amber-500/30 bg-amber-500/10 p-2.5 text-[11px] leading-relaxed text-amber-200">
+        <p className="mb-3 rounded-lg border border-amber-500/30 bg-amber-500/10 p-2.5 text-xs leading-relaxed text-amber-200">
           {tr('Last error: {reason}', { reason: ghost.reason })}
         </p>
       )}
@@ -113,13 +113,13 @@ export function ChapterVersionsSheet({ number, ghost, book, copies, sourceNames,
                   <span id={titled ? undefined : `${rowId}-${i}`} className={titled ? 'truncate text-[12px] text-fog-400' : 'truncate text-sm text-fog-100'}>{who || (titled ? '' : '—')}</span>
                   {/* In another language than the series' (v0.62.0): never the server's pick, and the tag says why. */}
                   {c.otherLanguage
-                    ? <span title={tr('Another language than the series’: the server never takes it')} className="rounded-[4px] border border-amber-500/40 px-1.5 text-[11px] leading-4 text-amber-300" data-copy-other-language>{languageName(c.otherLanguage)}</span>
-                    : c.lang && <span className="rounded border border-ink-700 px-1 text-[11px] uppercase leading-4 text-fog-500">{c.lang}</span>}
-                  {c.onDisk && <span className="rounded-[4px] border border-ink-700 px-1.5 text-[11px] leading-4 text-fog-300">{tr('on server')}</span>}
-                  {c.chosen && <span className="rounded-[4px] border border-accent/40 px-1.5 text-[11px] leading-4 text-accent">{tr("server's pick")}</span>}
-                  {c.blocked && <span className="rounded-[4px] border border-rose-500/40 px-1.5 text-[11px] leading-4 text-rose-300">{tr('blocked group')}</span>}
+                    ? <span title={tr('Another language than the series’: the server never takes it')} className="rounded-[4px] border border-amber-500/40 px-1.5 text-xs leading-4 text-amber-300" data-copy-other-language>{languageName(c.otherLanguage)}</span>
+                    : c.lang && <span className="rounded border border-ink-700 px-1 text-xs uppercase leading-4 text-fog-500">{c.lang}</span>}
+                  {c.onDisk && <span className="rounded-[4px] border border-ink-700 px-1.5 text-xs leading-4 text-fog-300">{tr('on server')}</span>}
+                  {c.chosen && <span className="rounded-[4px] border border-accent/40 px-1.5 text-xs leading-4 text-accent">{tr("server's pick")}</span>}
+                  {c.blocked && <span className="rounded-[4px] border border-rose-500/40 px-1.5 text-xs leading-4 text-rose-300">{tr('blocked group')}</span>}
                 </span>
-                <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-fog-500">
+                <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-fog-500">
                   {c.pages != null && <span>{c.pages === 1 ? tr('1 page') : tr('{n} pages', { n: c.pages })}</span>}
                   {c.publishedAt && <span>{relativeTime(c.publishedAt)}</span>}
                   {c.source && (
@@ -153,7 +153,7 @@ export function ChapterVersionsSheet({ number, ghost, book, copies, sourceNames,
                   title={c.onDisk ? undefined : tr('Make this copy the chapter’s file on the server')} data-endorse-version>{tr('Endorse')}</button>
               )}
               {onKeep && !own && !c.onDisk && c.source && (keptSources?.has(c.source)
-                ? <span className="text-[11px] text-fog-500" data-version-kept>{tr('Kept')}</span>
+                ? <span className="text-xs text-fog-500" data-version-kept>{tr('Kept')}</span>
                 : <button type="button" onClick={() => onKeep(c)} aria-describedby={`${rowId}-${i}`} data-keep-version className="btn-key"
                     title={tr('Keep this copy beside the endorsed one, so readers can choose it')}>{tr('Also keep')}</button>)}
               {onDelete && c.onDisk && (

@@ -59,11 +59,11 @@ export function TranslateRow() {
           help={`${tr('Readers turn it on for a series in the reader’s settings, and pages are translated into their language as they read.')} ${where}`}
           on={st.enabled} onChange={(next) => call('/api/admin/translate', 'PUT', { enabled: next })} />
         {st.problem && (
-          <p role="alert" className="max-w-prose text-[11px] leading-relaxed text-red-300">
-            {tr('Translation stopped.')} <span className="font-mono text-[10px] text-red-300/80">{st.problem}</span>
+          <p role="alert" className="max-w-prose text-xs leading-relaxed text-red-300">
+            {tr('Translation stopped.')} <span className="font-mono text-xs text-red-300/80">{st.problem}</span>
           </p>
         )}
-        <button type="button" onClick={() => setRemoving(true)} className="mt-1 text-[11px] text-fog-500 underline-offset-2 hover:text-fog-300 hover:underline">
+        <button type="button" onClick={() => setRemoving(true)} className="mt-1 text-xs text-fog-500 underline-offset-2 hover:text-fog-300 hover:underline">
           {tr('Remove the translation engine')}
         </button>
         {/* Out to <body>: a `.card` blurs its backdrop, which traps a fixed dialog inside it (components/ui.tsx OnBody). */}
@@ -90,8 +90,8 @@ export function TranslateRow() {
             <ProgressBar value={Math.min(1, Math.max(0, pct))} />
           </div>
           <div className="mt-1 flex items-center justify-between gap-3">
-            <p className="text-[11px] tabular-nums text-fog-500">{tr('{done} of {total}', { done: bytes(st.done), total: bytes(st.total) })}</p>
-            <button type="button" onClick={() => void call('/api/admin/translate', 'DELETE')} className="text-[11px] text-fog-500 hover:text-fog-300">
+            <p className="text-xs tabular-nums text-fog-500">{tr('{done} of {total}', { done: bytes(st.done), total: bytes(st.total) })}</p>
+            <button type="button" onClick={() => void call('/api/admin/translate', 'DELETE')} className="text-xs text-fog-500 hover:text-fog-300">
               {tr('Cancel')}
             </button>
           </div>
@@ -107,13 +107,13 @@ export function TranslateRow() {
       help={`${tr('Translate the speech bubbles of any chapter into each reader’s language. Needs a one-time download of {size}, and {memory} of memory while it translates.', { size: bytes(st.need), memory: bytes(st.ram) })} ${where}`}>
       <div data-translate-engine={st.state}>
         {st.state === 'failed' && (
-          <p role="alert" className="mb-2 max-w-prose text-[11px] leading-relaxed text-red-300">
+          <p role="alert" className="mb-2 max-w-prose text-xs leading-relaxed text-red-300">
             {tr('The translation engine could not be downloaded.')}
-            {st.error ? <span className="block break-words font-mono text-[10px] text-red-300/80">{st.error}</span> : null}
+            {st.error ? <span className="block break-words font-mono text-xs text-red-300/80">{st.error}</span> : null}
           </p>
         )}
         {short && (
-          <p className="mb-2 max-w-prose text-[11px] leading-relaxed text-amber-300">
+          <p className="mb-2 max-w-prose text-xs leading-relaxed text-amber-300">
             {tr('Not enough free space: {free} free where it goes.', { free: bytes(st.free) })}
           </p>
         )}

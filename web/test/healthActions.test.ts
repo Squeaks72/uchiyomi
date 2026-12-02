@@ -215,7 +215,7 @@ test('#117: the slow archive\'s caveat reads as a plain line, the others in ambe
   // Reintroduce the one amber class for every caveat: gaps on their way read as a problem.
   const row = rowOf(code(read(KEYS)));
   assert.match(row, /\.map\(\(c\) => \(\{ text: caveatLine\(c\), tone: caveatTone\(c\) \}\)\)/, 'caveats are not toned');
-  assert.match(row, /data-health-caveat=\{c\.tone\} className=\{`mt-1 text-\[11px\] leading-relaxed \$\{c\.tone === 'calm' \? 'text-fog-300' : 'text-amber-300'\}`\}/,
+  assert.match(row, /data-health-caveat=\{c\.tone\} className=\{`mt-1 text-xs leading-relaxed \$\{c\.tone === 'calm' \? 'text-fog-300' : 'text-amber-300'\}`\}/,
     'a calm caveat is drawn in amber');
 });
 
@@ -661,7 +661,7 @@ test("Health prints the server's words in their own direction: every finding's t
   // page's right-to-left direction, so a sentence printed its full stop at its start (".This source needs a check
   // from an admin") and a closing bracket flipped. v0.49.1 words them in the reader's language (lib/said.ts), but a
   // source's name, a folder or a site's own error inside one is in any script, and a server older than that still
-  // sends English. Reintroduce the plain `<p className="text-[11px] text-fog-500">{itemDetail(it)}</p>`: "a
+  // sends English. Reintroduce the plain `<p className="text-xs text-fog-500">{itemDetail(it)}</p>`: "a
   // finding's detail takes the page's direction" fails.
   const src = code(read(PAGE));
   const health = src.slice(src.indexOf('function Health()'), src.indexOf('function DesktopUpdateNote('));

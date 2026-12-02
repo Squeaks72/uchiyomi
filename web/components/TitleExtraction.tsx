@@ -49,15 +49,15 @@ export function AutomaticCoverTitles({ enabled, save, applyEnabled = false, save
     <SwitchRow label={tr('Automatically extract cover titles')} on={enabled}
       disabled={!enabled && !data?.available} onChange={save}
       help={tr('Off by default. Prepares title artwork from existing and new manga covers every night. No manga link is required to make a preview.')} />
-    <p className="mt-2 text-[11px] leading-relaxed text-fog-500">
+    <p className="mt-2 text-xs leading-relaxed text-fog-500">
       {tr('Your manual artwork, styled titles and original title logos are kept. Covers taken from chapter pages are skipped.')}
     </p>
-    {!data?.available && <p className="mt-2 text-[11px] leading-relaxed text-fog-500">{tr('Cover title previews are not available on this server yet.')}</p>}
+    {!data?.available && <p className="mt-2 text-xs leading-relaxed text-fog-500">{tr('Cover title previews are not available on this server yet.')}</p>}
     {saveApply && <div className="mt-3 border-t border-ink-800 pt-3">
       <SwitchRow label={tr('Apply cover titles that pass checks')} on={applyEnabled}
         disabled={!applyEnabled && !data?.checkedApplyAvailable} onChange={saveApply}
         help={tr('Off by default. Applies results that pass the available title and image checks. Unlinked manga, unsupported languages, partial titles and uncertain results stay as previews for review.')} />
-      {!data?.checkedApplyAvailable && <p className="mt-2 text-[11px] leading-relaxed text-fog-500">{tr('Title checks are not available on this server yet. You can still generate previews for review.')}</p>}
+      {!data?.checkedApplyAvailable && <p className="mt-2 text-xs leading-relaxed text-fog-500">{tr('Title checks are not available on this server yet. You can still generate previews for review.')}</p>}
     </div>}
     <CoverTitleBatch enabled={enabled} applyEnabled={applyEnabled} reviewing={reviewing} reviewError={reviewError} onReview={openReview} />
     {review && <OnBody><TitleExtractionDialog series={review.series} initialJobId={review.jobId} capabilities={capabilities}
@@ -72,7 +72,7 @@ export function TitleExtractionButton({ series, disabled, onSaved }: { series: S
   return <>
     <button ref={button} type="button" className="btn-key" data-art-extract-cover disabled={disabled || !q.data?.available}
       onClick={() => setOpen(true)}>{tr('Extract from cover')}</button>
-    {!q.isPending && !q.data?.available && <span className="basis-full text-[11px] text-fog-500" data-extract-unavailable>
+    {!q.isPending && !q.data?.available && <span className="basis-full text-xs text-fog-500" data-extract-unavailable>
       {tr('Cover title previews are not available on this server yet.')}
     </span>}
     {open && q.data?.available && <OnBody><TitleExtractionDialog series={series} capabilities={q.data}
@@ -381,7 +381,7 @@ function ExtractionHeroPreview({ series, url, onDecoded }: { series: Series; url
   return <div className="space-y-3" data-extract-hero-preview>
     <img src={url} alt="" className="hidden" onLoad={onDecoded} />
     {(['dark', 'light'] as const).map((surface) => <div key={surface}>
-      <p className="mb-1 text-[11px] text-fog-400">{surface === 'dark' ? tr('On a dark background') : tr('On a light background')}</p>
+      <p className="mb-1 text-xs text-fog-400">{surface === 'dark' ? tr('On a dark background') : tr('On a light background')}</p>
       <div data-extract-surface={surface} className={`title-extraction-preview min-w-0 overflow-hidden rounded-xl border p-4 ${surface === 'dark' ? 'border-ink-700 bg-[#11121a]' : 'border-slate-300 bg-[#f1f2f6]'}`}>
         <HeroTitle as="div" series={series} previewUrl={url} />
       </div>

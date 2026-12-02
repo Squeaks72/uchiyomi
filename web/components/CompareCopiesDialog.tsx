@@ -61,7 +61,7 @@ export function CompareCopiesDialog({ seriesId, book, copies, sourceNames, onRep
         <span className="truncate font-medium text-fog-100" dir="auto">{label}</span>
         <span className="shrink-0 text-fog-500">{count == null ? '' : count === 1 ? tr('1 page') : tr('{n} pages', { n: count })}</span>
       </div>
-      <p className="mb-1.5 truncate text-[11px] text-fog-500">{sub || ' '}</p>
+      <p className="mb-1.5 truncate text-xs text-fog-500">{sub || ' '}</p>
       <div className="grid h-[58dvh] place-items-center overflow-hidden rounded-xl border border-ink-700 bg-black/40">
         {missing
           ? <span className="px-3 text-center text-xs text-fog-500">{tr('No page {n}', { n: page + 1 })}</span>
@@ -99,7 +99,7 @@ export function CompareCopiesDialog({ seriesId, book, copies, sourceNames, onRep
             <button type="button" className="btn-key btn-key-primary" data-compare-replace onClick={() => onReplace(copy)}>{tr('Replace with this copy')}</button>
           </div>
           {remoteCount != null && remoteCount !== localCount && (
-            <p className="mt-2 text-[11px] text-amber-300/90">{tr('The two copies have different page counts, so later pages will not line up.')}</p>
+            <p className="mt-2 text-xs text-amber-300/90">{tr('The two copies have different page counts, so later pages will not line up.')}</p>
           )}
         </>
       )}

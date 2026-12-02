@@ -106,7 +106,7 @@ function ModeCard({ name, mode, checked, onPick, title, tag, children }: {
         <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
           <span className="text-sm font-medium text-fog-50">{title}</span>
           {/* A squared tag, never a capsule. */}
-          {tag && <span className="shrink-0 rounded-[4px] bg-accent-soft px-1.5 text-[11px] font-semibold leading-4 text-accent">{tag}</span>}
+          {tag && <span className="shrink-0 rounded-[4px] bg-accent-soft px-1.5 text-xs font-semibold leading-4 text-accent">{tag}</span>}
         </span>
         <span className="mt-1.5 block">{children}</span>
       </span>
@@ -276,7 +276,7 @@ function DoneRow({ d, items }: { d: DoneLine; items?: boolean }) {
       </p>
       {items && d.items.length > 0 && (
         <ul className="ms-6 mt-1 space-y-0.5">
-          {d.items.map((it, i) => <li key={i} className="break-words text-[11px] leading-relaxed text-fog-400">{it}</li>)}
+          {d.items.map((it, i) => <li key={i} className="break-words text-xs leading-relaxed text-fog-400">{it}</li>)}
         </ul>
       )}
     </li>
@@ -311,7 +311,7 @@ function EndView({ af, run, onClose, onShowCheck }: {
     <Sheet title={tr('Fix everything')} onClose={onClose} overBottomNav wrapTitle
       footer={
         <div className="flex flex-wrap items-center justify-end gap-2 pb-1">
-          {refusal && <p role="status" className="me-auto min-w-0 flex-1 basis-48 text-[11px] leading-snug text-amber-300" data-fix-busy>{refusal}</p>}
+          {refusal && <p role="status" className="me-auto min-w-0 flex-1 basis-48 text-xs leading-snug text-amber-300" data-fix-busy>{refusal}</p>}
           {/* Only while something a run could still change is left: never after all green, never for Needs you alone. */}
           {again && (
             <button type="button" onClick={() => { void af?.start(); }} disabled={slot?.phase === 'starting'} className="btn-key" data-fix-again>
@@ -339,7 +339,7 @@ function EndView({ af, run, onClose, onShowCheck }: {
         )}
         {needs.length > 0 && (
           <section className="mt-5" aria-label={tr('Needs you')}>
-            <h3 className="text-[11px] font-semibold uppercase tracking-wide text-fog-500">{tr('Needs you')}</h3>
+            <h3 className="text-xs font-semibold uppercase tracking-wide text-fog-500">{tr('Needs you')}</h3>
             <ul className="mt-1.5 divide-y divide-ink-800/70 rounded-xl border border-ink-700/60 bg-ink-900/40">
               {needs.map((nd, i) => (
                 <li key={`${nd.check}:${i}`} className="flex min-w-0 items-center gap-3 px-3 py-2.5" data-fix-needs={nd.check}>
@@ -353,7 +353,7 @@ function EndView({ af, run, onClose, onShowCheck }: {
         )}
         {clears.length > 0 && (
           <section className="mt-5" aria-label={tr('Clears by itself')}>
-            <h3 className="text-[11px] font-semibold uppercase tracking-wide text-fog-500">{tr('Clears by itself')}</h3>
+            <h3 className="text-xs font-semibold uppercase tracking-wide text-fog-500">{tr('Clears by itself')}</h3>
             <ul className="mt-1.5 space-y-1">
               {clears.map((c, i) => (
                 <li key={i} className="flex min-w-0 items-start gap-2 text-[12px] leading-snug text-fog-500" data-fix-clears>
@@ -375,7 +375,7 @@ function EndView({ af, run, onClose, onShowCheck }: {
               {log.length > 0 && (
                 <ol className={`${named.length ? 'mt-3' : ''} max-h-56 space-y-1 overflow-y-auto rounded-xl border border-ink-700/60 bg-ink-900/40 px-3 py-2`}
                   data-lenis-prevent data-fix-log>
-                  {log.map((l, i) => <li key={i} className="text-[11px] leading-relaxed text-fog-400">{l}</li>)}
+                  {log.map((l, i) => <li key={i} className="text-xs leading-relaxed text-fog-400">{l}</li>)}
                 </ol>
               )}
             </Disclosure>
@@ -390,7 +390,7 @@ function EndView({ af, run, onClose, onShowCheck }: {
 export function LastFixLine() {
   const line = lastFixLine(useAutofix()?.status);
   if (!line) return null;
-  return <p className="full px-1 text-[11px] text-fog-500" data-fix-last>{line}</p>;
+  return <p className="full px-1 text-xs text-fog-500" data-fix-last>{line}</p>;
 }
 
 /**
@@ -410,7 +410,7 @@ export function SafeRepairLine({ checks }: { checks: HealthCheck[] }) {
   if (state.kind === 'idle' || (state.kind === 'working' && run)) return null;
   return (
     <div className="full px-1" data-fix-safe-line>
-      <p className="text-[11px] text-fog-500">{tr('Safe repair')}</p>
+      <p className="text-xs text-fog-500">{tr('Safe repair')}</p>
       <ActionStatus state={state} />
     </div>
   );

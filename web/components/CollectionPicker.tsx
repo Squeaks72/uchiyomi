@@ -61,7 +61,7 @@ export function CollectionPickerModal({ seriesIds, want: one, wants, onClose, on
                 className="flex w-full items-center gap-2.5 rounded-xl border border-ink-700 px-3 py-2.5 text-start transition hover:border-accent/50 disabled:opacity-50">
                 <span aria-hidden className="h-4 w-1.5 shrink-0 rounded-full" style={{ background: c.accent || 'rgb(var(--accent))' }} />
                 <span className="min-w-0 truncate text-sm text-fog-100">{c.name}</span>
-                <span className="ms-auto shrink-0 text-[11px] text-fog-500">{c.item_count}</span>
+                <span className="ms-auto shrink-0 text-xs text-fog-500">{c.item_count}</span>
               </button>
             </li>
           ))}

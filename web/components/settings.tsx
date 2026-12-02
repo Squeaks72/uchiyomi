@@ -75,7 +75,7 @@ export function SaveState({ status }: { status: SaveStatus }) {
   const snap = { duration: 0 };
   return (
     <span role="status" aria-live="polite" title={status.kind === 'error' ? status.message : undefined}
-      className="min-w-14 max-w-56 truncate text-end text-[11px] tabular-nums">
+      className="min-w-14 max-w-56 truncate text-end text-xs tabular-nums">
       <AnimatePresence mode="wait" initial={false}>
         {status.kind === 'saving' && (
           <motion.span key="saving" initial={{ opacity: 1 }} exit={{ opacity: 0 }} transition={snap} className="text-fog-500">
@@ -787,7 +787,7 @@ function Help({ children, whole }: { children: ReactNode; whole?: boolean }) {
  */
 export function DeviceTag() {
   return (
-    <span className="ms-1.5 inline-flex -translate-y-px items-center rounded-md border border-ink-600 px-1.5 align-middle text-[10px] font-medium leading-4 text-fog-400">
+    <span className="ms-1.5 inline-flex -translate-y-px items-center rounded-md border border-ink-600 px-1.5 align-middle text-xs font-medium leading-4 text-fog-400">
       {tr('This device')}
     </span>
   );
@@ -824,7 +824,7 @@ export function RowGroup({ title, description, action, id, className, children }
       <div className="card grad-border divide-y divide-ink-800/80 overflow-hidden rounded-2xl">
         <RowPad.Provider value="group"><Folded.Provider value={true}>{children}</Folded.Provider></RowPad.Provider>
       </div>
-      {description && <p className="mt-1.5 max-w-prose px-1 text-[11px] leading-relaxed text-fog-500">{description}</p>}
+      {description && <p className="mt-1.5 max-w-prose px-1 text-xs leading-relaxed text-fog-500">{description}</p>}
     </section>
   );
 }
@@ -851,7 +851,7 @@ export function RowSubgroup({ title, children }: { title: string; children: Reac
   const inset = useContext(RowPad) === 'group' ? 'px-4' : '';
   return (
     <div>
-      <p className={`${inset} pt-3 text-[11px] font-semibold text-fog-500`}>{title}</p>
+      <p className={`${inset} pt-3 text-xs font-semibold text-fog-500`}>{title}</p>
       <div className="divide-y divide-ink-800/80">{children}</div>
     </div>
   );

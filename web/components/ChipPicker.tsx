@@ -86,9 +86,9 @@ export function ChipPicker({ options, selected, onToggle, label, placeholder, li
                   {o.icon}<span className="max-w-[14rem] truncate">{o.label}</span>
                 </button>
               ))}
-              {!shown.length && <span className="text-[11px] text-fog-500">{tr('No matches.')}</span>}
+              {!shown.length && <span className="text-xs text-fog-500">{tr('No matches.')}</span>}
               {found.length > shown.length && (
-                <span className="self-center text-[11px] text-fog-500">{tr('{n} more — keep typing to narrow them.', { n: found.length - shown.length })}</span>
+                <span className="self-center text-xs text-fog-500">{tr('{n} more — keep typing to narrow them.', { n: found.length - shown.length })}</span>
               )}
             </div>
           )}

@@ -108,7 +108,7 @@ export function KeptVersions({ id, title }: { id: string; title?: string }) {
   return (
     <section className="mt-5" data-kept-versions>
       <p className="mb-1.5 text-[13px] font-semibold text-fog-300">{tr('Read from')}</p>
-      <p className="mb-2 max-w-prose text-[11px] leading-relaxed text-fog-500">
+      <p className="mb-2 max-w-prose text-xs leading-relaxed text-fog-500">
         {tr('Chapters kept from a source are served from it to you, in the reader, OPDS and Mihon. Any other chapter comes from the endorsed copy.')}
       </p>
       <div className="flex flex-wrap gap-1.5">
@@ -123,7 +123,7 @@ export function KeptVersions({ id, title }: { id: string; title?: string }) {
       </div>
       {isAdmin && (
         <div className="mt-3">
-          <label className="flex items-start gap-2 text-[11px] leading-relaxed text-fog-500">
+          <label className="flex items-start gap-2 text-xs leading-relaxed text-fog-500">
             <input type="checkbox" className="mt-0.5 shrink-0 pointer-coarse:size-5 accent-[rgb(var(--accent))]"
               checked={data.keepVersions} disabled={busy} onChange={(e) => void setKeep(e.target.checked)} />
             <span>
@@ -137,7 +137,7 @@ export function KeptVersions({ id, title }: { id: string; title?: string }) {
       {isAdmin && (
         <div className="mt-3" data-colored-source>
           <p className="mb-1.5 text-[13px] font-semibold text-fog-300">{tr('Colored edition')}</p>
-          <p className="mb-2 max-w-prose text-[11px] leading-relaxed text-fog-500">
+          <p className="mb-2 max-w-prose text-xs leading-relaxed text-fog-500">
             {tr('The source that carries the colored version. Its copies of every chapter are always downloaded, and readers can switch between the original and the colored one on the series page.')}
           </p>
           <div className="flex flex-wrap gap-1.5">
@@ -208,7 +208,7 @@ export function ReadFromPicker({ id, names }: { id: string; names: Record<string
       <button type="button" onClick={(e) => menu.openFrom(e.currentTarget)} aria-haspopup="menu" aria-expanded={menu.open} data-read-from={mine ?? ''}
         className={`btn-key whitespace-nowrap ${mine || picks ? 'btn-key-accent' : ''}`}>
         <span className="text-fog-400">{tr('Reading from')}:</span> {current}
-        {picks > 0 && <span className="text-[11px] opacity-80"> · {picks === 1 ? tr('1 chapter picked') : tr('{n} chapters picked', { n: picks })}</span>}
+        {picks > 0 && <span className="text-xs opacity-80"> · {picks === 1 ? tr('1 chapter picked') : tr('{n} chapters picked', { n: picks })}</span>}
         <span aria-hidden className="ms-0.5">▾</span>
       </button>
       {menu.element}

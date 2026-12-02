@@ -45,7 +45,7 @@ function withCode(text: string, vars: Record<string, string> = {}): ReactNode[] 
     const name = /^\{([a-z]+)\}$/.exec(part)?.[1];
     return name && name in vars
       // dir="ltr" isolates it: in Arabic, `SUWAYOMI_URL=` would otherwise print its `=` on the wrong side.
-      ? <code key={i} dir="ltr" className="rounded bg-ink-800 px-1 py-0.5 font-mono text-[11px] text-fog-200">{vars[name]}</code>
+      ? <code key={i} dir="ltr" className="rounded bg-ink-800 px-1 py-0.5 font-mono text-xs text-fog-200">{vars[name]}</code>
       : part;
   });
 }
@@ -68,7 +68,7 @@ function Command({ command }: { command: string }) {
   return (
     <div className="mt-1.5 flex items-stretch gap-1.5">
       <pre dir="ltr" className="min-w-0 flex-1 overflow-x-auto rounded-lg border border-ink-700/70 bg-ink-900/70 px-2.5 py-2 text-start">
-        <code className="select-all whitespace-pre font-mono text-[11px] text-fog-100">{command}</code>
+        <code className="select-all whitespace-pre font-mono text-xs text-fog-100">{command}</code>
       </pre>
       {canCopy && (
         <button type="button" className="btn-key self-center"
@@ -86,7 +86,7 @@ function Steps({ steps }: { steps: Step[] }) {
       {steps.map((s, i) => (
         <li key={`${s.text}-${i}`} className="flex gap-2.5">
           {steps.length > 1 && (
-            <span aria-hidden className="mt-px grid h-5 w-5 shrink-0 place-items-center rounded-md border border-ink-600 text-[10px] font-semibold tabular-nums text-fog-400">
+            <span aria-hidden className="mt-px grid h-5 w-5 shrink-0 place-items-center rounded-md border border-ink-600 text-xs font-semibold tabular-nums text-fog-400">
               {i + 1}
             </span>
           )}
@@ -130,7 +130,7 @@ function DataWarning({ platform, linked }: { platform: Platform; linked: number 
   const place = dataPlace(platform);
   if (!place) return null;
   return (
-    <p className="mt-2 max-w-prose text-[11px] leading-relaxed text-amber-200/90">
+    <p className="mt-2 max-w-prose text-xs leading-relaxed text-amber-200/90">
       {withCode(dataWarning(linked), { place })}
     </p>
   );
@@ -223,9 +223,9 @@ export function EngineSetup({ status }: { status: EngineReport }) {
         <EngineMark waiting={waiting} tone={waiting ? 'amber' : 'muted'} />
         <div className="min-w-0 flex-1" role="status" aria-live="polite">
           <p className={`text-sm font-medium leading-snug ${waiting ? 'text-amber-300' : 'text-fog-100'}`}>{headlineText(h)}</p>
-          {retryLine && <p className="mt-0.5 text-[11px] tabular-nums text-fog-500">{retryLine}</p>}
+          {retryLine && <p className="mt-0.5 text-xs tabular-nums text-fog-500">{retryLine}</p>}
           {waiting && status.error && (
-            <p className="mt-0.5 break-words font-mono text-[11px] text-fog-500">{status.error}</p>
+            <p className="mt-0.5 break-words font-mono text-xs text-fog-500">{status.error}</p>
           )}
         </div>
       </div>
@@ -233,10 +233,10 @@ export function EngineSetup({ status }: { status: EngineReport }) {
         <button type="button" onClick={checkAgain} disabled={checking} className="btn-key" data-engine-check>
           {checking ? tr('Checking…') : tr('Check again')}
         </button>
-        {still && <p role="status" className="min-w-0 flex-1 text-[11px] leading-snug text-fog-400">{still}</p>}
+        {still && <p role="status" className="min-w-0 flex-1 text-xs leading-snug text-fog-400">{still}</p>}
       </div>
 
-      <p className="mt-3 max-w-prose text-[11px] leading-relaxed text-fog-500">
+      <p className="mt-3 max-w-prose text-xs leading-relaxed text-fog-500">
         {tr('The extension engine runs Mihon and Tachiyomi extensions for Uchiyomi. It is an optional extra that uses 1 to 1.5 GB of memory; MangaDex and sites you add by address work without it.')}
       </p>
 
@@ -244,12 +244,12 @@ export function EngineSetup({ status }: { status: EngineReport }) {
       <Steps steps={onSteps(platform, h)} />
 
       {platform !== 'umbrel' && (
-        <p className="mt-3 max-w-prose text-[11px] leading-relaxed text-fog-500">
+        <p className="mt-3 max-w-prose text-xs leading-relaxed text-fog-500">
           {tr('It takes a minute or two to start the first time. This card turns into your extensions by itself.')}
         </p>
       )}
       {(h === 'switched_off' || h === 'unset') && (status.linkedSeries ?? 0) > 0 && (
-        <p className="mt-2 text-[11px] leading-relaxed text-fog-300">{tr('Your extension data is kept while it is off.')}</p>
+        <p className="mt-2 text-xs leading-relaxed text-fog-300">{tr('Your extension data is kept while it is off.')}</p>
       )}
       <DataWarning platform={platform} linked={status.linkedSeries ?? 0} />
     </>
@@ -258,7 +258,7 @@ export function EngineSetup({ status }: { status: EngineReport }) {
   return (
     <div data-engine-setup={h} data-engine-state={h} className="card grad-border relative overflow-hidden rounded-2xl p-4 lg:p-5">
       <StatusEdge tone={waiting ? 'problem' : 'info'} />
-      <p className="mb-3 text-[11px] font-semibold uppercase tracking-wider text-fog-500">{tr('Extension engine')}</p>
+      <p className="mb-3 text-xs font-semibold uppercase tracking-wider text-fog-500">{tr('Extension engine')}</p>
       {body}
     </div>
   );

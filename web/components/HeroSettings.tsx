@@ -83,7 +83,7 @@ function HeroSheet({ onClose }: { onClose: () => void }) {
             <li key={r.key} data-hero-source={r.key} className="flex items-center gap-2 border-b border-ink-800/70 py-2.5 last:border-b-0">
               <div className="min-w-0 flex-1">
                 <p className={`text-sm transition-colors ${r.on ? 'text-fog-100' : 'text-fog-500'}`}>{label}</p>
-                <p className="text-[11px] leading-snug text-fog-500">{tr(BY_KEY[r.key].hint)}</p>
+                <p className="text-xs leading-snug text-fog-500">{tr(BY_KEY[r.key].hint)}</p>
               </div>
               <button type="button" onClick={() => change(moveHero(s, r.key, -1))} disabled={!r.on || i === 0} aria-label={tr('Move up')} className="btn-key w-8 px-0">
                 <IcChevronLeft width={14} height={14} className="rotate-90" aria-hidden />
@@ -118,7 +118,7 @@ function HeroSheet({ onClose }: { onClose: () => void }) {
         </div>
         <div className="border-t border-ink-800/70 pt-3">
           <button type="button" className="btn-key" data-hero-off onClick={() => { setBannersOn(false); onClose(); }}>{tr('Turn the banner off')}</button>
-          <p className="mt-1.5 text-[11px] text-fog-500">{tr('You can turn it back on in Home → Customize.')}</p>
+          <p className="mt-1.5 text-xs text-fog-500">{tr('You can turn it back on in Home → Customize.')}</p>
         </div>
       </div>
     </Sheet>

@@ -85,7 +85,7 @@ export function VolumeList({ seriesId, books, isAdmin, onRead, onMarkRead }: {
           <IcBell width={16} height={16} aria-hidden className="shrink-0 text-fog-400" />
           <div className="min-w-0 flex-1 basis-48">
             <p id={`wait-${seriesId}`} className="text-sm text-fog-100">{tr('Wait for whole volumes')}</p>
-            <p className="text-[11px] leading-relaxed text-fog-500">
+            <p className="text-xs leading-relaxed text-fog-500">
               {tr('Tell me when a whole volume or arc is here, instead of every new chapter.')}
             </p>
           </div>
@@ -98,7 +98,7 @@ export function VolumeList({ seriesId, books, isAdmin, onRead, onMarkRead }: {
           <Segmented label={tr('Group by')} value={shown} onChange={(m) => setMode(m)}
             options={[{ value: 'volume', label: tr('Volumes') }, { value: 'arc', label: tr('Arcs') }]} />
         )}
-        <p className="me-auto text-[11px] text-fog-500">{sourceLine(data)}</p>
+        <p className="me-auto text-xs text-fog-500">{sourceLine(data)}</p>
         {isAdmin && (
           <>
             <button type="button" onClick={refresh} disabled={busy} className="btn-key disabled:opacity-50">
@@ -133,7 +133,7 @@ export function VolumeList({ seriesId, books, isAdmin, onRead, onMarkRead }: {
                     <IcChevronRight width={14} height={14} aria-hidden className={`shrink-0 text-fog-500 transition-transform ${expanded ? 'rotate-90' : ''}`} />
                     <span className="min-w-0">
                       <span className="block truncate text-sm font-semibold text-fog-100">{title}</span>
-                      <span className="block text-[11px] text-fog-500">
+                      <span className="block text-xs text-fog-500">
                         {[
                           span ? tr('Ch. {span}', { span }) : null,
                           g.unit?.released ? tr('released {date}', { date: g.unit.released }) : null,
@@ -141,7 +141,7 @@ export function VolumeList({ seriesId, books, isAdmin, onRead, onMarkRead }: {
                       </span>
                     </span>
                   </button>
-                  <span className="flex items-center gap-2 text-[11px]">
+                  <span className="flex items-center gap-2 text-xs">
                     {g.group !== 'unit' ? (
                       <span className="text-fog-500">{g.books.length === 1 ? tr('1 chapter') : tr('{n} chapters', { n: g.books.length })}</span>
                     ) : g.complete ? (
@@ -162,7 +162,7 @@ export function VolumeList({ seriesId, books, isAdmin, onRead, onMarkRead }: {
                 {expanded && (
                   <div className="pb-3 ps-6">
                     {g.books.length > 0 && !allRead && (
-                      <button type="button" className="chip mb-2 px-2.5 py-1 text-[11px]"
+                      <button type="button" className="chip mb-2 px-2.5 py-1 text-xs"
                         onClick={() => { void onMarkRead(g.books.filter((b) => !b.readProgress?.completed)); }}>
                         {tr('Mark these read')}
                       </button>
@@ -232,7 +232,7 @@ function EditVolumes({ seriesId, data, onClose, onSaved }: { seriesId: string; d
   return (
     <Modal title={tr('Edit volumes')} onClose={onClose} wide>
       <div className="space-y-3 text-sm">
-        <p className="max-w-prose text-[11px] leading-relaxed text-fog-500">
+        <p className="max-w-prose text-xs leading-relaxed text-fog-500">
           {tr('One per line: “Volume 3: 17-25” or “Arc Water 7: 322-430”. Ranges can be listed with commas: “8-15, 15.5”. Volumes written here replace the automatic ones; arcs can only be written here.')}
         </p>
         <textarea value={text} onChange={(e) => setText(e.target.value)} rows={14} spellCheck={false}

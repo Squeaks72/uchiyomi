@@ -59,7 +59,7 @@ export function ActionIcon({ id, size = 16 }: { id: SeriesActionId; size?: numbe
  * width is the grid cell's, never `w-full`: the browser walks find the supply line as the visible
  * `button[aria-haspopup="dialog"].w-full`, and from lg up this row comes before it on the page.
  */
-const KEY = 'btn-key h-auto min-h-[3.75rem] min-w-0 flex-col gap-1 px-1 py-2 text-[11px] leading-tight';
+const KEY = 'btn-key h-auto min-h-[3.75rem] min-w-0 flex-col gap-1 px-1 py-2 text-xs leading-tight';
 /** The same key in the phone's bar: the icon alone, its word for screen readers. */
 const SMALL = 'btn-key h-11 w-11 px-0';
 
@@ -154,7 +154,7 @@ export function SeriesMoreSheet({ title, groups, notesHref, onPick, onClose }: {
       <div data-series-more-sheet className="space-y-4 pb-2">
         {groups.map((g) => (
           <section key={g.id} aria-label={g.heading}>
-            <h3 className="mb-1.5 px-1 text-[11px] font-medium text-fog-500">{g.heading}</h3>
+            <h3 className="mb-1.5 px-1 text-xs font-medium text-fog-500">{g.heading}</h3>
             <div className="overflow-hidden rounded-2xl border border-ink-700/70 bg-ink-900/60">
               {g.items.map((it, i) => {
                 const row = `flex w-full items-center gap-3 px-3.5 py-3 text-start text-sm transition-colors hover:bg-ink-800/70 disabled:opacity-40 ${

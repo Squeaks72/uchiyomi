@@ -129,10 +129,10 @@ export function AdultBannerShown() {
   if (!hiding) return null;
   if (!(libs ?? []).some((l) => l.adult) && !filter) return null;
   return (
-    <div data-adult-banner className="flex items-center justify-center gap-2 bg-ink-800 px-4 py-1.5 text-[11px] text-fog-300 lg:ps-[calc(var(--rail-w)+1rem)]">
+    <div data-adult-banner className="flex items-center justify-center gap-2 bg-ink-800 px-4 py-1.5 text-xs text-fog-300 lg:ps-[calc(var(--rail-w)+1rem)]">
       <span className="min-w-0">{tr('18+ titles are showing.')}</span>
       <button type="button" onClick={() => { setAdultShown(false); qc.invalidateQueries(); }}
-        className="btn-key h-6 shrink-0 px-2 text-[11px]" data-adult-off>{tr('Hide 18+')}</button>
+        className="btn-key h-6 shrink-0 px-2 text-xs" data-adult-off>{tr('Hide 18+')}</button>
     </div>
   );
 }

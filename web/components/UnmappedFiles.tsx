@@ -116,7 +116,7 @@ export function UnmappedFiles() {
                   <div className="flex items-center gap-2">
                     <input type="checkbox" checked={allOn} aria-label={tr('Select all in this folder')} onChange={(e) => toggle(paths, e.target.checked)} />
                     <p className="min-w-0 flex-1 truncate text-sm text-fog-100" dir="ltr" title={g.folder}>{g.folder || tr('(downloads folder itself)')}</p>
-                    {g.suggest && <span className="chip shrink-0 text-[11px]">{tr('Looks like {title}', { title: g.suggest.title })}</span>}
+                    {g.suggest && <span className="chip shrink-0 text-xs">{tr('Looks like {title}', { title: g.suggest.title })}</span>}
                   </div>
                   <ul className="mt-2 space-y-1.5">
                     {g.files.map((f) => (

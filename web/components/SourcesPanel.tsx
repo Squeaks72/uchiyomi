@@ -232,7 +232,7 @@ function AttentionRow({ lead, title, tag, line, hook, onOpen, children }: {
         {/* A sentence wraps on a phone, where "1 extension has an update" was cut to "1 extension has …". */}
         <span className="flex min-w-0 items-center gap-1.5">
           <span className="min-w-0 break-words text-sm font-medium text-fog-100">{title}</span>
-          {tag && <span className="shrink-0 rounded-[4px] bg-ink-800 px-1.5 text-[11px] font-semibold leading-4 text-fog-400">{tag}</span>}
+          {tag && <span className="shrink-0 rounded-[4px] bg-ink-800 px-1.5 text-xs font-semibold leading-4 text-fog-400">{tag}</span>}
         </span>
         <span className="mt-0.5 block text-[12px] leading-snug text-fog-500">{line}</span>
       </span>
@@ -283,7 +283,7 @@ export function Attention({ overview, evidence, installed, actions, onOpen, onRe
   return (
     <section aria-label={tr('Needs attention')} data-sources-attention
       className="card relative overflow-hidden rounded-2xl border-amber-500/30 bg-linear-to-b from-amber-500/[0.06] to-ink-850/70">
-      <h3 className="px-4 pt-3 text-[11px] font-semibold uppercase tracking-[0.12em] text-amber-300 rtl:tracking-normal">
+      <h3 className="px-4 pt-3 text-xs font-semibold uppercase tracking-[0.12em] text-amber-300 rtl:tracking-normal">
         {tr('Needs attention')}<span className="ms-2 tabular-nums">{numberText(n)}</span>
       </h3>
       <ul className="divide-y divide-ink-800/70">
@@ -608,7 +608,7 @@ function SourceRow({ s, since, action, onOpen, onChanged }: {
         <span className="min-w-0 flex-1">
           <span className="flex min-w-0 items-center gap-1.5">
             <bdi dir="auto" className="truncate text-sm font-medium text-fog-100">{s.name}</bdi>
-            <span className="shrink-0 rounded-[4px] bg-ink-800 px-1.5 text-[11px] font-semibold leading-4 text-fog-400" data-source-kind={s.kind}>{kindLabel(s.kind)}</span>
+            <span className="shrink-0 rounded-[4px] bg-ink-800 px-1.5 text-xs font-semibold leading-4 text-fog-400" data-source-kind={s.kind}>{kindLabel(s.kind)}</span>
           </span>
           <span className="mt-0.5 block text-[12px] leading-snug text-fog-500" data-source-line>
             <span className={WORD[says.tone] ?? TONE_TEXT.info}>{says.word}</span>
@@ -647,7 +647,7 @@ function AddSources({ ready, overview, actions, repos, onChanged, onOpen, onRepo
         <div className="py-1"><SourcePacksRow onDone={onChanged} /></div>
       </div>
       <section aria-label={tr('Extensions')} className="space-y-3">
-        <h3 className="px-0.5 text-[11px] font-semibold uppercase tracking-wider text-fog-500 rtl:tracking-normal">{tr('Extensions')}</h3>
+        <h3 className="px-0.5 text-xs font-semibold uppercase tracking-wider text-fog-500 rtl:tracking-normal">{tr('Extensions')}</h3>
         {ready
           ? <BrowseView actions={actions} repos={repos} adult={adult} onAdult={setAdult} onOpen={onOpen} onRepos={onRepos} />
           : <p className="text-[12px] text-fog-500" data-sources-no-engine>{tr('Extensions appear here once the extension engine is running.')}</p>}
@@ -760,7 +760,7 @@ function AddSite({ onAdded }: { onAdded: () => Promise<unknown> }) {
         </button>
       </div>
       {help && (
-        <p id="sources-add-site-help" className="mt-1 max-w-prose text-[11px] leading-relaxed text-fog-500">
+        <p id="sources-add-site-help" className="mt-1 max-w-prose text-xs leading-relaxed text-fog-500">
           {tr('Paste the site’s homepage address. Uchiyomi finds its engine, or you can pick it. Works with Madara, MangaThemesia and Manganato sites, straight away and with no restart.')}
         </p>
       )}
@@ -780,7 +780,7 @@ function AddSite({ onAdded }: { onAdded: () => Promise<unknown> }) {
       </form>
       {smoke && (
         <div className={`mt-2.5 rounded-xl border p-2.5 ${smoke.res.ok ? 'border-emerald-600/30 bg-emerald-600/10' : 'border-amber-600/30 bg-amber-600/10'}`} data-sources-add-site-smoke>
-          <p className="mb-1.5 text-[11px] font-semibold text-fog-300">
+          <p className="mb-1.5 text-xs font-semibold text-fog-300">
             {smoke.res.ok ? tr('{name} works: search, chapters and pages all answered', { name: `⁨${smoke.name}⁩` })
               : smoke.res.timedOut ? tr('{name}: the check ran out of time, so the site may be slow or protected. It was added anyway.', { name: `⁨${smoke.name}⁩` })
               : tr('{name}: some checks failed, so this site may only partly work', { name: `⁨${smoke.name}⁩` })}

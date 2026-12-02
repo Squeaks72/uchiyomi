@@ -175,7 +175,7 @@ function Moments() {
                   <li key={n.id} className="flex items-start gap-3 px-3.5 py-3">
                     <div className="min-w-0 flex-1">
                       <p className="whitespace-pre-wrap text-sm text-fog-100">{n.body}</p>
-                      <p className="mt-1 truncate text-[11px] text-fog-500">
+                      <p className="mt-1 truncate text-xs text-fog-500">
                         <Link href={`/series/?id=${n.series_id}`} className="hover:text-fog-300">{n.series_title}</Link>
                         <span className="text-fog-600"> · {relativeTime(n.updated_at)}</span>
                       </p>
@@ -197,7 +197,7 @@ function Moments() {
                 <span className="flex min-w-0 items-center gap-1.5 truncate font-display text-base font-semibold text-fog-100">
                   <IcStar width={15} height={15} fill="currentColor" className="shrink-0 text-accent" />{tr('Starred chapters')}
                 </span>
-                <span className="shrink-0 text-[11px] text-fog-500">{stars.length}</span>
+                <span className="shrink-0 text-xs text-fog-500">{stars.length}</span>
               </h2>
               <ul className="grid grid-cols-3 gap-x-3 gap-y-4 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-8">
                 {stars.map((m) => tile(m, !seriesId))}
@@ -212,7 +212,7 @@ function Moments() {
                     min-content, so a long series title refuses to shrink and shoves the count off-screen. */}
                 <Link href={`/series/?id=${g.id}`}
                   className="min-w-0 truncate font-display text-base font-semibold text-fog-100 hover:text-white">{g.title}</Link>
-                <span className="shrink-0 text-[11px] text-fog-500">{g.items.length === 1 ? tr('1 saved') : tr('{n} saved', { n: g.items.length })}</span>
+                <span className="shrink-0 text-xs text-fog-500">{g.items.length === 1 ? tr('1 saved') : tr('{n} saved', { n: g.items.length })}</span>
               </h2>
               <ul className="grid grid-cols-3 gap-x-3 gap-y-4 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-8">
                 {g.items.map((m) => tile(m, false))}

@@ -142,7 +142,7 @@ function ChapterPicker({ numbers, selected, onChange }: {
         <div className="mt-2 flex max-h-40 flex-wrap gap-1 pointer-coarse:gap-2 overflow-y-auto" data-lenis-prevent>
           {opened.nums.map((n) => (
             <button key={n} type="button" aria-pressed={selected.has(n)} onClick={() => onChange(toggleOne(selected, n))}
-              className={`chip px-2 text-[11px] pointer-coarse:min-w-10 pointer-coarse:text-xs ${selected.has(n) ? 'border-accent/60 text-accent' : 'text-fog-500'}`}>{chapterNo(n)}</button>
+              className={`chip px-2 text-xs pointer-coarse:min-w-10 pointer-coarse:text-xs ${selected.has(n) ? 'border-accent/60 text-accent' : 'text-fog-500'}`}>{chapterNo(n)}</button>
           ))}
         </div>
       )}

@@ -305,7 +305,7 @@ export function SourceSheet({ target, overview, evidence, testMs, status, action
             the ones whose extension can never say. */}
         {s && (
           <section aria-label={tr('Age rating')} className="border-t border-ink-800/70 pt-3" data-source-age={ageChoice(s)}>
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-fog-500 rtl:tracking-normal">{tr('Age rating')}</p>
+            <p className="text-xs font-semibold uppercase tracking-wider text-fog-500 rtl:tracking-normal">{tr('Age rating')}</p>
             <div className="mt-1.5">
               <Segmented<AgeChoice> square label={tr('Age rating')} value={ageChoice(s)} disabled={!!busy}
                 options={AGE_CHOICES.map((c) => ({ value: c, label: c === 'adult' ? tr('Adult only') : tr('Automatic') }))}
@@ -325,7 +325,7 @@ export function SourceSheet({ target, overview, evidence, testMs, status, action
 
         {s?.kind === 'site' && (
           <section aria-label={tr('Address')} className="border-t border-ink-800/70 pt-3" data-source-address>
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-fog-500 rtl:tracking-normal">{tr('Address')}</p>
+            <p className="text-xs font-semibold uppercase tracking-wider text-fog-500 rtl:tracking-normal">{tr('Address')}</p>
             {asking !== 'address' ? (
               <div className="mt-1 flex flex-wrap items-center justify-between gap-2">
                 <bdi dir="ltr" className="min-w-0 break-all text-[13px] text-fog-200">{s.address ?? '—'}</bdi>

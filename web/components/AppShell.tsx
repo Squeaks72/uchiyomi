@@ -65,7 +65,7 @@ function OfflineLanding() {
  */
 function OfflineBanner({ name }: { name: string }) {
   return (
-    <div role="status" className="flex items-center justify-center gap-2 bg-ink-800 px-4 py-1.5 text-[11px] text-fog-300 lg:ps-[calc(var(--rail-w)+1rem)]">
+    <div role="status" className="flex items-center justify-center gap-2 bg-ink-800 px-4 py-1.5 text-xs text-fog-300 lg:ps-[calc(var(--rail-w)+1rem)]">
       <IcWifiOff width={12} height={12} />
       <span>{tr('Offline — showing {name}’s downloads', { name })}</span>
     </div>

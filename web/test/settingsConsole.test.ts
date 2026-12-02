@@ -167,7 +167,7 @@ test('the language menu stays locked while a once-only secret is on screen', () 
   assert.match(src, /const locked = !!readShownOnce\('opds\.link'\) \|\| !!readShownOnce\('apiToken\.fresh'\) \|\| !!readShownOnce\('totp\.recovery'\);/, 'the lock is not read at render time, or misses one of the three secrets');
   assert.match(src, /<SelectRow<Locale> label=\{tr\('Language'\)\} value=\{lang\} disabled=\{locked\}/, 'the menu is not locked');
   assert.match(src, /onChange=\{\(code\) => setLang\(code\)\}/, 'the menu does not set the language');
-  assert.match(src, /\{locked && \(\s*<p className="mt-2 max-w-prose text-\[11px\] text-amber-300">/, 'the lock has no sentence explaining itself');
+  assert.match(src, /\{locked && \(\s*<p className="mt-2 max-w-prose text-xs text-amber-300">/, 'the lock has no sentence explaining itself');
   assert.doesNotMatch(src, /useState\([^)]*readShownOnce/, 'the lock is held in state rather than read on every render');
 });
 
@@ -655,7 +655,7 @@ test('Admin → Settings notes are readable and its group inputs are named', () 
   const chips = src.slice(src.indexOf('function GroupChips('), src.indexOf('function ScanlatorsSection('));
   assert.ok(chips.length > 0, 'no GroupChips');
   assert.match(chips, /<input\s*value=\{draft\}\s*aria-label=\{label\}/, 'the group input has no accessible name');
-  assert.doesNotMatch(src, /text-\[10px\]/, 'text under 11 px is back on Admin → Settings');
+  assert.doesNotMatch(src, /text-\[(?:[0-9]|10|11)px\]/, 'text under 12 px is back on Admin → Settings');
   // Sentence case since v0.86.0: no CSS capitals in the settings (they read as shouting in German and do nothing in Arabic).
   assert.match(chips, /text-xs font-semibold text-fog-500">\{tr\('Known groups'\)\}/, 'the Known groups heading is not 12 px fog-500');
   assert.doesNotMatch(src, /\buppercase\b/, 'a CSS-capitals eyebrow is back in Admin → Settings');

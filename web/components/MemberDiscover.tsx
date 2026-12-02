@@ -54,7 +54,7 @@ export function MemberDiscover() {
       </div>
       <p dir="auto" className="mt-1.5 line-clamp-2 text-xs font-medium text-fog-100">{w.title}</p>
       <div className="mt-1.5 flex gap-1.5">
-        <button type="button" onClick={() => setAsking(w)} disabled={requested.has(w.title.toLowerCase())} className="btn-key flex-1 px-2 text-[11px]" data-member-request>
+        <button type="button" onClick={() => setAsking(w)} disabled={requested.has(w.title.toLowerCase())} className="btn-key flex-1 px-2 text-xs" data-member-request>
           {requested.has(w.title.toLowerCase()) ? tr('Requested') : tr('Request')}
         </button>
         <button type="button" onClick={() => setSaving(w)} aria-label={tr('Save to a list for later')} title={tr('Save to a list for later')} className="btn-key w-8 px-0">
@@ -98,7 +98,7 @@ export function MemberDiscover() {
                 <span className="min-w-0 flex-1">
                   {r.seriesId ? <Link href={`/series/?id=${r.seriesId}`} dir="auto" className="block truncate text-fog-100 hover:text-accent">{r.title}</Link>
                     : <span dir="auto" className="block truncate text-fog-100">{r.title}</span>}
-                  <span className="text-[11px] text-fog-500">
+                  <span className="text-xs text-fog-500">
                     {r.status === 'open' ? tr('Waiting · asked {when}', { when: relativeTime(r.createdAt) })
                       : r.status === 'added' ? tr('Added to the library') : tr('Declined')}
                     {r.adminNote && <> · {r.adminNote}</>}

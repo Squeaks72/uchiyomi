@@ -260,7 +260,7 @@ function TrackerRow({ t, refetch }: { t: TrackerStatus; refetch: () => void }) {
           <TokenHelp provider={t.provider} name={label} fallback={t.tokenHelp} />
           {/* fog-500, not fog-600: this is the one security fact on the form, and fog-600 measures 2.6:1 on
               the card -- below AA for any size of text. fog-500 (4.1:1) is the floor for helper text. */}
-          <p className="mt-2 max-w-prose text-[11px] text-fog-500">
+          <p className="mt-2 max-w-prose text-xs text-fog-500">
             {tr('The token carries access to your {name} account and cannot be scoped. It is stored encrypted here, and you can disconnect at any time.', { name: label })}
           </p>
           <div className="mt-3 flex gap-2">
@@ -391,7 +391,7 @@ function OpdsSection() {
             <span className="text-fog-500">{tr('Password (shown once, copy it now)')}</span>
             <div className="mt-0.5 break-all rounded-lg border border-ink-700 bg-ink-900/60 px-2 py-1.5 font-mono text-accent">{link.token}</div>
           </div>
-          <p className="max-w-prose text-[11px] text-fog-500">
+          <p className="max-w-prose text-xs text-fog-500">
             {tr('Generating again replaces the previous token.')}
             {link.expiresInDays != null && <> {tr('This one stops working in {n} days. You can revoke it sooner.', { n: link.expiresInDays })}</>}
           </p>
@@ -550,7 +550,7 @@ function TokensSection() {
           label={
             <>
               {t.name}
-              {t.expired && <span className="ms-2 rounded bg-red-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-red-300">{tr('Expired')}</span>}
+              {t.expired && <span className="ms-2 rounded bg-red-500/20 px-1.5 py-0.5 text-xs font-semibold text-red-300">{tr('Expired')}</span>}
             </>
           }
           help={

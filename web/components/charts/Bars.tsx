@@ -23,7 +23,7 @@ export function Bars({ items, max: maxIn, wideHint = false }: { items: Bar[]; ma
         const pct = Math.round((b.value / max) * 100);
         return (
           <div key={b.label} className="flex items-center gap-2.5">
-            <span className="w-20 shrink-0 truncate text-[11px] text-fog-400" title={b.label}>{b.label}</span>
+            <span className="w-20 shrink-0 truncate text-xs text-fog-400" title={b.label}>{b.label}</span>
             <div className="h-2.5 min-w-0 flex-1 overflow-hidden rounded-full bg-ink-800">
               <div
                 className="h-full rounded-full transition-[width] duration-500 ease-out"
@@ -34,7 +34,7 @@ export function Bars({ items, max: maxIn, wideHint = false }: { items: Bar[]; ma
               />
             </div>
             {/* v0.61.0: `wideHint` for a hint that is an amount of time ("4.5 hr", the Studio's devices), not a count. */}
-            <span className={`${wideHint ? 'w-14' : 'w-8'} shrink-0 text-end text-[11px] tabular-nums text-fog-500`}>{b.hint ?? b.value}</span>
+            <span className={`${wideHint ? 'w-14' : 'w-8'} shrink-0 text-end text-xs tabular-nums text-fog-500`}>{b.hint ?? b.value}</span>
           </div>
         );
       })}

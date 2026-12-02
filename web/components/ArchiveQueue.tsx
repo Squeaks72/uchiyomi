@@ -195,7 +195,7 @@ export function ArchiveSheet({ item, view, onClose }: { item: ArchiveItem; view?
           <div className="flex items-center gap-3">
             <ArchiveMark item={item} size={44} />
             <div className="min-w-0">
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-amber-300/90">{tr('Slow archive')}</p>
+              <p className="text-xs font-semibold uppercase tracking-wider text-amber-300/90">{tr('Slow archive')}</p>
               <p className="text-sm font-medium tabular-nums text-fog-100">
                 {e.state === 'done' ? archiveProgressText(e)
                   : total == null ? archiveProgressText(e)
@@ -243,8 +243,8 @@ export function ArchiveTile({ item, view }: { item: ArchiveItem; view?: ArchiveV
             glyph={<IcHourglass width={18} height={18} className={paused ? 'text-fog-400' : 'text-amber-300'} />} />
         </div>
         <p className="mt-1.5 line-clamp-2 text-xs font-medium leading-tight text-fog-200">{item.title}</p>
-        <p className="mt-0.5 truncate text-[11px] tabular-nums text-fog-400">{progress}</p>
-        {state && <p className="truncate text-[11px] text-fog-500">{state}</p>}
+        <p className="mt-0.5 truncate text-xs tabular-nums text-fog-400">{progress}</p>
+        {state && <p className="truncate text-xs text-fog-500">{state}</p>}
       </button>
       {open && <ArchiveSheet item={item} view={view} onClose={() => setOpen(false)} />}
     </div>
@@ -266,7 +266,7 @@ export function ArchiveAttentionRow({ item, view, admin }: { item: ArchiveItem; 
         <p dir="auto" className="mt-0.5 text-[12px] leading-relaxed text-amber-300">{attentionText(item.entry)}</p>
         {/* Still taking a chapter (the retry after a backoff): said here, not only inside the sheet. */}
         {item.entry.current && <p className="mt-0.5 text-[12px] text-fog-200" data-archive-current>{tr('Fetching Ch. {n} now', { n: item.entry.current.number })}</p>}
-        <p className="mt-0.5 text-[11px] text-fog-500">{tr('Slow archive')} · {archiveProgressText(item.entry)}</p>
+        <p className="mt-0.5 text-xs text-fog-500">{tr('Slow archive')} · {archiveProgressText(item.entry)}</p>
         <div className="mt-2 flex flex-wrap gap-2">
           <ArchiveKeys item={item} />
           <button type="button" onClick={() => setOpen(true)} aria-haspopup="dialog" className="btn-key">{tr('Details')}</button>
