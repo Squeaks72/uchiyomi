@@ -70,7 +70,7 @@ const api = (o: Partial<AutofixApi> = {}): AutofixApi => ({
   status: { run: null, last: null }, slot: null, seen: new Set(), aside: new Set(), stopping: null,
   start: async () => {}, stop: async () => {}, dismiss: noop, ...o,
 });
-/** The dialog as Health renders it: under the repair's follower (Let me choose) and the autofix one. */
+/** The dialog as Health renders it: under the repair's follower (Safe repair) and the autofix one. */
 function dialog(af: AutofixApi, checks: HealthCheck[] = [check('duplicates', 'warn')]): string {
   const client = new QueryClient();
   const el: ReactElement = createElement(QueryClientProvider, { client },
@@ -133,13 +133,13 @@ test('Safe repair is the default and first; Fix it for me keeps its three lines,
   // Safe repair is chosen, and these cards offer nothing safe to run, so Start waits (disabled) until a choice can start.
   assert.match(html, /<button type="button" class="btn-key" data-fix-cancel="true">Cancel<\/button><button type="button"(?: disabled="")? class="btn-key btn-key-primary" data-fix-start="true">Start<\/button>/,
     'the keys are not Cancel and Start, Start the filled one');
-  // Start: Fix it for me posts the run; Let me choose runs today's repair plan -- every step some finding offers, `now`
+  // Start: Fix it for me posts the run; Safe repair runs today's repair plan -- every step some finding offers, `now`
   // with the failures -- and closes, the page's live strip saying what it does. Reintroduce `rr.start('page', …, { only:
-  // ['gaps'] })`: "Let me choose does not run the safe repair's plan" fails.
+  // ['gaps'] })`: "Safe repair does not run the safe repair's plan" fails.
   const ask = slice(code('components/FixEverythingDialog.tsx'), 'function AskView(', 'function RunView(');
-  assert.match(ask, /const plan = pagePlan\(checks\);/, 'Let me choose does not plan from the cards');
+  assert.match(ask, /const plan = pagePlan\(checks\);/, 'Safe repair does not plan from the cards');
   assert.match(ask, /if \(mode === 'auto'\) \{ void af\?\.start\(\); return; \}\s*void rr\.start\('page', 'safe_repair', pageBody\(plan\)\);\s*onClose\(\);/,
-    'Let me choose does not run the safe repair\'s plan');
+    'Safe repair does not run the safe repair\'s plan');
   assert.match(ask, /const canStart = mode === 'auto' \? !!af && !blocked : plan\.length > 0 && !gate\.disabled;/, 'Start does not wait for what holds the server');
   // The plan it runs: the repair's four steps, from the findings that offer them.
   const checks: HealthCheck[] = [
@@ -150,8 +150,8 @@ test('Safe repair is the default and first; Fix it for me keeps its three lines,
   assert.deepEqual(pageBody(pagePlan(checks)), { only: ['failures', 'gaps'], now: true });
 });
 
-test('with nothing safe to fix, Let me choose cannot start and says why; a busy server holds Fix it for me', () => {
-  // A static render cannot pick Let me choose, so the rule is read where it is: no plan, no Start.
+test('with nothing safe to fix, Safe repair cannot start and says why; a busy server holds Fix it for me', () => {
+  // A static render cannot pick Safe repair, so the rule is read where it is: no plan, no Start.
   const ask = slice(code('components/FixEverythingDialog.tsx'), 'function AskView(', 'function RunView(');
   assert.match(ask, /\(plan\.length \? null : tr\('Nothing is safe to fix by itself right now: every card waits for your choice\.'\)\)/);
   // A refused start (409 busy) is said where Start is, while Fix it for me is picked, and Start stays to try again. A static

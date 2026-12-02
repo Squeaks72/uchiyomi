@@ -75,7 +75,7 @@ test('the words match what the press does', () => {
 
 test('nothing on Health says no source is unblocked: the safe repair\'s solver step unblocks them', () => {
   // The old confirmation said "no source is unblocked" while its solver step unblocked every source that blamed the
-  // solver. v0.55.0: Fix all issues' plan and its footer went with its row; Fix everything's Let me choose runs the same
+  // solver. v0.55.0: Fix all issues' plan and its footer went with its row; Fix everything's Safe repair runs the same
   // repair, and neither its words nor the keys' may say it again. Reintroduce the sentence: this fails.
   for (const f of ['components/HealthActions.tsx', 'components/FixEverythingDialog.tsx', 'lib/autofix.ts']) {
     assert.doesNotMatch(read(f), /no source is unblocked/i, f);

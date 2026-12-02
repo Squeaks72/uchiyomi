@@ -163,12 +163,12 @@ test('every repair-backed key, card Fix all and Fix everything\'s safe repair wa
   for (const a of ['fix_short', 'fill', 'retry']) assert.match(arm(row, a), /\.\.\.base, \.\.\.gate,/, `the '${a}' key ignores the gate`);
   const card = src.slice(src.indexOf('export function HealthCardActions'), src.indexOf('export function CardProgress'));
   assert.match(card, /\.\.\.repairGate\(rr\.blocked, status\?\.run, busy\),/, 'a card\'s Fix all is not gated');
-  // v0.55.0: Fix all issues' row went; its safe repair is Fix everything's Let me choose, whose Start waits the same way
+  // v0.55.0: Fix all issues' row went; its safe repair is Fix everything's Safe repair, whose Start waits the same way
   // and says why where Start is.
   const ask = code(read('components/FixEverythingDialog.tsx'));
   const view = ask.slice(ask.indexOf('function AskView('), ask.indexOf('function RunView('));
-  assert.match(view, /const gate = repairGate\(rr\.blocked, rr\.status\?\.run, false\);/, 'Let me choose is not gated');
-  assert.match(view, /: \(gate\.disabledWhy \?\? \(plan\.length \?/, 'Let me choose does not say why it waits');
+  assert.match(view, /const gate = repairGate\(rr\.blocked, rr\.status\?\.run, false\);/, 'Safe repair is not gated');
+  assert.match(view, /: \(gate\.disabledWhy \?\? \(plan\.length \?/, 'Safe repair does not say why it waits');
 });
 
 test('#72: Connect on the Extension engine row answers on the row and refreshes the Extensions tab', () => {
@@ -542,14 +542,14 @@ test('v0.57.0: a merge\'s line names the extra copies it removed and the chapter
     'Merge all\'s line does not say what it removed');
 });
 
-test('Fix everything\'s Let me choose runs ONE repair with every step that has findings; the live strip and history stay', () => {
+test('Fix everything\'s Safe repair runs ONE repair with every step that has findings; the live strip and history stay', () => {
   // v0.48.3, the owner: "there is no button to fix all issues at once". v0.55.0: that button is Fix everything, beside
-  // Re-check, and its repair -- every page step some finding offers, `now` with the failures -- is the Let me choose
+  // Re-check, and its repair -- every page step some finding offers, `now` with the failures -- is the Safe repair
   // half of its dialog (test/autofix.test.ts holds the dialog). Drop pageBody: the run loses `now`.
   const dialog = code(read('components/FixEverythingDialog.tsx'));
   const ask = dialog.slice(dialog.indexOf('function AskView('), dialog.indexOf('function RunView('));
   assert.match(ask, /const plan = pagePlan\(checks\);/);
-  assert.match(ask, /void rr\.start\('page', 'safe_repair', pageBody\(plan\)\);/, 'Let me choose does not send the plan\'s steps, with `now` for the failures');
+  assert.match(ask, /void rr\.start\('page', 'safe_repair', pageBody\(plan\)\);/, 'Safe repair does not send the plan\'s steps, with `now` for the failures');
   // What it did stays on the page, where Fix all issues' row said it: its line once pressed, until the next press.
   const line = dialog.slice(dialog.indexOf('export function SafeRepairLine('));
   assert.match(line, /const slot = rr\.slots\.page;\s*if \(!slot\) return null;/, 'the safe repair\'s line shows before any press');

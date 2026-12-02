@@ -42,7 +42,7 @@
 //      (the GitHub releases' download counts, from the engine's stand-in) -- the run goes past three, in that order,
 //      keeps the one that found it and removes each miss at once; the most downloaded, 18+, is never tried for it.
 // Then, at 1280 in English, 390, and 390 in Arabic:
-//   - Health before; Fix everything -> Fix it for me (the default) -> Start: the phases advance, Run in background and
+//   - Health before; Fix everything -> Fix it for me (picked; Safe repair is the default since 2026-12-02) -> Start: the phases advance, Run in background and
 //     the key reopen the run, and it ends;
 //   - the end: "4 need you" (the solver, the bookmarked impossible number, the renumbering that is not clean, the copy
 //     longer than the one kept), fake-c cooling down under what clears by itself (so not "Everything else is green");
@@ -53,7 +53,7 @@
 //     Clean renumbered and Number Held waiting, Gap Scans installed, kept and switched on in English only, Gap Only
 //     whole, Fail Walk's chapter 4 downloaded;
 //   - Recent repairs lists the run with its headline; a second run at 390 stops at a safe point on Stop ("Stopping…");
-//     a third, in Arabic, runs to its end; Let me choose runs the safe repair over a chapter that failed since; the
+//     a third, in Arabic, runs to its end; Safe repair runs over a chapter that failed since; the
 //     nightly's choice survives a reload; and Free a slot, on a series left over the source limit, opens that source's
 //     sheet, which says the limit is full and offers no Replace (v0.55.1).
 // Every view: no sideways scroll. walk49 counts the console errors and 5xx of the whole walk.
@@ -139,7 +139,8 @@ export async function autofixWalk({ page, go, shot: snap, check, waitFor, sleep,
   const sql = (text) => execFileSync('docker', ['exec', `${NET}-db`, 'psql', '-U', 'postgres', '-d', 'yomi', '-tAqc', text], { encoding: 'utf8' }).trim();
   const lit = (s) => `'${String(s).replace(/'/g, "''")}'`;
   // The app's own user (up.sh starts it with PUID/PGID = ours), so the copy is the app's to delete.
-  const uid = `${process.getuid?.() ?? 1000}:${process.getgid?.() ?? 1000}`;
+  // E2E_UID: the app's uid:gid when up.sh started it as someone else; run as root, up.sh starts the app as 99:100.
+  const uid = process.env.E2E_UID || (process.getuid?.() === 0 ? '99:100' : `${process.getuid?.() ?? 1000}:${process.getgid?.() ?? 1000}`);
   const copyIn = (from, to) => execFileSync('docker', ['exec', '-u', uid, NET, 'cp', from, to]);
 
   const allSeries = async () => (await post('/api/series/search', { query: '', size: 100 })).content ?? [];
@@ -258,7 +259,12 @@ export async function autofixWalk({ page, go, shot: snap, check, waitFor, sleep,
     check(`autofix: the walk's ${ADDS.length} series were added`, !!added, JSON.stringify((await get('/api/sources/jobs')).content?.map((j) => [j.title, j.status])));
     if (!added) throw new Error('no library to fix');
     const ID = added;
-    const dir = (title) => `/library-dl/${title.startsWith('Fix ') ? 'fake-a' : 'fake-b'}/${title}`;
+    // Where a series' downloads are: under its source's folder (`fake-b/Title`), or -- since the fork gathers a library's
+    // series under one folder -- straight under the download root (`Title`). Whichever the instance made.
+    const dir = (title) => {
+      const nested = `/library-dl/${title.startsWith('Fix ') ? 'fake-a' : 'fake-b'}/${title}`;
+      try { execFileSync('docker', ['exec', NET, 'test', '-d', nested]); return nested; } catch { return `/library-dl/${title}`; }
+    };
 
     // The later split's copies and the impossible numbers: files the scan reads, then the source that "sent" them.
     copyIn(`${dir('Twice Walk')}/Chapter 6.cbz`, `${dir('Twice Walk')}/Chapter 5.1.cbz`);
@@ -376,7 +382,9 @@ export async function autofixWalk({ page, go, shot: snap, check, waitFor, sleep,
     const filled = await waitFor(() => page.$eval('[data-fix-everything]', (b) => (b.classList.contains('btn-key-primary') ? true : null)), 30_000, 300);
     check('autofix @1280: Fix everything is the filled key beside Re-check', !!filled);
     const ask = await openFix();
-    check('autofix @1280: the dialog opens on the question, Fix it for me chosen', ask?.view === 'ask' && ask.mode === 'auto', JSON.stringify(ask));
+    check('autofix @1280: the dialog opens on the question, Safe repair chosen (the default since 2026-12-02)', ask?.view === 'ask' && ask.mode === 'manual', JSON.stringify(ask));
+    await click('input[data-fix-mode="auto"]');
+    await sleep(300);
     check(`autofix @1280: ...saying how many cards need a look (${Object.keys(before).length})`, Number(ask?.cards) === Object.keys(before).length, String(ask?.cards));
     await shot('autofix-1280-1-ask');
     await click('[data-fix-start]');
@@ -410,7 +418,9 @@ export async function autofixWalk({ page, go, shot: snap, check, waitFor, sleep,
       if (Number.isFinite(f.bar)) bars.push(f.bar);
       await sleep(400);
     }
-    check(`autofix @1280: the phases advanced (${[...phases].join(' → ')})`, phases.size >= 3, JSON.stringify([...phases]));
+    // Two at least: with the dialog drawn at once (no transitions since 2026-11-19) a short preflight can be over before
+    // the first look, which used to land inside its fade.
+    check(`autofix @1280: the phases advanced (${[...phases].join(' → ')})`, phases.size >= 2, JSON.stringify([...phases]));
     check('autofix @1280: ...and the bar with them', bars.length > 1 && Math.max(...bars) > Math.min(...bars), JSON.stringify(bars.slice(0, 20)));
     const ended = runId ? await runDone(runId) : null;
     check('autofix @1280: the run ended, done', ended?.status === 'done', JSON.stringify(ended && { status: ended.status, summary: ended.summary }).slice(0, 600));
@@ -582,14 +592,17 @@ export async function autofixWalk({ page, go, shot: snap, check, waitFor, sleep,
     check('autofix @390: Health has no sideways scroll', await noSideScroll());
     await shot('autofix-390-4-health-after');
     const ask390 = await openFix();
-    check('autofix @390: the key opens the question again once the end was closed', ask390?.view === 'ask' && ask390.mode === 'auto', JSON.stringify(ask390));
+    check('autofix @390: the key opens the question again once the end was closed, on Safe repair', ask390?.view === 'ask' && ask390.mode === 'manual', JSON.stringify(ask390));
     const sb = await sheetBox();
     check('autofix @390: ...as a sheet up from the bottom edge', !!sb && sb.bottom >= sb.vh - 1 && sb.top > 0, JSON.stringify(sb));
     check('autofix @390: the question has no sideways scroll', await noSideScroll());
     await shot('autofix-390-1-ask');
+    await click('input[data-fix-mode="auto"]');
+    await sleep(300);
     await click('[data-fix-start]');
-    const live390 = await waitFor(async () => { const f = await fix(); return f?.view === 'run' && f.run === 'running' && f.phase ? f : null; }, 30_000, 150);
-    check('autofix @390: Start shows the run', !!live390, JSON.stringify(live390));
+    // The run, or -- a run with little left to do since the first pass finishes before the first look -- its end.
+    const live390 = await waitFor(async () => { const f = await fix(); return (f?.view === 'run' && f.run === 'running' && f.phase) || f?.view === 'end' ? f : null; }, 30_000, 150);
+    check('autofix @390: Start shows the run (or, already finished, its end)', !!live390, JSON.stringify(live390));
     check('autofix @390: the run has no sideways scroll', await noSideScroll());
     await shot('autofix-390-2-run');
     const second = (await autofixState()).run?.id ?? null;
@@ -622,7 +635,9 @@ export async function autofixWalk({ page, go, shot: snap, check, waitFor, sleep,
     check('autofix @390 ar: the page is Arabic, right to left', doc.dir === 'rtl' && doc.lang === 'ar', JSON.stringify(doc));
     await shot('autofix-390ar-4-health-after');
     const askAr = await openFix();
-    check('autofix @390 ar: the question, Fix it for me chosen', askAr?.view === 'ask' && askAr.mode === 'auto', JSON.stringify(askAr));
+    check('autofix @390 ar: the question, Safe repair chosen', askAr?.view === 'ask' && askAr.mode === 'manual', JSON.stringify(askAr));
+    await click('input[data-fix-mode="auto"]');
+    await sleep(300);
     check('autofix @390 ar: no sideways scroll', await noSideScroll());
     await shot('autofix-390ar-1-ask');
     await click('[data-fix-start]');
@@ -671,9 +686,9 @@ export async function autofixWalk({ page, go, shot: snap, check, waitFor, sleep,
     const back = await waitFor(async () => ((await get('/api/admin/settings')).nightlyMode === 'repair' ? true : null), 10_000, 300);
     check('autofix @1280: ...and Safe repair puts it back', !!back);
 
-    // ---- 5. Let me choose runs the safe repair, over a chapter that failed since -----------------------------------------
+    // ---- 5. Safe repair runs, over a chapter that failed since -----------------------------------------
     // A real failure: Fail Late added after the runs, its chapter 4 refused by fake-b (404) until the download gives up,
-    // then served again -- Health's failures card has it, and Let me choose's safe repair (the repair, never Fix
+    // then served again -- Health's failures card has it, and the Safe repair choice (the repair, never Fix
     // everything) retries it.
     await script(FAKE_B, 'fail-late-4', '404');
     await post('/api/sources/add', { source: 'fake-b', sourceId: 'fail-late', chapterFrom: 'oldest', autoUpdate: true });
@@ -691,18 +706,18 @@ export async function autofixWalk({ page, go, shot: snap, check, waitFor, sleep,
     await post('/api/admin/sources/fake-b/unblock', {});
     await visit('/admin/?tab=Health', 4000);
     const choose = await openFix();
-    check('autofix: the question again, for Let me choose', choose?.view === 'ask', JSON.stringify(choose));
+    check('autofix: the question again, for Safe repair', choose?.view === 'ask', JSON.stringify(choose));
     await click('input[data-fix-mode="manual"]');
     await sleep(300);
-    check('autofix: Let me choose can start the safe repair', await page.$eval('[data-fix-start]', (b) => !b.disabled).catch(() => false));
-    await shot('autofix-1280-6-let-me-choose');
+    check('autofix: Safe repair can start the repair', await page.$eval('[data-fix-start]', (b) => !b.disabled).catch(() => false));
+    await shot('autofix-1280-6-safe-repair');
     const runsBefore = new Set(((await get('/api/admin/tasks/repair/runs?limit=10')).content ?? []).map((r) => r.id));
     await click('[data-fix-start]');
     const repairRun = await waitFor(async () => {
       const r = ((await get('/api/admin/tasks/repair/runs?limit=10')).content ?? []).find((x) => !runsBefore.has(x.id));
       return r && r.status !== 'running' ? r : null;
     }, 120_000, 1000);
-    check('autofix: Let me choose ran the safe repair, not Fix everything', !!repairRun && repairRun.kind !== 'autofix'
+    check('autofix: Safe repair ran the repair, not Fix everything', !!repairRun && repairRun.kind !== 'autofix'
       && (await autofixState()).last?.id === third, JSON.stringify(repairRun && { kind: repairRun.kind, only: repairRun.only, status: repairRun.status }));
     check('autofix: ...and closed the dialog', !(await page.$('[data-fix-view]')));
     const lateNow = lateId ? sql(`SELECT count(*) FROM chapter_failures WHERE series_id = ${lit(lateId)}`) + '/'

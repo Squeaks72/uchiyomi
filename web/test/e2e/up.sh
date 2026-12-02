@@ -262,6 +262,10 @@ else
   docker build -q -f "$REPO/Dockerfile.aio" -t "$IMAGE" "$REPO" >/dev/null
 fi
 
+# The app refuses to run as root, so a host that runs this as root (an Unraid box, a CI runner) starts it as 99:100
+# (nobody:users) and hands it the test dirs; anyone else runs it as themselves, as before.
+APP_UID="$(id -u)"; APP_GID="$(id -g)"
+if [ "$APP_UID" = "0" ]; then APP_UID=99; APP_GID=100; chown -R 99:100 "$LIB" "$DATA"; fi
 if [ "$EMBEDDED" = "1" ]; then
   echo "· embedded database: no Postgres container, DATABASE_URL unset, /data mounted"
   docker run -d --name "$APP" --network "$NET" -p "127.0.0.1:$PORT:3000" \
@@ -270,7 +274,7 @@ if [ "$EMBEDDED" = "1" ]; then
     -e FAKE_SOURCE_URLS="$FAKES" \
     -e FAKE_SOURCE_NSFW="$ADULT_SOURCE" \
     -e DOWNLOAD_PAGE_GAP_MS=20 -e DOWNLOAD_RESUME_WAIT_MS=200,200,200 \
-    -e PUID="$(id -u)" -e PGID="$(id -g)" ${ENGINE_ENV[@]+"${ENGINE_ENV[@]}"} ${APP_ENV[@]+"${APP_ENV[@]}"} \
+    -e PUID="$APP_UID" -e PGID="$APP_GID" ${ENGINE_ENV[@]+"${ENGINE_ENV[@]}"} ${APP_ENV[@]+"${APP_ENV[@]}"} \
     -v "$LIB":/library -v "$DATA":/data "$IMAGE" >/dev/null
 else
   docker run -d --name "$DB" --network "$NET" \
@@ -287,7 +291,7 @@ else
     -e FAKE_SOURCE_URLS="$FAKES" \
     -e FAKE_SOURCE_NSFW="$ADULT_SOURCE" \
     -e DOWNLOAD_PAGE_GAP_MS=20 -e DOWNLOAD_RESUME_WAIT_MS=200,200,200 \
-    -e PUID="$(id -u)" -e PGID="$(id -g)" ${ENGINE_ENV[@]+"${ENGINE_ENV[@]}"} ${APP_ENV[@]+"${APP_ENV[@]}"} \
+    -e PUID="$APP_UID" -e PGID="$APP_GID" ${ENGINE_ENV[@]+"${ENGINE_ENV[@]}"} ${APP_ENV[@]+"${APP_ENV[@]}"} \
     -v "$LIB":/library "$IMAGE" >/dev/null
 fi
 
