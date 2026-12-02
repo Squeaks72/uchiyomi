@@ -39,6 +39,9 @@ export const PROFILE_SETTINGS: SettingsIndex = {
       help: 'Translations other than English are machine-assisted and have not been checked by a native speaker. If something reads wrong, the language files are one JSON each — corrections are welcome.' },
     { id: 'show-all-chapters', cat: 'general', label: 'Show all chapters at once', keywords: ['chapter list', 'hundred at a time', 'series page'],
       help: 'A series page lists every chapter, including those not here yet, on one page instead of a hundred at a time. Saved to your account.' },
+    { id: 'follow-notify', cat: 'notifications', label: 'Notify me about series I follow', keywords: ['follow', 'subscribe', 'push', 'notifications', 'new chapters'] },
+    { id: 'notify-adult', cat: 'notifications', label: 'Include 18+ series', keywords: ['adult', 'nsfw', 'push', 'email', 'notifications', 'lock screen'] },
+    { id: 'quiet-hours-on', cat: 'notifications', label: 'Quiet hours', keywords: ['night', 'do not disturb', 'sleep', 'push', 'email', 'hold'] },
     { id: 'notify-only-next', cat: 'notifications', label: 'Only tell me about my next chapter', keywords: ['notifications', 'push', 'alerts', 'new chapter', 'caught up'],
       help: 'A new chapter notifies you only when it is the one the series page would open for you: you are caught up, with nothing older unread or half read. Applies to push alerts and to messages sent to you. Saved to your account.' },
     // Only a computer's rows change, so a phone or tablet held alone has nothing to switch (lib/compactChapters.ts).
