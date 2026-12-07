@@ -11,6 +11,7 @@ import { useSectionArrival } from '@/lib/useSectionArrival';
 import { useReduceEffects } from '@/lib/effects';
 import { Avatar } from '@/components/Avatar';
 import { ConsoleFootRow, ConsoleLayout, type PageView } from '@/components/ConsoleLayout';
+import { CriticalDot, useCriticalHealth } from '@/components/HealthAlert';
 import { HouseBoard } from '@/components/HouseBoard';
 import { SpineWall } from '@/components/SpineWall';
 import { TraceStrip } from '@/components/TraceStrip';
@@ -41,10 +42,6 @@ import { isDesktop } from '@/lib/desktop';
  * and the hero inside You; the owner: "it was cinematic and nicer before with a hero section" -- so the hero is back
  * across the top, in full above You and as a band above the other pages on a computer, and on a phone above the list.
  */
-
-/** 12.3k rather than 12345: six digits overflow a stat pill, and nobody reads the last three anyway. */
-const compact = (n: number): string =>
-  n < 10_000 ? String(n) : n < 1_000_000 ? `${(n / 1000).toFixed(1)}k` : `${(n / 1_000_000).toFixed(1)}M`;
 
 interface HistoryRow { series_id: string; series_title: string; completed: boolean; created_at: string }
 interface LeaderRow { id: string; display_name: string; avatar?: { emoji?: string; color?: string } | null; week: number; total: number }
@@ -100,7 +97,8 @@ function ProfileInner() {
 
   const year = new Date().getFullYear();
   const { data: stats } = useQuery({ queryKey: ['stats'], queryFn: () => api<Stats>('/api/stats') });
-  const { data: home } = useQuery({ queryKey: ['home'], queryFn: () => api<HomePayload>('/api/home') });
+  // The same request as Home's (one cache entry under ['home']).
+  const { data: home } = useQuery({ queryKey: ['home'], queryFn: () => api<HomePayload>('/api/home?deck=strict') });
   const { data: history } = useQuery({ queryKey: ['history', 60], queryFn: () => api<{ content: HistoryRow[] }>('/api/history?limit=60') });
   const { data: wrapped } = useQuery({ queryKey: ['wrapped', year], queryFn: () => api<Wrapped>(`/api/wrapped?year=${year}`), staleTime: 30 * 60_000 });
   // Last-resort hero art, so a library with series but no reading still opens washed in its own covers.
@@ -223,7 +221,7 @@ function ProfileHero({ mode, stats, anchorId, onDeckBook, shelf, onGoal, onQuick
   });
 
   // Uppercase labels: spaced in Latin, never in Arabic, whose letters join (`rtl:tracking-normal`).
-  const label = 'text-[11px] uppercase tracking-wider text-fog-400 rtl:tracking-normal';
+  const label = 'text-xs uppercase tracking-wider text-fog-400 rtl:tracking-normal';
   const pill = band ? 'px-3 py-1.5' : 'px-3 py-1.5 lg:px-3.5 lg:py-2';
   const pills = (
     <motion.dl className={band ? 'flex flex-wrap items-center gap-2' : 'mt-4 flex flex-wrap items-center gap-2'} {...rise(0.08)}>
@@ -259,17 +257,17 @@ function ProfileHero({ mode, stats, anchorId, onDeckBook, shelf, onGoal, onQuick
           </dd>
         </div>
       )}
+      {/* 2026-12-02: the counts went (Insights, the Reading studio and Wrapped each said them again); the hero keeps the
+          weekly goal and points to the two pages that tell the story. */}
       {stats && (
-        <>
-          <div className={`glass inline-flex items-baseline gap-2 rounded-full ${pill}`}>
-            <dd className="font-display text-lg font-bold tabular-nums text-fog-50">{compact(stats.chapters_completed)}</dd>
-            <dt className={label}>{tr('Chapters')}</dt>
-          </div>
-          <div className={`glass inline-flex items-baseline gap-2 rounded-full ${pill}`}>
-            <dd className="font-display text-lg font-bold tabular-nums text-fog-50">{compact(stats.series_touched)}</dd>
-            <dt className={label}>{tr('Series')}</dt>
-          </div>
-        </>
+        <div className={`glass inline-flex items-center gap-3 rounded-full ${pill}`} data-profile-hero-links>
+          <dt className="sr-only">{tr('Your reading')}</dt>
+          <dd className="flex items-center gap-3 text-sm font-medium">
+            <Link href="/profile/?tab=insights" className="text-fog-100 hover:text-accent">{tr('Insights')}</Link>
+            <span aria-hidden className="text-fog-500">·</span>
+            <Link href="/wrapped/" className="text-fog-100 hover:text-accent">{tr('Wrapped')}</Link>
+          </dd>
+        </div>
       )}
     </motion.dl>
   );
@@ -470,9 +468,10 @@ function YouBoard({ history }: { history?: HistoryRow[] }) {
  */
 function FootRows({ isAdmin }: { isAdmin: boolean }) {
   const { logout } = useAuth();
+  const critical = useCriticalHealth();
   return (
     <div className="card grad-border overflow-hidden rounded-2xl p-1.5" data-console-foot>
-      {isAdmin && <ConsoleFootRow href="/admin/" icon={<IcSettings width={18} height={18} />} label={tr('Admin')} />}
+      {isAdmin && <ConsoleFootRow href="/admin/" icon={<span className="relative"><IcSettings width={18} height={18} />{critical && <CriticalDot className="-end-1 -top-1" />}</span>} label={tr('Admin')} />}
       <ConsoleFootRow href="https://ko-fi.com/angeloshaheen" external
         icon={<span className="text-base leading-none">☕</span>} label={tr('Support Uchiyomi')} />
       {/* Not on desktop: the app signs itself back in at once, so "Sign out" there would do nothing visible. */}
@@ -494,7 +493,7 @@ function GoalModal({ current, onClose, onSave }: { current: number; onClose: () 
     <Modal title={tr('Weekly goal')} onClose={onClose}>
       <div className="flex flex-wrap gap-1.5">
         {[5, 10, 20].map((q) => (
-          <button key={q} onClick={() => setValue(String(q))}
+          <button key={q} type="button" onClick={() => setValue(String(q))} aria-pressed={n === q} aria-label={tr('{n} chapters', { n: q })}
             className={`chip text-xs ${n === q ? 'chip-active' : ''}`}>{q}</button>
         ))}
       </div>
@@ -502,8 +501,8 @@ function GoalModal({ current, onClose, onSave }: { current: number; onClose: () 
       <input id="weekly-goal-input" type="number" inputMode="numeric" min={1} value={value}
         onChange={(e) => setValue(e.target.value)} className="field mt-1" />
       <div className="mt-4 flex gap-2">
-        <button onClick={onClose} className="btn-ghost flex-1 py-2 text-sm">{tr('Cancel')}</button>
-        <button onClick={() => onSave(n)} disabled={!n || n < 1} className="btn-accent flex-1 py-2 text-sm disabled:opacity-50">{tr('Save')}</button>
+        <button type="button" onClick={onClose} className="btn-ghost flex-1 py-2 text-sm">{tr('Cancel')}</button>
+        <button type="button" onClick={() => onSave(n)} disabled={!n || n < 1} className="btn-accent flex-1 py-2 text-sm disabled:opacity-50">{tr('Save')}</button>
       </div>
     </Modal>
   );

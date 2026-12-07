@@ -108,10 +108,6 @@ const ROUTES: Array<{ method: 'GET' | 'POST' | 'DELETE'; url: string; payload?: 
   { method: 'GET', url: '/api/sources/find?q=title' },
   { method: 'GET', url: `/api/sources/detail?source=${CLEAN}&sourceId=${CLEAN}-1` },
   { method: 'GET', url: '/api/sources/jobs' },
-  { method: 'GET', url: '/api/discover/trending' },
-  // v0.61.0: Discover's other AniList rails -- the trending manga and manhua, and Because you read.
-  { method: 'GET', url: '/api/discover/trending?country=CN' },
-  { method: 'GET', url: '/api/discover/because' },
   { method: 'POST', url: '/api/sources/add', payload: { source: CLEAN, sourceId: `${CLEAN}-1` } },
   // The fill pair. They belong in this table for the same reason everything else here does: the permission
   // is a preHandler on the whole plugin, so the only way to know a new route is covered is to name it.
@@ -125,6 +121,19 @@ const ROUTES: Array<{ method: 'GET' | 'POST' | 'DELETE'; url: string; payload?: 
   { method: 'GET', url: `/api/sources/preview/pages?source=${CLEAN}&sourceId=${CLEAN}-1&number=1` },
   { method: 'POST', url: '/api/sources/runs/sweep/cancel' },
   { method: 'DELETE', url: '/api/sources/runs/sweep' },
+];
+
+/**
+ * The routes of this file a reader who may not download still reaches (2026-11-18, their own Discover): they read only
+ * what the server stored -- AniList's trending copy (never refreshed on their behalf), Because you read, the work keys --
+ * and ask no source. Reintroduce by dropping `storedOnly` from the hook in routes/sources.ts: they answer 403.
+ */
+const STORED_ONLY: Array<{ method: 'GET'; url: string }> = [
+  { method: 'GET', url: '/api/discover/trending' },
+  // v0.61.0: Discover's other AniList rails -- the trending manga and manhua, and Because you read.
+  { method: 'GET', url: '/api/discover/trending?country=CN' },
+  { method: 'GET', url: '/api/discover/because' },
+  { method: 'GET', url: '/api/discover/works?keys=x' },
 ];
 
 test('sources: who may reach them, and how long they get', { skip }, async (t) => {
@@ -265,6 +274,15 @@ test('sources: who may reach them, and how long they get', { skip }, async (t) =
         const res = await app.inject({ ...r, headers: tok(ids.nodl) });
         assert.equal(res.statusCode, 403, `${r.method} ${r.url} answered ${res.statusCode} for a denied account`);
       }
+    });
+
+    await t.test('canDownload:false still reads what the server stored, and asks no source for it', async () => {
+      const before = JSON.stringify(calls);
+      for (const r of STORED_ONLY) {
+        const res = await app.inject({ ...r, headers: tok(ids.nodl) });
+        assert.equal(res.statusCode, 200, `${r.method} ${r.url} answered ${res.statusCode} for a reader who may not download`);
+      }
+      assert.equal(JSON.stringify(calls), before, 'a source was asked on behalf of a reader who may not download');
     });
 
     await t.test('only the literal false denies', async () => {

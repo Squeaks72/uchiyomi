@@ -302,6 +302,8 @@ export type Relation = (typeof RELATIONS)[number];
 /** The most relations and recommendations kept per entry: a long franchise lists dozens of side stories. */
 export const RELATIONS_MAX = 12;
 export const RECS_MAX = 10;
+/** The most light novels kept per entry. */
+export const NOVELS_MAX = 6;
 
 /**
  * One work AniList relates an entry to, as kept (anilist_related, lib/anilistRelated.ts). `rel` on a relation, `rating`
@@ -324,7 +326,7 @@ export interface RelatedItem {
   country: string | null;
   score: number | null;
 }
-export interface AniListRelated { relations: RelatedItem[]; recs: RelatedItem[] }
+export interface AniListRelated { relations: RelatedItem[]; recs: RelatedItem[]; /** The light novels of this work (the source novel, an adaptation of it), see normaliseRelated. */ novels: RelatedItem[] }
 
 const NODE = 'id type format status isAdult countryOfOrigin title{romaji english native} synonyms coverImage{large} genres averageScore';
 // Ten entries a request, not fifty: each brings up to ten recommendations and its relations, and AniList refuses a
@@ -336,10 +338,10 @@ const RELATED_CHUNK = 10;
 const str = (v: unknown): string | null => (typeof v === 'string' && v.trim() ? v.trim() : null);
 
 /** A related node as kept, or null for one that is not a manga to read: an anime, a light novel, no id or no name. */
-function relatedNode(n: any): Omit<RelatedItem, 'rel' | 'rating'> | null {
+export function relatedNode(n: any, novel = false): Omit<RelatedItem, 'rel' | 'rating'> | null {
   if (!n || !Number.isSafeInteger(n.id) || n.id <= 0) return null;
-  // Light novels are type MANGA on AniList: format tells them apart.
-  if (n.type !== 'MANGA' || n.format === 'NOVEL') return null;
+  // Light novels are type MANGA on AniList: format tells them apart. A manga to read is never one; `novel` asks for exactly those.
+  if (n.type !== 'MANGA' || (n.format === 'NOVEL') !== novel) return null;
   const romaji = str(n.title?.romaji), english = str(n.title?.english), native = str(n.title?.native);
   const title = english || romaji || native;
   if (!title) return null;
@@ -379,6 +381,18 @@ export function normaliseRelated(m: any): AniListRelated {
     seen.add(n.id);
     relations.push({ ...n, rel });
   }
+  // The light novels, kept apart (the Light novel card): any relation names one -- the novel a manga was drawn from (SOURCE), an
+  // adaptation of it, an alternative version, a side story -- and what matters is that it is the same story. Its own kinds first.
+  const NOVEL_RANK = ['SOURCE', 'ADAPTATION', 'ALTERNATIVE', 'PARENT', 'PREQUEL', 'SEQUEL', 'SIDE_STORY', 'SPIN_OFF', 'OTHER'];
+  const novels: RelatedItem[] = [];
+  const seenNovel = new Set<number>();
+  const edges: any[] = Array.isArray(m?.relations?.edges) ? m.relations.edges : [];
+  for (const e of [...edges].sort((a, b) => (NOVEL_RANK.indexOf(a?.relationType) + 99) % 99 - (NOVEL_RANK.indexOf(b?.relationType) + 99) % 99)) {
+    const n = relatedNode(e?.node, true);
+    if (!n || n.id === self || seenNovel.has(n.id) || novels.length >= NOVELS_MAX) continue;
+    seenNovel.add(n.id);
+    novels.push({ ...n, ...(typeof e?.relationType === 'string' ? { rel: e.relationType as Relation } : {}) });
+  }
   // A stable sort: within a kind, AniList's own order.
   relations.sort((a, b) => RELATIONS.indexOf(a.rel!) - RELATIONS.indexOf(b.rel!));
   const recs: RelatedItem[] = [];
@@ -392,7 +406,7 @@ export function normaliseRelated(m: any): AniListRelated {
     seenRec.add(n.id);
     recs.push({ ...n, rating });
   }
-  return { relations: relations.slice(0, RELATIONS_MAX), recs };
+  return { relations: relations.slice(0, RELATIONS_MAX), recs, novels };
 }
 
 /**
@@ -454,6 +468,27 @@ const WORKS = `query($s:String){Page(perPage:5){media(search:$s,type:MANGA,forma
 
 /** An AniList entry as Discover's identity lookup needs it (lib/discoverIdentity.ts): its id and every name it goes by. */
 export interface AniListWork { id: number; titles: string[] }
+
+/** An entry's publication state and its chapter count (lib/officialCount.ts): AniList fills `chapters` once a work is finished. */
+export interface AniListOfficial { id: number; titles: string[]; status: string | null; chapters: number | null }
+const OFFICIAL = `query($s:String){Page(perPage:5){media(search:$s,type:MANGA,format_not_in:[NOVEL],sort:SEARCH_MATCH){id title{romaji english native}synonyms status chapters}}}`;
+
+/**
+ * The entries a name may be, with their status and chapter count, for the caller to keep only one that IS the name
+ * (namesMatch). Empty for no answer; throws on a transient failure, like searchAniListWorks. Public data: no token.
+ */
+export async function searchAniListOfficial(rawTitle: string): Promise<AniListOfficial[]> {
+  const s = clean(rawTitle);
+  if (!s) return [];
+  const r = await anilistFetch(ANILIST, POST({ query: OFFICIAL, variables: { s } }), BATCH);
+  if (r.status === 404) return [];
+  if (!r.ok) throw Object.assign(new Error(`anilist ${r.status}`), { status: r.status });
+  const j: any = await r.json();
+  return ((j?.data?.Page?.media ?? []) as any[]).filter((m) => typeof m?.id === 'number').map((m) => ({
+    id: m.id as number, titles: titlesOf(m), status: typeof m.status === 'string' ? m.status : null,
+    chapters: Number.isInteger(m.chapters) && m.chapters > 0 ? m.chapters : null,
+  }));
+}
 
 /**
  * The entries a name may be, by AniList's own search: up to five, each with its titles and synonyms, for the caller to
@@ -526,4 +561,63 @@ export async function fetchTrending(country: TrendCountry, page = 1, background 
 /** Globally trending manhwa (Korean-origin manga): Discover's hero and first rail, as before v0.61.0. */
 export function fetchTrendingManhwa(page = 1): Promise<TrendingItem[]> {
   return fetchTrending('KR', page);
+}
+
+// ---- Find similar (fork): genres and tags, and a pool of entries that share them ------------------------------------
+
+/** One AniList tag of an entry: how strongly (0-100) readers say it applies, and whether naming it spoils the story. */
+export interface AniListTag { name: string; rank: number; spoiler: boolean }
+export interface AniListFacets { genres: string[]; tags: AniListTag[] }
+/** A pool entry: the related-works shape plus its tags, which the match is scored on. */
+export type FacetItem = Omit<RelatedItem, 'rel' | 'rating'> & { tags: AniListTag[] };
+
+const TAGS = 'tags{name rank isGeneralSpoiler isMediaSpoiler}';
+const FACETS = `query($id:Int){Media(id:$id,type:MANGA){id genres ${TAGS}}}`;
+// `minimumTagRank` keeps a tag a few readers mentioned from pulling in the whole catalogue; `isAdult` is null (no
+// filter) or false, so a viewer hiding 18+ does not spend the pool's fifty places on entries they will never see.
+const POOL = `query($tag:String,$genre:String,$min:Int,$adult:Boolean){Page(page:1,perPage:50){media(type:MANGA,tag:$tag,genre:$genre,minimumTagRank:$min,isAdult:$adult,format_not_in:[NOVEL,ONE_SHOT],sort:POPULARITY_DESC){${NODE} ${TAGS}}}}`;
+/** A tag below this rank is noise on an entry: kept out of what is offered and what is matched. */
+export const TAG_MIN_RANK = 50;
+
+function tagsOf(list: unknown): AniListTag[] {
+  return (Array.isArray(list) ? list : [])
+    .filter((t: any) => typeof t?.name === 'string' && t.name && Number.isFinite(t.rank))
+    .map((t: any) => ({ name: String(t.name), rank: Math.round(t.rank), spoiler: t.isGeneralSpoiler === true || t.isMediaSpoiler === true }))
+    .filter((t) => t.rank >= TAG_MIN_RANK)
+    .sort((a, b) => b.rank - a.rank)
+    .slice(0, 40);
+}
+
+/** An entry's genres and tags, or null when AniList has no such manga. A lookup someone waits on (ASK). */
+export async function fetchAniListFacets(id: number): Promise<AniListFacets | null> {
+  const r = await anilistFetch(ANILIST, POST({ query: FACETS, variables: { id } }), ASK);
+  if (r.status === 404) return null;
+  if (!r.ok) throw new Error(`anilist ${r.status}`);
+  const m: any = JSON.parse((await readCapped(r, MEDIA_MAX_BYTES)).toString('utf8'))?.data?.Media;
+  if (!m) return null;
+  return { genres: (Array.isArray(m.genres) ? m.genres : []).filter((g: unknown): g is string => typeof g === 'string'), tags: tagsOf(m.tags) };
+}
+
+/** The fifty most popular manga carrying a tag (or, with no tag, a genre), with their genres and tags. ASK. */
+export async function fetchAniListFacetPool(by: { tag?: string; genre?: string }, adult: boolean): Promise<FacetItem[]> {
+  const variables = { tag: by.tag ?? null, genre: by.genre ?? null, min: by.tag ? TAG_MIN_RANK + 10 : null, adult: adult ? null : false };
+  const r = await anilistFetch(ANILIST, POST({ query: POOL, variables }), ASK);
+  if (!r.ok) throw new Error(`anilist ${r.status}`);
+  const j: any = JSON.parse((await readCapped(r, MEDIA_MAX_BYTES)).toString('utf8'));
+  const out: FacetItem[] = [];
+  for (const m of j?.data?.Page?.media ?? []) {
+    const n = relatedNode(m);
+    if (n) out.push({ ...n, tags: tagsOf(m.tags) });
+  }
+  return out;
+}
+
+const PICKS = `query($s:String){Page(perPage:8){media(search:$s,type:MANGA,format_not_in:[NOVEL],sort:SEARCH_MATCH){${NODE}}}}`;
+
+/** AniList manga whose names match a search, for a person choosing which entry a series is. ASK. */
+export async function searchAniListPicks(search: string): Promise<Array<Omit<RelatedItem, 'rel' | 'rating'>>> {
+  const r = await anilistFetch(ANILIST, POST({ query: PICKS, variables: { s: search } }), ASK);
+  if (!r.ok) throw new Error(`anilist ${r.status}`);
+  const j: any = JSON.parse((await readCapped(r, MEDIA_MAX_BYTES)).toString('utf8'));
+  return (j?.data?.Page?.media ?? []).map(relatedNode).filter((x: unknown): x is Omit<RelatedItem, 'rel' | 'rating'> => !!x);
 }

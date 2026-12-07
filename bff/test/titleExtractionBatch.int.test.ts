@@ -61,7 +61,7 @@ after(async()=>{
 
 test('status is read-only/admin-only and switches are default-off with distinct checked capability',{skip},async()=>{
  assert.equal((await app.inject({method:'GET',url:BASE+'/status'})).statusCode,401);assert.equal((await request('GET',BASE+'/status',undefined,member)).statusCode,403);
- const before=await q('SELECT count(*)::int n FROM title_extraction_runs'),s=await status();assert.equal(s.enabled,false);assert.equal(s.applyEnabled,false);assert.equal(s.running,false);assert.equal(s.schedule.hour,3);assert.equal(s.schedule.nextRunAt,null);assert.equal(s.run,null);
+ const before=await q('SELECT count(*)::int n FROM title_extraction_runs'),s=await status();assert.equal(s.enabled,false);assert.equal(s.applyEnabled,false);assert.equal(s.running,false);assert.equal(s.schedule.hour,5,"two hours after the 03:00 backup (coverTitleHour)");assert.equal(s.schedule.nextRunAt,null);assert.equal(s.run,null);
  assert.deepEqual(await q('SELECT count(*)::int n FROM title_extraction_runs'),before);assert.equal(calls,0);assert.equal(externalCalls,0);
  const cap=(await request('GET','/api/admin/title-extraction/capabilities')).json();assert.equal(cap.checkedApplyAvailable,true);assert.equal(cap.automaticApplyAvailable,false);
  assert.equal((await request('POST',BASE+'/run',{anything:true})).statusCode,400);assert.equal((await request('POST',BASE+'/cancel',{runId:'bad'})).statusCode,400);

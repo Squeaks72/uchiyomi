@@ -135,7 +135,6 @@ const SURFACES = [
   'components/ReaderShortcuts.tsx',
   // v0.70.0 (#251, @Squeaks72): the profile photo's quick settings, its round avatar key and the hook it shares.
   'components/ProfileMenu.tsx',
-  'lib/useReduceEffects.ts',
   // UI refresh, phase 3 (Look settings): Home's Customize key and sheet (squared move keys, Reset, Done) and the words
   // of the rails and the background tones.
   'components/HomeCustomize.tsx',
@@ -186,20 +185,21 @@ const SLICES: [string, string, string, string][] = [
   // Step 5: the Library's Series | Downloads switch (its count is a squared tag), and the header's two counts
   // side by side on a desktop -- the downloads ring's and the Updates bell's, a capsule at "9+" until v0.49.0.
   ['app/library/page.tsx', 'Library: the Series | Downloads switch', 'function ViewSwitch(', 'export default function LibraryPage('],
-  ['components/TopNav.tsx', 'TopNav: the Updates count and the avatar', '<Link href="/updates"', '<ProfileMenu'],
+  ['components/TopNav.tsx', 'TopNav: the Updates bell and the avatar', '<UpdatesBell', '<ProfileMenu'],
+  ['components/UpdatesPopover.tsx', 'the Updates bell and its count', 'export function UpdatesBell(', 'export function UpdatesHost('],
   // UI refresh: the series page's chapter toolbar (keys: they act on the list), its pager, and the chapter rows' keys;
   // Home's phone header; Updates' header.
-  ['app/series/page.tsx', 'Series: the chapter toolbar', '<div data-chapter-toolbar', '{group !== ALL_GROUPS && ('],
+  ['app/series/page.tsx', 'Series: the chapter toolbar', '<div data-chapter-toolbar', '{(group !== ALL_GROUPS || numMatch) && ('],
   ['app/series/page.tsx', 'Series: the chapter pager', 'function ChapterPager(', 'function EditionChips('],
   ['app/page.tsx', "Home: the phone's header", '<header className="safe-top sticky top-0 z-30', '</header>'],
-  ['app/updates/page.tsx', "Updates: the header's keys", '<h1 className="font-display', '</header>'],
+  ['components/UpdatesPopover.tsx', "Updates: the bubble's keys", '<h2 className="font-display', '</header>'],
   // Step 8: Health's body -- the verdict marks that replaced the HEALTH_LABEL capsules, Re-check as a key, Open
   // as a text link -- and the Tasks rows' Run now.
   ['app/admin/page.tsx', 'Health: the cards, their marks and rows', 'function Health()', 'function DesktopUpdateNote('],
   ['app/admin/page.tsx', 'Tasks: Run now', 'function Tasks()', 'function DesktopBackups()'],
   // Step 14 (#117): where the slow archive is turned on -- keys, never chips, beside chips that stay.
   ['components/AddSeriesDialog.tsx', 'Add dialog: Archive the rest slowly', '{archiveRest > 0 && (', '</>)}'],
-  ['app/library/page.tsx', 'Library: the Archive slowly key', 'onClick={archiveSelected}', "{(isAdmin || canDownload(user))"],
+  ['app/library/page.tsx', 'Library: the Archive slowly key', 'onClick={archiveSelected}', '{tr(\'Archive slowly\')}</button>}'],
   // v0.60.0: the whole select bar -- Mark read, Mark unread, Favourite, Fetch newest, More and Cancel became keys -- and
   // the filter sheet's pinned Clear all and Done.
   ['app/library/page.tsx', 'Library: the select bar', '<div ref={toolbarRef}', '{more && ('],
@@ -229,7 +229,7 @@ const SLICES: [string, string, string, string][] = [
   ['components/ProfileConnections.tsx', 'Connections: the tracker rows', 'function TrackerRow(', 'function OpdsSection('],
   // v0.61.0, the release radar: Updates' Expected this week (its cards are the list's own, without the capsule count),
   // and the series page's outlook line under the reading progress.
-  ['app/updates/page.tsx', 'Updates: Expected this week', 'function ExpectedThisWeek(', 'export default function UpdatesPage('],
+  ['components/UpdatesPopover.tsx', 'Updates: Expected this week', 'function ExpectedThisWeek(', ''],
   ['app/series/page.tsx', 'Series: the outlook line', '{outlook && <p data-series-outlook', '<div data-series-keys'],
   // v0.61.0, reading time: the Reading Studio's tiles, hours and devices, and Wrapped's line and hours.
   ['components/ProfileYou.tsx', 'Studio: reading time', '<div data-studio-time>', '{bookCountText(data?.windowChapters ?? total)}'],
@@ -252,7 +252,7 @@ const SLICES: [string, string, string, string][] = [
   // the Sources sheet, the main source's detach question and the row of keys that opens it all.
   ['components/MigrateSourceSheet.tsx', 'Add or move source: the footer', 'const footer = pick ? (', 'return ('],
   ['components/MigrateSourceSheet.tsx', 'Add or move source: the markers', 'function Marker(', ''],
-  ['components/SourcesSheet.tsx', 'Sources sheet: detaching the main source', '{isAdmin && detachAsk && main?.primary && (', '{isAdmin && sources.length > 1 && ('],
+  ['components/SourcesSheet.tsx', 'Sources sheet: detaching the main source', '{isAdmin && detachAsk && main?.primary && (', '<KeptVersions id={id} title={seriesTitle} />'],
   ['components/SourcesSheet.tsx', 'Sources sheet: Check now and the ways to add a source', 'onClick={checkNow}', '{isAdmin && series?.borrowNamesEffective'],
   // v0.75.0 (#267): the badges are keys that say what they take, squared (they were capsules), and Show locked is a key --
   // beside the Reading studio's range chips (All time among them), filters that stay.
@@ -349,7 +349,7 @@ test('the admin console\'s status badges are marks and its actions keys: the sli
   assert.match(health, /<StatusMark \{\.\.\.mark\} size="xs" \/>/, 'the Health slice has no mark');
   assert.match(health, /className="btn-key"/, 'Re-check is not a key');
   assert.doesNotMatch(health, /HEALTH_LABEL|HEALTH_TONE/, 'the Health capsules are back');
-  assert.match(tasks, /className="btn-key /, 'Run now is not a key');
+  assert.match(tasks, /className={`btn-key /, 'Run now is not a key');
   assert.match(attention, /<StatusMark tone=\{m\.tone\} title=\{m\.label\} \/>/, 'the Needs attention slice has no mark');
   const keys = (src: string) => (src.match(/className=\{?[`"]btn-key\b/g) || []).length;
   // Update address under a Test that found the move is SourceEvidence's (#115).
@@ -382,9 +382,10 @@ test('the admin console\'s status badges are marks and its actions keys: the sli
   for (const [name, src, filled] of [['the panel', sources, 'Replace'], ['the sheet', sheet, 'Replace'], ['the Replace dialog', code(read('components/ReplaceDialog.tsx')), 'Start']] as const) {
     assert.equal((src.match(/btn-key-primary/g) ?? []).length, 1, `${name} has a filled key besides ${filled}`);
   }
-  // Add a site's Add is a key, the accent's fill kept for Replace, Start and Connect; Import a list is a row's link.
+  // Add a site's Add is a key, the accent's fill kept for Replace, Start and Connect. Import a list left Add sources
+  // (2026-12-02): it adds series, and the Library header has it.
   assert.match(sources, /<button type="submit" [^>]*className=\{`btn-key \$\{busyKey\(adding\)\}`\} data-sources-add-site-go>/, "Add a site's Add is not a key");
-  assert.match(sources, /<LinkRow href="\/admin\/import\/" label=\{tr\('Import a list'\)\}/, 'Import a list is not a row of Add sources');
+  assert.doesNotMatch(sources, /href="\/admin\/import\/"/, 'Import a list is a row of Add sources again');
   // The series sheet's Make main, and the yes of its question: keys beside the row's chip.
   const make = ext('Sources sheet: Make main and its question');
   assert.match(make, /className="btn-key shrink-0" data-make-main=\{s\.sourceId\}>/, 'Make main is not a key');
@@ -395,7 +396,7 @@ test('the downloads counts are squared tags: the switch\'s, the ring\'s and the 
   // The Updates count beside the new desktop ring was a round tag that became a capsule at "9+": three count
   // shapes side by side. Reintroduce `rounded-full` on it: the capsule scan above fails ("TopNav … capsule")
   // and so does this.
-  const top = slice(code(read('components/TopNav.tsx')), '<Link href="/updates"', '<ProfileMenu', 'TopNav');
+  const top = slice(code(read('components/UpdatesPopover.tsx')), 'export function UpdatesBell(', 'export function UpdatesHost(', 'UpdatesBell');
   const count = /<span data-updates-count className="([^"]*)"/.exec(top);
   assert.ok(count, 'the Updates count is not where this test looks');
   assert.match(count![1], /rounded-\[4px\]/, 'the Updates count is not squared');

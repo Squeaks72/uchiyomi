@@ -1,32 +1,22 @@
 'use client';
+import { BackLink, Breadcrumb } from '@/components/BackLink';
 import Link from 'next/link';
-import { Suspense, useEffect, useState } from 'react';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { Suspense } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import { ART } from '@/lib/art';
 import { Wordmark } from '@/components/Brand';
-import { IcChevronLeft } from '@/components/icons';
 import { Heatmap } from '@/components/charts/Heatmap';
 import { Bars } from '@/components/charts/Bars';
 import { Columns } from '@/components/charts/Columns';
 import { keys, t as tr } from '@/lib/i18n';
 import { hoursText, perChapterText, readerTz } from '@/lib/readingTime';
 
+// The year's chapter count, shown as it is (2026-12-02). It used to count up from 0 over 0.9 s, which is motion the app
+// no longer has (no animations: e-ink readers and phones), and a screenshot taken in that second showed a wrong number.
 function CountUp({ to }: { to: number }) {
-  const [n, setN] = useState(0);
-  useEffect(() => {
-    let raf = 0;
-    const start = performance.now();
-    const tick = (t: number) => {
-      const p = Math.min(1, (t - start) / 900);
-      setN(Math.round(to * (1 - Math.pow(1 - p, 3))));
-      if (p < 1) raf = requestAnimationFrame(tick);
-    };
-    raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
-  }, [to]);
-  return <>{n}</>;
+  return <>{to}</>;
 }
 
 interface Wrapped {
@@ -62,14 +52,13 @@ const acrossText = (chapters: number, series: number): string =>
 export default function WrappedPage() {
   // Static export: any page reading search params needs a Suspense boundary or `next build` fails.
   return (
-    <Suspense fallback={<div className="px-4 pt-16"><div className="skeleton h-40 rounded-3xl" /></div>}>
+    <Suspense fallback={<div role="status" className="px-4 pt-16"><span className="sr-only">{tr('Loading…')}</span><div className="skeleton h-40 rounded-3xl" /></div>}>
       <Wrapped />
     </Suspense>
   );
 }
 
 function Wrapped() {
-  const router = useRouter();
   const sp = useSearchParams();
   const thisYear = new Date().getUTCFullYear();
   // `/api/wrapped` has always accepted ?year=, and both callers hardcoded the current one -- so every past
@@ -99,23 +88,22 @@ function Wrapped() {
 
   return (
     <div className="min-h-screen-d">
+      <div className="px-4 lg:px-0"><Breadcrumb trail={[{ label: tr('Home'), href: '/' }, { label: tr('Profile'), href: '/profile/' }]} current={tr('Wrapped {year}', { year: String(year) })} /></div>
       <header className="safe-top flex items-center gap-2 px-4 pb-2 lg:px-0">
-        <button onClick={() => router.back()} className="grid h-10 w-10 place-items-center rounded-full bg-ink-800/70 text-fog-100">
-          <IcChevronLeft width={22} height={22} />
-        </button>
+        <BackLink fallback="/profile/" phoneOnly />
         <h1 className="font-display text-2xl font-bold">{tr('Wrapped {year}', { year: String(year) })}</h1>
       </header>
 
       {years.length > 1 && (
-        <div className="hide-scrollbar -mx-1 flex gap-1.5 overflow-x-auto px-5 pb-1 lg:mx-auto lg:max-w-2xl lg:px-0">
+        <nav aria-label={tr('Year')} className="hide-scrollbar -mx-1 flex gap-1.5 overflow-x-auto px-5 pb-1 lg:mx-auto lg:max-w-2xl lg:px-0">
           {years.map((y) => (
             <Link key={y} href={y === thisYear ? '/wrapped/' : `/wrapped/?year=${y}`} scroll={false}
-              aria-current={y === year ? 'true' : undefined}
+              aria-current={y === year ? 'page' : undefined}
               className={`chip shrink-0 text-xs tabular-nums ${y === year ? 'border-accent/50 text-accent' : 'text-fog-400'}`}>
               {y}
             </Link>
           ))}
-        </div>
+        </nav>
       )}
 
       <div className="relative mx-4 mt-2 overflow-hidden rounded-4xl border border-ink-700/60 p-6 shadow-lift lg:mx-auto lg:max-w-2xl">
@@ -146,11 +134,11 @@ function Wrapped() {
 
       <div className="px-5 pt-6 lg:mx-auto lg:max-w-2xl lg:px-0">
         <p className="mb-2 text-xs font-medium text-fog-400">{tr('By month')}</p>
-        <div className="flex h-24 items-end gap-1.5">
+        <div role="img" aria-label={`${tr('Chapters read per month')}: ${(data?.byMonth ?? Array(12).fill(0)).join(', ')}`} className="flex h-24 items-end gap-1.5">
           {(data?.byMonth ?? Array(12).fill(0)).map((v, i) => (
             <div key={i} className="flex flex-1 flex-col items-center gap-1">
               <div className="w-full rounded-t bg-accent/70" style={{ height: `${(v / maxM) * 100}%`, minHeight: 2 }} />
-              <span className="text-[9px] text-fog-600">{MON[i]}</span>
+              <span className="text-xs text-fog-500">{MON[i]}</span>
             </div>
           ))}
         </div>
@@ -181,15 +169,17 @@ function Wrapped() {
       {(data?.topSeries?.length ?? 0) > 0 && (
         <div className="px-5 pt-6 lg:mx-auto lg:max-w-2xl lg:px-0">
           <p className="mb-2 text-xs font-medium text-fog-400">{tr('Top series')}</p>
-          <div className="card divide-y divide-ink-800/70 overflow-hidden">
+          <ul className="card divide-y divide-ink-800/70 overflow-hidden">
             {data!.topSeries.map((s, i) => (
-              <Link key={s.id} href={`/series/?id=${s.id}`} className="flex items-center gap-3 px-4 py-3">
-                <span className="w-5 font-display text-lg font-bold text-accent">{i + 1}</span>
-                <span className="min-w-0 flex-1 truncate text-sm text-fog-100">{s.title}</span>
-                <span className="text-xs text-fog-500">{tr('{n} ch', { n: s.count })}</span>
-              </Link>
+              <li key={s.id}>
+                <Link href={`/series/?id=${s.id}`} className="flex items-center gap-3 px-4 py-3">
+                  <span className="w-5 font-display text-lg font-bold text-accent">{i + 1}</span>
+                  <span className="min-w-0 flex-1 truncate text-sm text-fog-100">{s.title}</span>
+                  <span className="text-xs text-fog-500">{tr('{n} ch', { n: s.count })}</span>
+                </Link>
+              </li>
             ))}
-          </div>
+          </ul>
         </div>
       )}
 

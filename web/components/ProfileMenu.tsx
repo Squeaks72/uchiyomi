@@ -9,7 +9,7 @@ import { adultShown, setAdultShown } from '@/lib/adult';
 import { isDesktop } from '@/lib/desktop';
 import { arrival } from '@/lib/destinations';
 import { openInConsole } from '@/lib/consoleOnScreen';
-import { useReduceEffects } from '@/lib/useReduceEffects';
+import { useBlurAdult } from '@/lib/blurPref';
 import { Avatar } from './Avatar';
 import { ProfileSwitcher } from './ProfileSwitcher';
 import { useIncognito } from './IncognitoBanner';
@@ -22,16 +22,16 @@ import { OnBody, Sheet, useRtl } from './ui';
  * The quick settings behind the profile photo: the switches reached for most, each one the SAME state as its row in
  * Profile -> Settings (the same hooks and the same endpoint), so flipping one here moves the other there.
  * Show 18+ is the session's reveal (lib/adult.ts) and, as AdultToggle does, renders nothing for an account
- * with no 18+ library or filter to reveal.
+ * with no 18+ library or filter to reveal. Blur 18+ covers appears under it while Show 18+ is on.
  */
 export function QuickSettings({ onClose, onSwitch }: { onClose: () => void; onSwitch?: () => void }) {
   const { user, logout } = useAuth();
   const qc = useQueryClient();
   const incognito = useIncognito();
-  const [reduceEffects, saveReduceEffects] = useReduceEffects();
   const { data: libs } = useLibraries();
   const filterConfigured = useAdultFilterConfigured();
   const adultOn = useAdultShown();
+  const [blurAdult, setBlurAdult] = useBlurAdult();
   // Never on a server that hides nothing (#406).
   const showAdult = useAdultHiding() && (filterConfigured || (libs ?? []).some((l) => l.adult));
   const link = 'rounded-lg px-2 py-1.5 text-sm text-fog-200 hover:bg-ink-800/70 hover:text-fog-50';
@@ -65,7 +65,8 @@ export function QuickSettings({ onClose, onSwitch }: { onClose: () => void; onSw
             <Switch on={adultOn} label={tr('Show 18+')} onChange={() => { setAdultShown(!adultShown()); qc.invalidateQueries(); }} />
           </Row>
         )}
-        <SwitchRow label={tr('Reduce effects')} on={reduceEffects} onChange={saveReduceEffects} />
+        {/* Only while 18+ is showing: with it off no 18+ cover is on screen to blur. The same device switch as Settings → Appearance (lib/blurPref.ts). */}
+        {showAdult && adultOn && <SwitchRow label={tr('Blur 18+ covers')} on={blurAdult} onChange={setBlurAdult} />}
       </div>
       <div className="mt-2 flex items-center justify-between gap-2 border-t border-ink-800/70 pt-3">
         <a href="/profile/?tab=general" onClick={go('/profile/?tab=general')} data-profile-settings-link className={link}>{tr('Profile settings')}</a>
@@ -128,7 +129,7 @@ export function ProfileMenu({ active }: { active: boolean }) {
             onBlur={(e) => { const to = e.relatedTarget as Node | null; if (to && !panel.current?.contains(to) && !btn.current?.contains(to)) close(false); }}
             style={{ top: pos.top, ...(rtl ? { left: pos.edge } : { right: pos.edge }) }}
             className="glass fixed z-50 w-80 max-w-[calc(100vw-1rem)] rounded-2xl border border-ink-700 p-4 shadow-2xl outline-none">
-            <div data-lenis-prevent className="max-h-[calc(100vh-6rem)] overflow-y-auto">
+            <div data-lenis-prevent className="max-h-[calc(100dvh-6rem)] overflow-y-auto">
               <QuickSettings onClose={() => close(false)} onSwitch={() => { close(false); setSwitching(true); }} />
             </div>
           </div>

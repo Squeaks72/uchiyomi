@@ -7,7 +7,7 @@ import { q, one, tx } from '../lib/db';
 // backend-agnostic content client: the owned library in owned mode, Komga otherwise. The old direct
 // `lib/komga` import silently nulled every series lookup here after the owned-library cutover.
 import { content as komga } from '../lib/backend';
-import { viewCtxFor, seriesVisible, visible, browsable, browsableIds, Params, type ViewCtx, hideAdult, sourceAllowedFor } from '../lib/visibility';
+import { viewCtxFor, seriesVisible, visible, browsable, browsableIds, Params, type ViewCtx, hideAdult, sourceAllowedFor, visibleToAll } from '../lib/visibility';
 import { getSource } from '../lib/sources';
 import { startBulkNewest, bulkNewestState } from '../lib/bulkNewest';
 // The download strip's "is a job running for this folder" lives with the strip, in routes/sources.ts, and
@@ -20,6 +20,7 @@ import { env } from '../env';
 import { pushEnabled, vapidPublicKey, saveSubscription, removeSubscription } from '../lib/push';
 import { statusFor, saveConnection, disconnect, whoAmI, pushSeriesProgress, pushSeriesProgressAsync, clearTrackerFloor, testConnection } from '../lib/trackers';
 import { ADAPTERS, isProvider, verdictOf, type Provider } from '../lib/trackerProviders';
+import { normTitle } from '../lib/titleMatch';
 import { logAudit } from '../lib/audit';
 import { ssoOnly } from '../lib/authMode';
 import { MAX_MANAGED_PROFILES, freeUsername, inheritRestrictions, placeholderPasswordHash, profileKind, profileRefusal } from '../lib/profiles';
@@ -31,6 +32,7 @@ import { insightsFor } from '../lib/readingInsights';
 import { externalReaderCounts } from '../lib/externalReading';
 import { FRAMES, badgeOfFrame, computeStreaks, earnedFrames, finishedDays } from '../lib/badges';
 import { favoriteOrder, orderFavorites } from '../lib/favorites';
+import { followNotifyOn, setFollowNotify, subscribeFollowed, unsubscribeFollowed } from '../lib/follow';
 
 /** A colour a member stores that other members' browsers paint (avatar, list accent): hex only (v0.69.1). */
 const HEX_COLOR = /^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
@@ -73,11 +75,15 @@ function listOut(l: ListRow, uid: string) {
   const mine = l.user_id === uid;
   const query = mine && kindOf(l) === 'smart' ? parseQuery(l.query) : null;
   return {
-    id: l.id, name: l.name, accent: l.accent, sort_order: l.sort_order,
+    id: l.id, name: l.name, accent: l.accent, sort_order: l.sort_order, description: l.description ?? null,
     kind: kindOf(l), shared: l.shared === true, mine,
     ...(query ? { query } : {}),
   };
 }
+
+/** A title folded for comparison: case, accents, spacing and punctuation gone, any script's letters and digits kept. */
+const titleKey = (title: string): string =>
+  String(title ?? '').normalize('NFKD').replace(/\p{M}+/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
 
 export default async function personalRoutes(app: FastifyInstance) {
   // server.ts registers the limiter at the root; a test or a tool that mounts this plugin bare gets it here instead,
@@ -308,6 +314,12 @@ export default async function personalRoutes(app: FastifyInstance) {
     return { content: await enrichSeries(req, series) };
   });
 
+  // Just the ids, for a card that needs to know whether its series is a favourite (Discover's menu) without resolving every one.
+  app.get('/api/favorites/ids', async (req) => {
+    const rows = await q<{ series_id: string }>('SELECT series_id FROM favorites WHERE user_id = $1', [userIdOf(req)]);
+    return { ids: rows.map((r) => r.series_id) };
+  });
+
   app.post('/api/favorites', async (req, reply) => {
     const uid = userIdOf(req);
     const { seriesId } = z.object({ seriesId: z.string().min(1) }).parse(req.body);
@@ -321,6 +333,8 @@ export default async function personalRoutes(app: FastifyInstance) {
         [uid, seriesId, (await seenCounts([s as any])).get(seriesId) ?? 0],
       );
     }
+    // Follow (2026-12-02, lib/follow.ts): a favourite is followed, so it is subscribed too unless notices are off.
+    await subscribeFollowed(uid, [seriesId]);
     return reply.send({ ok: true, favorite: true });
   });
 
@@ -335,9 +349,45 @@ export default async function personalRoutes(app: FastifyInstance) {
     const uid = userIdOf(req);
     const { seriesId } = req.params as { seriesId: string };
     await q('DELETE FROM favorites WHERE user_id = $1 AND series_id = $2', [uid, seriesId]);
+    // Unfollow: the subscription goes with it (lib/follow.ts).
+    await unsubscribeFollowed(uid, [seriesId]);
     return { ok: true, favorite: false };
   });
 
+  // Follow's notices (2026-12-02, lib/follow.ts): whether following a series also tells this account about its new
+  // chapters (push to its devices and the digest). `devices`: how many devices would be told.
+  app.get('/api/follow/notify', async (req) => {
+    const uid = userIdOf(req);
+    const d = await one<{ n: number }>('SELECT count(*)::int AS n FROM push_subscriptions WHERE user_id = $1', [uid]);
+    return { on: await followNotifyOn(uid), devices: d?.n ?? 0, push: pushEnabled() };
+  });
+  app.put('/api/follow/notify', async (req, reply) => {
+    const b = z.object({ on: z.boolean() }).strict().safeParse(req.body);
+    if (!b.success) return reply.code(400).send({ error: 'bad_request' });
+    await setFollowNotify(userIdOf(req), b.data.on);
+    return { on: b.data.on };
+  });
+
+  // ---- ignored titles (Discover: "Ignore" on a series that is not in the library) ----
+  app.get('/api/ignored-titles', async (req) => ({
+    content: await q('SELECT key, title, created_at AS "createdAt" FROM ignored_titles WHERE user_id = $1 ORDER BY created_at DESC', [userIdOf(req)]),
+  }));
+
+  app.put('/api/ignored-titles', async (req) => {
+    const uid = userIdOf(req);
+    const { title, ignored } = z.object({ title: z.string().trim().min(1).max(500), ignored: z.boolean() }).parse(req.body);
+    const key = titleKey(title);
+    if (!key) return { ok: true, ignored: false };
+    if (ignored) {
+      await q('INSERT INTO ignored_titles (user_id, key, title) VALUES ($1, $2, $3) ON CONFLICT (user_id, key) DO NOTHING', [uid, key, title]);
+    } else {
+      await q('DELETE FROM ignored_titles WHERE user_id = $1 AND key = $2', [uid, key]);
+    }
+    return { ok: true, ignored };
+  });
+
+  const FAVORITES_ID = 'favorites';
+  const GEMS_ID = 'gems';
   // ---- collections (the app's Lists) ----
   //
   // v0.61.0: smart and shared lists (lib/lists.ts, lib/smartLists.ts). Reading a list -- GET of one, or the ?scope=all
@@ -385,15 +435,16 @@ export default async function personalRoutes(app: FastifyInstance) {
     const b = z.object({
       name: listName,
       accent: z.string().regex(HEX_COLOR).optional(),
+      description: z.string().max(4000).optional(),
       // v0.61.0: a smart list's saved Library search, and whether the household may read the list.
       query: smartQuery.optional(),
       shared: z.boolean().optional(),
     }).safeParse(req.body);
     if (!b.success) return reply.code(400).send({ error: 'bad_request', message: 'Give the list a name; a smart list needs a valid search.' });
     const row = await one<ListRow>(
-      `INSERT INTO collections (user_id, name, accent, query, shared) VALUES ($1, $2, $3, $4::jsonb, $5)
-       RETURNING id, user_id, name, accent, sort_order, query, shared`,
-      [uid, b.data.name, b.data.accent ?? null, b.data.query ? JSON.stringify(b.data.query) : null, b.data.shared === true],
+      `INSERT INTO collections (user_id, name, accent, description, query, shared) VALUES ($1, $2, $3, $4, $5::jsonb, $6)
+       RETURNING id, user_id, name, accent, sort_order, description, query, shared`,
+      [uid, b.data.name, b.data.accent ?? null, b.data.description?.trim() || null, b.data.query ? JSON.stringify(b.data.query) : null, b.data.shared === true],
     );
     return listOut(row!, uid);
   });
@@ -404,6 +455,7 @@ export default async function personalRoutes(app: FastifyInstance) {
       name: listName.optional(),
       accent: z.string().regex(HEX_COLOR).nullable().optional(),
       sortOrder: z.number().int().optional(),
+      description: z.string().max(4000).optional(),
       query: smartQuery.optional(),
       shared: z.boolean().optional(),
     }).safeParse(req.body ?? {});
@@ -418,11 +470,13 @@ export default async function personalRoutes(app: FastifyInstance) {
          name = COALESCE($3, name),
          accent = COALESCE($4, accent),
          sort_order = COALESCE($5, sort_order),
+         description = CASE WHEN $8::boolean THEN NULLIF(btrim($9), '') ELSE description END,
          query = COALESCE($6::jsonb, query),
          shared = COALESCE($7, shared)
-       WHERE id = $1 AND user_id = $2 RETURNING id, user_id, name, accent, sort_order, query, shared`,
+       WHERE id = $1 AND user_id = $2 RETURNING id, user_id, name, accent, sort_order, description, query, shared`,
       [list.id, uid, b.data.name ?? null, b.data.accent ?? null, b.data.sortOrder ?? null,
-        b.data.query ? JSON.stringify(b.data.query) : null, b.data.shared ?? null],
+        b.data.query ? JSON.stringify(b.data.query) : null, b.data.shared ?? null,
+        b.data.description !== undefined, b.data.description ?? ''],
     );
     return listOut(row!, uid);
   });
@@ -443,19 +497,50 @@ export default async function personalRoutes(app: FastifyInstance) {
     const { id } = req.params as { id: string };
     const raw = (req.query as { limit?: string }).limit;
     const limit = raw === undefined ? undefined : Math.max(1, Math.min(200, Math.floor(Number(raw)) || 200));
-    const list = await listFor(uid, id);
-    if (!list) return reply.code(404).send({ error: 'not_found' });
-    const kind = kindOf(list);
-    const { items: found, total } = await listItems(list, vc(req), 0, kind === 'smart' ? (limit ?? 200) : limit);
-    // Someone else's shared list exists for a member only while it shows them something, as the listing has it.
-    if (list.user_id !== uid && total === 0) return reply.code(404).send({ error: 'not_found' });
+    // Favorites is a list that always exists and is the viewer's own favourites, newest first. It has no row of its
+    // own, so it cannot be renamed, deleted or added to here; the heart does that.
+    // 2026-12-02: two more ids of the same kind. `gems` is Home's Hidden gems in full -- the rail's own definition
+    // (lib/ownedCatalog.ts seriesGems), where its See all opened a Library sort that answered a different question.
+    const gems = id === GEMS_ID;
+    const builtin = id === FAVORITES_ID || gems;
+    const list = builtin ? null : await listFor(uid, id);
+    if (!builtin && !list) return reply.code(404).send({ error: 'not_found' });
+    let found: any[];
+    let total: number;
+    if (list) {
+      const kind = kindOf(list);
+      const r = await listItems(list, vc(req), 0, kind === 'smart' ? (limit ?? 200) : limit);
+      found = r.items as any[];
+      total = r.total;
+      // Someone else's shared list exists for a member only while it shows them something, as the listing has it.
+      if (list.user_id !== uid && total === 0) return reply.code(404).send({ error: 'not_found' });
+    } else if (gems) {
+      found = (((await komga.seriesGems(vc(req), 0, limit ?? 200).catch(() => ({ content: [] }))) as any).content ?? []) as any[];
+      total = found.length;
+    } else {
+      // Following (2026-12-02, lib/follow.ts): the favourites, and any series subscribed to before Follow merged the two.
+      const ids = (await q<{ series_id: string }>(
+        `SELECT series_id FROM (SELECT series_id, created_at FROM favorites WHERE user_id = $1
+           UNION ALL SELECT series_id, created_at FROM series_subscriptions WHERE user_id = $1
+             AND NOT EXISTS (SELECT 1 FROM favorites f WHERE f.user_id = $1 AND f.series_id = series_subscriptions.series_id)) x
+          ORDER BY created_at DESC`, [uid])).map((r) => r.series_id);
+      // A collection is a listing like any other, so a title in an 18+ library stays out of it while hidden.
+      const shown = await browsableIds(ids, vc(req));
+      found = (await Promise.all(ids.filter((sid) => shown.has(sid)).map((sid) => komga.series(vc(req), sid).catch(() => null)))).filter(Boolean) as any[];
+      total = found.length;
+    }
     const items = await enrichSeries(req, found);
     // The list's sorts (#164) order by two dates no series payload carries; they ride on these items alone. The items
     // stay in the list's own order: the web sorts them, a list being one request and never paged.
     const dates = await listDates(uid, items.map((s: any) => s.id));
+    const wants = list && list.user_id === uid && kindOf(list) === 'manual' ? await promoteWants(list.id, req) : [];
     return {
-      ...listOut(list, uid),
-      ...(list.user_id === uid ? {} : { owner: await ownerOf(list) }),
+      ...(list
+        ? { ...listOut(list, uid), ...(list.user_id === uid ? {} : { owner: await ownerOf(list) }) }
+        : gems
+          ? { id: GEMS_ID, name: 'Hidden gems', accent: null, sort_order: -1, description: null, builtin: true, kind: 'smart', shared: false, mine: true }
+          : { id: FAVORITES_ID, name: 'Following', accent: null, sort_order: -1, description: null, builtin: true, kind: 'manual', shared: false, mine: true }),
+      wants,
       total,
       items: items.map((s: any) => ({ ...s, lastReadAt: dates.read.get(s.id) ?? null, latestChapterAt: dates.latest.get(s.id) ?? null })),
     };
@@ -507,6 +592,21 @@ export default async function personalRoutes(app: FastifyInstance) {
     return { ok: true, stars };
   });
 
+  // The series this person most recently gave four or five stars, for Home's "Because you rated" rail.
+  app.get('/api/ratings/loved', async (req) => {
+    const uid = userIdOf(req);
+    const vc = await viewCtxFor(uid, roleOf(req), { hideAdult: hideAdult(req) });
+    const rows = await q<{ id: string; title: string; custom: string | null; stars: number }>(
+      `SELECT s.id, s.title, o.title AS custom, r.stars FROM ratings r
+         JOIN lib_series s ON s.id = r.series_id AND ${visibleToAll('s')}
+         LEFT JOIN series_overrides o ON o.series_id = s.id
+        WHERE r.user_id = $1 AND r.stars >= 4 ORDER BY r.updated_at DESC LIMIT 10`, [uid]);
+    for (const r of rows) {
+      if (await seriesVisible(r.id, vc)) return { series: { id: r.id, name: r.custom || r.title, stars: r.stars } };
+    }
+    return { series: null };
+  });
+
   app.delete('/api/ratings/:seriesId', async (req) => {
     const uid = userIdOf(req);
     const { seriesId } = req.params as { seriesId: string };
@@ -519,12 +619,20 @@ export default async function personalRoutes(app: FastifyInstance) {
   //
   // Kept behind the visibility rule like every other read: a bookmark names a book id, and listing them has
   // to go through the same predicate or it becomes a way to learn that a series you cannot see exists.
+  //
+  // Page 0 is the whole chapter (fork, 2026-11-24): a starred chapter -- "all of this was worth keeping" -- is a
+  // bookmark with no page, so it is carried through every merge, rescan, copy fold and cleanup guard that already
+  // carries page bookmarks, instead of a second table each of those places would have to learn. Real pages start
+  // at 1, so nothing collides. `kind` says which a listing wants: `page` (the default, and all any client written
+  // before the stars knows -- kouchiyomi opens `page` as a page number, and page 0 is none), `chapter`, or `all`.
+  // Reintroduce the old shape by dropping the default filter: kouchiyomi's bookmark list then offers "page 0".
   app.get('/api/bookmarks', async (req) => {
-    const { seriesId } = req.query as { seriesId?: string };
+    const { seriesId, kind } = req.query as { seriesId?: string; kind?: string };
     const p = new Params();
     const ctx = vc(req);
     const uid = p.add(userIdOf(req));
-    const extra = seriesId ? ` AND bm.series_id = ${p.add(seriesId)}` : '';
+    const pages = kind === 'all' ? '' : kind === 'chapter' ? ' AND bm.page = 0' : ' AND bm.page > 0';
+    const extra = (seriesId ? ` AND bm.series_id = ${p.add(seriesId)}` : '') + pages;
     // The join to lib_series is what carries every series-level rule -- soft delete, merge, library access
     // and the age cap -- through to a bookmark. Listing them without it would let someone learn that a
     // series they cannot see exists, and what they once read of it.
@@ -546,8 +654,11 @@ export default async function personalRoutes(app: FastifyInstance) {
   app.put('/api/bookmarks/:bookId/:page', async (req, reply) => {
     const { bookId, page } = req.params as { bookId: string; page: string };
     const n = Number(page);
-    if (!Number.isInteger(n) || n < 1) return reply.code(400).send({ error: 'bad_page' });
-    const b = z.object({ note: z.string().max(500).nullish() }).safeParse(req.body ?? {});
+    // 0 = the whole chapter (see GET above); a page is 1 or more.
+    if (!Number.isInteger(n) || n < 0) return reply.code(400).send({ error: 'bad_page' });
+    // `at` (2026-12-02): when a star made with no connection was made, in ms -- the reader's bookmark outbox
+    // (web lib/bookmarkOutbox.ts) sends it on reconnect, and it is stored as made then, not as the moment it arrived.
+    const b = z.object({ note: z.string().max(500).nullish(), at: z.number().int().positive().optional() }).safeParse(req.body ?? {});
     if (!b.success) return reply.code(400).send({ error: 'bad_request' });
     // Resolve the book through the backend so a bookmark cannot be created against a series the viewer
     // cannot see -- which would otherwise be a write that confirms the id exists.
@@ -561,20 +672,30 @@ export default async function personalRoutes(app: FastifyInstance) {
     // star PUTs this route with an empty body, so re-starring a page you had annotated erased the note --
     // and the star re-arms itself whenever its `marks` fetch fails, which is exactly the offline case.
     const touchesNote = b.data.note !== undefined;
+    // Never in the future: a device whose clock runs ahead must not stamp a bookmark that a later un-star cannot reach.
+    const at = b.data.at !== undefined ? new Date(Math.min(b.data.at, Date.now())) : null;
     await q(
-      `INSERT INTO bookmarks (user_id, book_id, series_id, page, note)
-       VALUES ($1,$2,$3,$4,$5)
+      `INSERT INTO bookmarks (user_id, book_id, series_id, page, note, created_at)
+       VALUES ($1,$2,$3,$4,$5,COALESCE($6::timestamptz, now()))
        ON CONFLICT (user_id, book_id, page) DO UPDATE
-         SET created_at = now()${touchesNote ? ', note = EXCLUDED.note' : ''}`,
-      [userIdOf(req), bookId, book.seriesId, n, b.data.note ?? null],
+         SET created_at = COALESCE($6::timestamptz, now())${touchesNote ? ', note = EXCLUDED.note' : ''}`,
+      [userIdOf(req), bookId, book.seriesId, n, b.data.note ?? null, at],
     );
     return { ok: true };
   });
 
+  // `?before=<ms>` (2026-12-02): an un-star made with no connection and sent on reconnect (web lib/bookmarkOutbox.ts)
+  // removes the bookmark only if it was not set again after it -- on another device, while this one was offline.
   app.delete('/api/bookmarks/:bookId/:page', async (req) => {
     const { bookId, page } = req.params as { bookId: string; page: string };
-    await q('DELETE FROM bookmarks WHERE user_id = $1 AND book_id = $2 AND page = $3',
-      [userIdOf(req), bookId, Number(page)]);
+    const before = Number((req.query as { before?: string }).before);
+    if (Number.isFinite(before) && before > 0) {
+      await q('DELETE FROM bookmarks WHERE user_id = $1 AND book_id = $2 AND page = $3 AND created_at <= $4',
+        [userIdOf(req), bookId, Number(page), new Date(before)]);
+    } else {
+      await q('DELETE FROM bookmarks WHERE user_id = $1 AND book_id = $2 AND page = $3',
+        [userIdOf(req), bookId, Number(page)]);
+    }
     return { ok: true };
   });
 
@@ -667,11 +788,22 @@ export default async function personalRoutes(app: FastifyInstance) {
   });
 
   // ---- history & stats ----
-  app.get('/api/history', async (req) => {
-    const limit = Math.min(Number((req.query as Record<string, string>).limit) || 50, 200);
+  // Reading history: the newest event per chapter, newest first. `limit` (default 50, at most 200) is all kouchiyomi sends
+  // (/api/history?limit=50), and that answer is unchanged. 2026-12-02, opt-in: `before` (an ISO time: only chapters last
+  // read before it -- the web's Load more passes the last row's created_at) and `seriesId` (one series). A chapter the
+  // reader removed from History (history_hidden) is left out until they read it again.
+  app.get('/api/history', async (req, reply) => {
+    const qs = req.query as Record<string, string>;
+    const limit = Math.min(Number(qs.limit) || 50, 200);
+    const before = qs.before ? new Date(qs.before) : null;
+    if (before && Number.isNaN(before.getTime())) return reply.code(400).send({ error: 'bad_request' });
     const hp = new Params();
     const hctx = vc(req);
     const uid = hp.add(userIdOf(req));
+    const extra = [
+      before ? `e.created_at < ${hp.add(before.toISOString())}` : null,
+      qs.seriesId ? `e.series_id = ${hp.add(String(qs.seriesId).slice(0, 200))}` : null,
+    ].filter(Boolean).map((c) => ` AND ${c}`).join('');
     // most-recent event per book, newest first, with display titles for the history timeline
     return {
       content: await q(
@@ -689,11 +821,26 @@ export default async function personalRoutes(app: FastifyInstance) {
          JOIN lib_series s ON s.id = e.series_id AND ${browsable('s', hctx, hp)}
          -- not a notice chapter the admin hides (lib/noticeChapters.ts)
          WHERE NOT ${noticeBook('b.id')}
+           AND NOT EXISTS (SELECT 1 FROM history_hidden h WHERE h.user_id = ${uid} AND h.book_id = e.book_id AND h.hidden_at >= e.created_at)${extra}
          ORDER BY e.created_at DESC
          LIMIT ${hp.add(limit)}`,
         hp.values as any[],
       ),
     };
+  });
+
+  // "Remove from history" (2026-12-02): hides the chapter's row until it is read again. Nothing is deleted -- the reading
+  // events stay for stats, streaks, Wrapped and trackers. DELETE puts it back.
+  app.put('/api/history/:bookId/hidden', async (req) => {
+    const { bookId } = req.params as { bookId: string };
+    await q(`INSERT INTO history_hidden (user_id, book_id) VALUES ($1, $2)
+             ON CONFLICT (user_id, book_id) DO UPDATE SET hidden_at = now()`, [userIdOf(req), String(bookId).slice(0, 200)]);
+    return { ok: true, hidden: true };
+  });
+  app.delete('/api/history/:bookId/hidden', async (req) => {
+    const { bookId } = req.params as { bookId: string };
+    await q('DELETE FROM history_hidden WHERE user_id = $1 AND book_id = $2', [userIdOf(req), bookId]);
+    return { ok: true, hidden: false };
   });
 
   app.get('/api/stats', async (req) => {
@@ -1019,10 +1166,209 @@ export default async function personalRoutes(app: FastifyInstance) {
          ON CONFLICT (user_id, series_id) DO NOTHING`,
         [uid, live],
       );
+      await subscribeFollowed(uid, live);
     } else {
       await q(`DELETE FROM favorites WHERE user_id = $1 AND series_id = ANY($2)`, [uid, live]);
+      await unsubscribeFollowed(uid, live);
     }
     return { ok: true, applied: live.length, skipped: skippedOf(b.data.seriesIds, live) };
+  });
+
+  // ---- titles saved to a list before the library holds them ----
+  const wantBody = z.object({ title: z.string().trim().min(1).max(300), coverUrl: z.string().max(2000).nullish() });
+
+  app.post('/api/collections/:id/wants', async (req, reply) => {
+    const uid = userIdOf(req);
+    const { id } = req.params as { id: string };
+    const b = wantBody.safeParse(req.body);
+    if (!b.success) return reply.code(400).send({ error: 'bad_request' });
+    const owns = await one('SELECT id FROM collections WHERE id = $1 AND user_id = $2', [id, uid]);
+    if (!owns) return reply.code(404).send({ error: 'not_found' });
+    const key = normTitle(b.data.title);
+    if (!key) return reply.code(400).send({ error: 'bad_request' });
+    await q(
+      `INSERT INTO collection_wants (collection_id, title_key, title, cover_url, position)
+       VALUES ($1, $2, $3, $4, COALESCE((SELECT max(position) + 1 FROM collection_wants WHERE collection_id = $1), 0))
+       ON CONFLICT (collection_id, title_key) DO UPDATE SET cover_url = COALESCE(collection_wants.cover_url, EXCLUDED.cover_url)`,
+      [id, key, b.data.title, b.data.coverUrl ?? null],
+    );
+    return { ok: true };
+  });
+
+  app.delete('/api/collections/:id/wants/:key', async (req, reply) => {
+    const uid = userIdOf(req);
+    const { id, key } = req.params as { id: string; key: string };
+    const owns = await one('SELECT id FROM collections WHERE id = $1 AND user_id = $2', [id, uid]);
+    if (!owns) return reply.code(404).send({ error: 'not_found' });
+    await q('DELETE FROM collection_wants WHERE collection_id = $1 AND title_key = $2', [id, key]);
+    return { ok: true };
+  });
+
+  /**
+   * The series the VIEWER may see, by the comparison key a saved title carries (normTitle: the one rule wants and imports are stored under;
+   * the SQL this replaces folded to a-z0-9 only, so an accented or CJK title never matched, and it matched series in libraries the viewer
+   * cannot see -- adding one to their list and deleting their want, which also told them it exists). Of two series sharing a key, the lowest id.
+   */
+  async function heldByKey(req: any, keys: string[]): Promise<Map<string, string>> {
+    const want = new Set(keys);
+    const p = new Params();
+    const out = new Map<string, string>();
+    const rows = await q<{ id: string; title: string }>(
+      `SELECT s.id, s.title FROM lib_series s WHERE ${visible('s', vc(req), p)} ORDER BY s.id`, p.values as any[]);
+    for (const r of rows) { const k = normTitle(r.title); if (want.has(k) && !out.has(k)) out.set(k, r.id); }
+    return out;
+  }
+
+  /** The saved titles still not in the library; any it has gained since move into the list proper. */
+  async function promoteWants(collectionId: string, req: any) {
+    const wants = await q<{ title_key: string; title: string; cover_url: string | null }>(
+      'SELECT title_key, title, cover_url FROM collection_wants WHERE collection_id = $1 ORDER BY position, created_at', [collectionId]);
+    if (!wants.length) return [];
+    const byKey = await heldByKey(req, wants.map((w) => w.title_key));
+    for (const w of wants) {
+      const sid = byKey.get(w.title_key);
+      if (!sid) continue;
+      await q(
+        `INSERT INTO collection_items (collection_id, series_id, position)
+         VALUES ($1, $2, COALESCE((SELECT max(position) + 1 FROM collection_items WHERE collection_id = $1), 0))
+         ON CONFLICT DO NOTHING`, [collectionId, sid]);
+      await q('DELETE FROM collection_wants WHERE collection_id = $1 AND title_key = $2', [collectionId, w.title_key]);
+    }
+    return wants.filter((w) => !byKey.has(w.title_key)).map((w) => ({ key: w.title_key, title: w.title, coverUrl: w.cover_url }));
+  }
+
+  // ---- sharing a list: a file one person exports and another imports ----
+  //
+  // Titles, not ids: ids belong to one server, a title is the one thing both libraries share. Importing links the
+  // titles this library holds and saves the rest on the list for later ("Not in your library yet").
+  const LIST_FORMAT = 'uchiyomi-list';
+  const listFile = z.object({
+    format: z.literal(LIST_FORMAT),
+    version: z.number().int().min(1).max(2),
+    name: z.string().trim().min(1).max(120),
+    description: z.string().max(4000).nullish(),
+    items: z.array(z.object({
+      title: z.string().trim().min(1).max(300), coverUrl: z.string().url().max(1000).nullish(),
+      // Where the exporter's library got the title (v2): enough for an importer starting from nothing to add it.
+      lang: z.string().max(35).nullish(),
+      sources: z.array(z.object({ source: z.string().min(1).max(200), sourceId: z.string().min(1).max(200), name: z.string().max(200).nullish(), pkgName: z.string().max(200).nullish() })).max(12).nullish(),
+    })).max(5000),
+  });
+  type ListSource = { source: string; sourceId: string; name?: string | null; pkgName?: string | null };
+  // The primary source first, then the followed ones; each once, named by the extension that serves it.
+  const sourcesOf = (primary: { source_id: string | null; source_series_id: string | null }, followed: ListSource[] | null, pkgs: Map<string, string> = new Map()): ListSource[] => {
+    const out: ListSource[] = [];
+    const add = (s: string | null | undefined, id: string | null | undefined) => {
+      if (!s || !id || out.some((o) => o.source === s && o.sourceId === id)) return;
+      out.push({ source: s, sourceId: id, name: getSource(s)?.name ?? null, ...(pkgs.get(s) ? { pkgName: pkgs.get(s) } : {}) });
+    };
+    add(primary.source_id, primary.source_series_id);
+    for (const f of followed ?? []) add(f.source, f.sourceId);
+    return out;
+  };
+
+  app.get('/api/collections/:id/export', async (req, reply) => {
+    const uid = userIdOf(req);
+    const { id } = req.params as { id: string };
+    // 2026-12-02: two more ids of the same kind. `gems` is Home's Hidden gems in full -- the rail's own definition
+    // (lib/ownedCatalog.ts seriesGems), where its See all opened a Library sort that answered a different question.
+    const gems = id === GEMS_ID;
+    const builtin = id === FAVORITES_ID || gems;
+    const col = builtin
+      ? { name: 'Favorites', description: null }
+      : await one<{ name: string; description: string | null }>('SELECT name, description FROM collections WHERE id = $1 AND user_id = $2', [id, uid]);
+    if (!col) return reply.code(404).send({ error: 'not_found' });
+    type Held = { title: string; lang: string | null; source_id: string | null; source_series_id: string | null; followed: ListSource[] | null };
+    const cols = `COALESCE(NULLIF(btrim(o.title), ''), s.title) AS title, s.lang, s.source_id, s.source_series_id,
+         (SELECT json_agg(json_build_object('source', ss.source_id, 'sourceId', ss.source_series_id) ORDER BY ss.created_at)
+            FROM series_sources ss WHERE ss.series_id = s.id) AS followed`;
+    const held = builtin ? await q<Held>(
+      `SELECT ${cols}
+         FROM favorites f JOIN lib_series s ON s.id = f.series_id
+         LEFT JOIN series_overrides o ON o.series_id = s.id
+        WHERE f.user_id = $1 AND ${visibleToAll('s')} ORDER BY f.created_at DESC`, [uid]) : await q<Held>(
+      `SELECT ${cols}
+         FROM collection_items ci JOIN lib_series s ON s.id = ci.series_id
+         LEFT JOIN series_overrides o ON o.series_id = s.id
+        WHERE ci.collection_id = $1 AND ${visibleToAll('s')} ORDER BY ci.position`, [id]);
+    const wants = builtin ? [] : await q<{ title: string; cover_url: string | null; sources: ListSource[] | null }>(
+      'SELECT title, cover_url, sources FROM collection_wants WHERE collection_id = $1 ORDER BY position, created_at', [id]);
+    // Which extension package serves each source, so an importer without it knows what to install.
+    const pkgs = new Map((await q<{ source_id: string; pkg_name: string }>(
+      `SELECT 'sw:' || source_id AS source_id, pkg_name FROM suwayomi_sources WHERE pkg_name IS NOT NULL`).catch(() => [])).map((r) => [r.source_id, r.pkg_name]));
+    const withSources = (sources: ListSource[]) => (sources.length ? { sources } : {});
+    const file = {
+      format: LIST_FORMAT, version: 2, name: col.name, description: col.description,
+      items: [
+        ...held.map((h) => ({ title: h.title, ...(h.lang ? { lang: h.lang } : {}), ...withSources(sourcesOf(h, h.followed, pkgs)) })),
+        ...wants.map((w) => ({ title: w.title, ...(w.cover_url ? { coverUrl: w.cover_url } : {}), ...withSources(sourcesOf({ source_id: null, source_series_id: null }, w.sources, pkgs)) })),
+      ],
+    };
+    const safe = col.name.replace(/[^\p{L}\p{N} _-]+/gu, '').trim().slice(0, 60) || 'list';
+    return reply.header('content-disposition', `attachment; filename="${encodeURIComponent(safe)}.uchiyomi-list.json"`).send(file);
+  });
+
+  app.post('/api/collections/import', async (req, reply) => {
+    const uid = userIdOf(req);
+    const b = z.object({ list: listFile, collectionId: z.string().min(1).max(64).optional() }).safeParse(req.body);
+    if (!b.success) return reply.code(400).send({ error: 'bad_request', message: 'That is not an exported Uchiyomi list.' });
+    const { list } = b.data;
+    let target: { id: string; name: string } | null;
+    if (b.data.collectionId) {
+      target = await one('SELECT id, name FROM collections WHERE id = $1 AND user_id = $2', [b.data.collectionId, uid]);
+      if (!target) return reply.code(404).send({ error: 'not_found' });
+    } else {
+      target = await one('INSERT INTO collections (user_id, name, description) VALUES ($1, $2, $3) RETURNING id, name', [uid, list.name, list.description?.trim() || null]);
+    }
+    const id = target!.id;
+    const seen = new Map<string, { title: string; coverUrl: string | null; sources: ListSource[] }>();
+    for (const it of list.items) { const k = normTitle(it.title); if (k && !seen.has(k)) seen.set(k, { title: it.title, coverUrl: it.coverUrl ?? null, sources: (it.sources ?? []).map((x) => ({ source: x.source, sourceId: x.sourceId, name: x.name ?? null, pkgName: x.pkgName ?? null })) }); }
+    const keys = [...seen.keys()];
+    const byKey = keys.length ? await heldByKey(req, keys) : new Map<string, string>();
+    let added = 0; let saved = 0;
+    const toAdd: Array<{ title: string; sources: ListSource[] }> = [];
+    const links: string[] = [];
+    const saves: Array<{ k: string; v: { title: string; coverUrl: string | null; sources: ListSource[] } }> = [];
+    for (const [k, v] of seen) {
+      const sid = byKey.get(k);
+      if (sid) links.push(sid);
+      else { saves.push({ k, v }); if (v.sources.length) toAdd.push({ title: v.title, sources: v.sources }); }
+    }
+    // One transaction, two statements: a list is either imported or not (a failure used to leave a half-filled list), and a
+    // 5000-title file is two round trips, not ten thousand.
+    await tx(async (qq) => {
+      if (links.length) {
+        const r = await qq(
+          `INSERT INTO collection_items (collection_id, series_id, position)
+           SELECT $1, t.s, COALESCE((SELECT max(position) + 1 FROM collection_items WHERE collection_id = $1), 0) + t.ord - 1
+             FROM unnest($2::text[]) WITH ORDINALITY AS t(s, ord)
+           ON CONFLICT DO NOTHING RETURNING 1`, [id, links]);
+        added += r.length;
+      }
+      if (saves.length) {
+        const r = await qq(
+          `INSERT INTO collection_wants (collection_id, title_key, title, cover_url, sources, position)
+           SELECT $1, t.k, t.title, t.cover, t.sources::jsonb, COALESCE((SELECT max(position) + 1 FROM collection_wants WHERE collection_id = $1), 0) + t.ord - 1
+             FROM unnest($2::text[], $3::text[], $4::text[], $5::text[]) WITH ORDINALITY AS t(k, title, cover, sources, ord)
+           ON CONFLICT (collection_id, title_key) DO UPDATE SET sources = COALESCE(collection_wants.sources, EXCLUDED.sources)
+           RETURNING (xmax = 0) AS fresh`,
+          [id, saves.map((x) => x.k), saves.map((x) => x.v.title), saves.map((x) => x.v.coverUrl),
+            saves.map((x) => (x.v.sources.length ? JSON.stringify(x.v.sources) : null))]);
+        saved += r.filter((x: any) => x.fresh).length;
+      }
+    });
+    // Sources this server has no adapter for (an extension it lacks) go last, and are listed once so an admin can be
+    // offered the extensions that would supply them.
+    const missing = new Map<string, { source: string; name: string | null; pkgName: string | null; titles: number }>();
+    for (const t of toAdd) {
+      t.sources.sort((a, b) => Number(!getSource(a.source)) - Number(!getSource(b.source)));
+      for (const x of t.sources) {
+        if (getSource(x.source)) continue;
+        const m = missing.get(x.source) ?? { source: x.source, name: x.name ?? null, pkgName: x.pkgName ?? null, titles: 0 };
+        m.titles++; missing.set(x.source, m);
+      }
+    }
+    return { ok: true, id, name: target!.name, added, saved, total: seen.size, toAdd, missing: [...missing.values()] };
   });
 
   app.post('/api/collections/:id/items/bulk', async (req, reply) => {

@@ -14,8 +14,10 @@
 //    all; an extension update, with Update;
 // 3. Your sources | Add sources. Your sources is one list of every source of every kind (GET
 //    /api/admin/sources/overview), one line and at most one key a row, the switched-off ones folded away, with Test all
-//    and the extension tools at the end of the row of views. Add sources holds the ways in: a site by address, MangaDex's
-//    languages, the language of sites that do not say, Import a list, source packs, and the extension catalogue.
+//    and the extension tools at the end of the row of views. Add sources holds the ways in: a site by address, source
+//    packs, and the extension catalogue. Languages (2026-12-02) is the ONE place for MangaDex's languages, the language of
+//    sites that do not say, and the extensions' languages: Downloads and a MangaDex source's sheet link here. Import a list
+//    is not here any more: it adds series, not sources, and the Library's header has it.
 // A row opens the source's sheet (components/SourceSheet.tsx); Replace opens components/ReplaceDialog.tsx.
 //
 // Every sheet is portalled to <body> (components/ui.tsx OnBody): inside a `.card`, whose backdrop blur makes it the
@@ -45,7 +47,7 @@ import { actionFailure, msgOf } from '@/components/ConfirmDialog';
 import { useToast } from '@/components/Toast';
 import { OnBody } from '@/components/ui';
 import { ActionStatus } from '@/components/ActionList';
-import { LinkRow, Row } from '@/components/settings';
+import { Row } from '@/components/settings';
 import { EngineInstall } from '@/components/EngineInstall';
 import { EngineReady, EngineSetup } from '@/components/EngineSetup';
 import { ExtensionSettings } from '@/components/ExtensionSettings';
@@ -57,7 +59,7 @@ import { MangadexLanguages, UnstatedLanguageRow } from '@/components/MangadexCar
 import { SourceSheet, type SheetTarget } from '@/components/SourceSheet';
 import { SourceTile } from '@/components/SourceTile';
 import { ReplaceDialog } from '@/components/ReplaceDialog';
-import { FindResultsSheet } from '@/components/FindSources';
+import { BackupStartDialog, FindResultsSheet } from '@/components/FindSources';
 import { IcChevronRight, IcInfo, IcRefresh } from '@/components/icons';
 
 /** The view, from `?view=` (or `card=mangadex`) once on arrival, and written back on a switch (lib/useTabParam.ts's rule). */
@@ -96,6 +98,7 @@ export function SourcesPanel() {
     return arrived ? { id: arrived } : null;
   });
   const [replacing, setReplacing] = useState<{ id: string; name: string } | null>(null);
+  const [backing, setBacking] = useState<{ id: string; name: string } | null>(null);
   const [aside, setAside] = useState<'langs' | 'repos' | 'results' | null>(null);
 
   const { data: status } = useQuery({ queryKey: ['ext-status'], queryFn: () => api<ExtStatus>('/api/admin/extensions/status') });
@@ -132,6 +135,16 @@ export function SourcesPanel() {
 
   const closeSheet = () => { setSheet(null); dropSettingsParam(); };
   const openReplace = (s: OverviewSource) => { setSheet(null); setReplacing({ id: s.id, name: s.name }); };
+  const openBackup = (s: OverviewSource) => { setSheet(null); setBacking({ id: s.id, name: s.name }); };
+  // Starts the run, then shows it in the results sheet, where a review's matches are decided. A refusal stays in the dialog.
+  const startBackup = async (review: boolean): Promise<string | null> => {
+    if (!backing || !fr) return null;
+    const slot = await fr.start(`backup:${backing.id}`, { sourceId: backing.id, ...(review ? { review: true } : {}) });
+    if (slot.phase === 'refused' || slot.phase === 'failed') return slot.reason ?? tr('Could not start the search');
+    setBacking(null);
+    setAside('results');
+    return null;
+  };
   // A settings link to a source the overview does not hold (an extension's source the engine lists but Uchiyomi does
   // not know yet): its settings alone, as before. A `source=` link to one (v0.55.0): no sheet -- the list is the place.
   const unknown = !!sheet && 'id' in sheet && !!overview && !overview.sources.some((s) => s.id === sheet.id);
@@ -148,7 +161,7 @@ export function SourcesPanel() {
 
       {overview && needsAttention(overview.attention) && (
         <Attention overview={overview} evidence={evidence} installed={installed} actions={actions}
-          onOpen={(id) => setSheet({ id })} onReplace={openReplace} onChanged={changed} />
+          onOpen={(id) => setSheet({ id })} onReplace={openReplace} onBackup={openBackup} onChanged={changed} />
       )}
 
       <section aria-label={tr('Sources')} className="space-y-4">
@@ -171,6 +184,8 @@ export function SourcesPanel() {
         {view === 'yours' ? (
           <YourSources overview={overview} failed={overviewFailed} evidence={evidence} onRetry={() => void refetchOverview()}
             onOpen={(id) => setSheet({ id })} onChanged={changed} onAdd={() => setView('add')} />
+        ) : view === 'languages' ? (
+          <SourceLanguages overview={overview} ready={ready} onChanged={changed} onExtensionLanguages={() => setAside('langs')} />
         ) : (
           <AddSources ready={ready} overview={overview} actions={actions} repos={repos?.content} onChanged={changed}
             onOpen={(pkg) => setSheet({ pkg })} onRepos={() => setAside('repos')} />
@@ -180,8 +195,8 @@ export function SourcesPanel() {
       {sheet && !lostSettings && !lostSource && (
         <OnBody>
           <SourceSheet target={sheet} overview={overview} evidence={evidence} testMs={adminRows?.testMs} status={status} actions={actions}
-            installed={installed} hiddenLangs={srcs?.hiddenLangs ?? []} onClose={closeSheet} onReplace={openReplace}
-            onLanguages={() => { closeSheet(); setAside('langs'); }} onChanged={changed} />
+            installed={installed} hiddenLangs={srcs?.hiddenLangs ?? []} onClose={closeSheet} onReplace={openReplace} onBackup={openBackup}
+            onLanguages={() => { closeSheet(); setAside('langs'); }} onSourceLanguages={() => { closeSheet(); setView('languages'); }} onChanged={changed} />
         </OnBody>
       )}
       {sheet && lostSettings && 'id' in sheet && (
@@ -193,6 +208,7 @@ export function SourcesPanel() {
             onClose={() => setReplacing(null)} onResults={() => { setReplacing(null); setAside('results'); }} />
         </OnBody>
       )}
+      {backing && <BackupStartDialog sourceId={backing.id} name={backing.name} onStart={startBackup} onClose={() => setBacking(null)} />}
       {aside === 'results' && <FindResultsSheet onClose={() => setAside(null)} poll={false} />}
       {aside === 'langs' && <OnBody><LanguagesSheet onClose={() => setAside(null)} /></OnBody>}
       {aside === 'repos' && <OnBody><ReposSheet repos={repos?.content ?? []} onClose={() => setAside(null)} /></OnBody>}
@@ -216,7 +232,7 @@ function AttentionRow({ lead, title, tag, line, hook, onOpen, children }: {
         {/* A sentence wraps on a phone, where "1 extension has an update" was cut to "1 extension has …". */}
         <span className="flex min-w-0 items-center gap-1.5">
           <span className="min-w-0 break-words text-sm font-medium text-fog-100">{title}</span>
-          {tag && <span className="shrink-0 rounded-[4px] bg-ink-800 px-1.5 text-[10px] font-semibold leading-4 text-fog-400">{tag}</span>}
+          {tag && <span className="shrink-0 rounded-[4px] bg-ink-800 px-1.5 text-xs font-semibold leading-4 text-fog-400">{tag}</span>}
         </span>
         <span className="mt-0.5 block text-[12px] leading-snug text-fog-500">{line}</span>
       </span>
@@ -248,13 +264,14 @@ function Names({ names }: { names: string[] }) {
   return <>{names.map((n, i) => <span key={`${n}-${i}`}>{i > 0 && sep}<bdi>{n}</bdi></span>)}</>;
 }
 
-export function Attention({ overview, evidence, installed, actions, onOpen, onReplace, onChanged }: {
+export function Attention({ overview, evidence, installed, actions, onOpen, onReplace, onBackup, onChanged }: {
   overview: SourcesOverview;
   evidence: ReadonlyMap<string, SourceEvidenceRow>;
   installed: ReturnType<typeof installedList>;
   actions: ReturnType<typeof useExtensionActions>;
   onOpen: (id: string) => void;
   onReplace: (s: OverviewSource) => void;
+  onBackup: (s: OverviewSource) => void;
   onChanged: () => Promise<unknown>;
 }) {
   const a = overview.attention;
@@ -266,7 +283,7 @@ export function Attention({ overview, evidence, installed, actions, onOpen, onRe
   return (
     <section aria-label={tr('Needs attention')} data-sources-attention
       className="card relative overflow-hidden rounded-2xl border-amber-500/30 bg-linear-to-b from-amber-500/[0.06] to-ink-850/70">
-      <h3 className="px-4 pt-3 text-[11px] font-semibold uppercase tracking-[0.12em] text-amber-300 rtl:tracking-normal">
+      <h3 className="px-4 pt-3 text-xs font-semibold uppercase tracking-[0.12em] text-amber-300 rtl:tracking-normal">
         {tr('Needs attention')}<span className="ms-2 tabular-nums">{numberText(n)}</span>
       </h3>
       <ul className="divide-y divide-ink-800/70">
@@ -278,7 +295,8 @@ export function Attention({ overview, evidence, installed, actions, onOpen, onRe
               lead={<SourceTile id={s.id} name={s.name} icon={s.icon} tone="warn" size={40} />}
               title={<bdi dir="auto">{s.name}</bdi>} tag={kindLabel(s.kind)}
               line={<><span className="font-medium text-amber-300">{why}</span>{rest.map((r) => <span key={r}> · {r}</span>)}</>}>
-              <button type="button" onClick={() => onReplace(s)} className="btn-key btn-key-primary" data-sources-replace={s.id}>{tr('Replace')}</button>
+              <button type="button" onClick={() => onBackup(s)} aria-label={`${tr('Add backups')}: ${s.name}`} className="btn-key" data-sources-backup={s.id}>{tr('Add backups')}</button>
+              <button type="button" onClick={() => onReplace(s)} aria-label={`${tr('Replace')}: ${s.name}`} className="btn-key btn-key-primary" data-sources-replace={s.id}>{tr('Replace')}</button>
             </AttentionRow>
           );
         })}
@@ -290,7 +308,7 @@ export function Attention({ overview, evidence, installed, actions, onOpen, onRe
             title={updatesTitle(a.updates)}
             line={updating.length ? <Names names={updating.map((e) => e.name)} /> : null}>
             {a.updates === 1 && updating.length === 1 ? (
-              <button type="button" onClick={() => void actions.act(updating[0], 'update')} disabled={!!actions.busy[updating[0].pkgName]} data-ext-update
+              <button type="button" onClick={() => void actions.act(updating[0], 'update')} disabled={!!actions.busy[updating[0].pkgName]} aria-label={`${tr('Update')}: ${updating[0].name}`} data-ext-update
                 className={`btn-key border-amber-500/35 bg-amber-500/10 text-amber-300 hover:border-amber-400/70 hover:text-amber-200 ${busyKey(actions.busy[updating[0].pkgName] === 'update')}`}>
                 {actions.busy[updating[0].pkgName] === 'update' ? <Busy tone="amber">{tr('Updating…')}</Busy> : tr('Update')}
               </button>
@@ -372,7 +390,7 @@ function TurnOffAll({ ids, names, onChanged }: { ids: string[]; names: string[];
 function ViewTabs({ view, onView, count }: { view: SourcesView; onView: (v: SourcesView) => void; count?: number }) {
   const plain = useReduceEffects();
   const still = useReducedMotion();
-  const tabs: Array<[SourcesView, string, number | undefined]> = [['yours', tr('Your sources'), count], ['add', tr('Add sources'), undefined]];
+  const tabs: Array<[SourcesView, string, number | undefined]> = [['yours', tr('Your sources'), count], ['add', tr('Add sources'), undefined], ['languages', tr('Languages'), undefined]];
   return (
     <div role="tablist" aria-label={tr('Sources')} className="flex items-end gap-5 sm:gap-6">
       {tabs.map(([v, label, n]) => {
@@ -437,7 +455,7 @@ function TestAllKey({ checking, onPress }: { checking: boolean; onPress: () => v
   const label = checking ? tr('Testing…') : tr('Test all');
   return (
     <button type="button" onClick={onPress} disabled={checking} aria-label={label} title={label} data-source-check-all
-      className={`btn-key w-8 px-0 sm:w-auto sm:px-3 ${busyKey(checking)}`}>
+      className={`btn-key w-8 pointer-coarse:w-10 px-0 sm:w-auto sm:px-3 ${busyKey(checking)}`}>
       {checking ? <Busy><span className="hidden sm:inline">{label}</span></Busy>
         : <><IcRefresh aria-hidden width={14} height={14} /><span className="hidden sm:inline">{label}</span></>}
     </button>
@@ -474,7 +492,7 @@ export function YourSources({ overview, failed, evidence, onRetry, onOpen, onCha
   if (!overview) {
     return failed ? (
       <div className="card px-4 py-6 text-center" data-sources-error>
-        <p className="text-sm font-medium text-fog-100">{tr('Could not read your sources')}</p>
+        <p role="alert" className="text-sm font-medium text-fog-100">{tr('Could not read your sources')}</p>
         <button type="button" onClick={onRetry} className="btn-key mt-3">{tr('Try again')}</button>
       </div>
     ) : (
@@ -507,19 +525,44 @@ export function YourSources({ overview, failed, evidence, onRetry, onOpen, onCha
       {on.length > 0 && <ul className="card grad-border divide-y divide-ink-800/70 overflow-hidden rounded-2xl" data-sources-list>{on.map(row)}</ul>}
       {off.length > 0 && <Fold kind="off" title={tr('Switched off')} n={off.length}>{off.map(row)}</Fold>}
       {/* v0.82.0: the backup extensions Uchiyomi added by itself to finish downloads, apart from the sources you added. */}
-      {backups.length > 0 && <Fold kind="backups" title={tr('Added by Uchiyomi')} n={backups.length}>{backups.map(row)}</Fold>}
+      {backups.length > 0 && <Fold kind="backups" title={tr('Added by Uchiyomi')} n={backups.length} action={<KeepAllKey onChanged={onChanged} />}>{backups.map(row)}</Fold>}
     </div>
   );
 }
 
+/**
+ * "Keep all" on the backups fold (fork): every backup extension Uchiyomi added by itself becomes the admin's -- in Discover, and never
+ * removed for being unused -- in one press (POST /api/admin/extensions/backups/keep-all, the Keep of each, one reload).
+ */
+function KeepAllKey({ onChanged }: { onChanged: () => Promise<unknown> }) {
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  return (
+    <button type="button" disabled={busy} data-keep-all-backups className="btn-key disabled:opacity-50"
+      title={tr('Make every extension Uchiyomi added by itself yours: shown in Discover and never removed for being unused.')}
+      onClick={async () => {
+        setBusy(true);
+        try {
+          const r = await api<{ kept: number }>('/api/admin/extensions/backups/keep-all', { method: 'POST' });
+          toast(r.kept === 1 ? tr('Kept 1 extension') : tr('Kept {n} extensions', { n: r.kept }), 'success');
+          await onChanged();
+        } catch (e) { toast(msgOf(e, tr('Could not keep them')), 'error'); }
+        setBusy(false);
+      }}>
+      {busy ? tr('Working…') : tr('Keep all')}
+    </button>
+  );
+}
+
 /** A fold under the list -- the switched-off sources, the backup extensions' -- closed until opened, its count beside its name. */
-function Fold({ kind, title, n, children }: { kind: 'off' | 'backups'; title: string; n: number; children: ReactNode }) {
+function Fold({ kind, title, n, action, children }: { kind: 'off' | 'backups'; title: string; n: number; action?: ReactNode; children: ReactNode }) {
   const [open, setOpen] = useState(false);
   const plain = useReduceEffects();
   return (
     <section data-sources-fold={kind} className="card overflow-hidden rounded-2xl">
+      <div className="flex items-center">
       <button type="button" aria-expanded={open} aria-controls={`sources-${kind}`} onClick={() => setOpen(!open)}
-        className="flex w-full min-w-0 items-center gap-3 px-4 py-3 text-start text-sm text-fog-300 hover:text-fog-100">
+        className="flex w-full min-w-0 flex-1 items-center gap-3 px-4 py-3 text-start text-sm text-fog-300 hover:text-fog-100">
         <span className="min-w-0 flex-1">{title}<span className="ms-2 tabular-nums text-fog-500">{numberText(n)}</span></span>
         <span className="flex shrink-0 items-center gap-1 text-xs text-fog-500">
           {open ? tr('Hide') : tr('Show')}
@@ -529,6 +572,8 @@ function Fold({ kind, title, n, children }: { kind: 'off' | 'backups'; title: st
           </span>
         </span>
       </button>
+      {action && <div className="shrink-0 pe-3">{action}</div>}
+      </div>
       {open && <ul id={`sources-${kind}`} className="divide-y divide-ink-800/70 border-t border-ink-800/60">{children}</ul>}
     </section>
   );
@@ -563,7 +608,7 @@ function SourceRow({ s, since, action, onOpen, onChanged }: {
         <span className="min-w-0 flex-1">
           <span className="flex min-w-0 items-center gap-1.5">
             <bdi dir="auto" className="truncate text-sm font-medium text-fog-100">{s.name}</bdi>
-            <span className="shrink-0 rounded-[4px] bg-ink-800 px-1.5 text-[10px] font-semibold leading-4 text-fog-400" data-source-kind={s.kind}>{kindLabel(s.kind)}</span>
+            <span className="shrink-0 rounded-[4px] bg-ink-800 px-1.5 text-xs font-semibold leading-4 text-fog-400" data-source-kind={s.kind}>{kindLabel(s.kind)}</span>
           </span>
           <span className="mt-0.5 block text-[12px] leading-snug text-fog-500" data-source-line>
             <span className={WORD[says.tone] ?? TONE_TEXT.info}>{says.word}</span>
@@ -574,7 +619,7 @@ function SourceRow({ s, since, action, onOpen, onChanged }: {
         {!action && <IcChevronRight aria-hidden width={16} height={16} className="shrink-0 text-fog-600 rtl:-scale-x-100" />}
       </button>
       {action === 'turn-on' && (
-        <button type="button" onClick={() => void turnOn()} disabled={busy} className={`btn-key btn-key-accent relative ${busyKey(busy)}`} data-sources-turn-on={s.id}>
+        <button type="button" onClick={() => void turnOn()} disabled={busy} aria-label={`${tr('Turn on')}: ${s.name}`} className={`btn-key btn-key-accent relative ${busyKey(busy)}`} data-sources-turn-on={s.id}>
           {busy ? <Busy>{tr('Turning on…')}</Busy> : tr('Turn on')}
         </button>
       )}
@@ -599,20 +644,44 @@ function AddSources({ ready, overview, actions, repos, onChanged, onOpen, onRepo
           anything after it could never be reached. */}
       <div className="card grad-border divide-y divide-ink-800/70 rounded-2xl px-4">
         <AddSite onAdded={onChanged} />
-        <MangadexLanguages sources={(overview?.sources ?? []).filter((s) => s.kind === 'mangadex')} onSaved={() => void onChanged()} />
-        <div className="py-1"><UnstatedLanguageRow /></div>
-        <div className="py-1">
-          <LinkRow href="/admin/import/" label={tr('Import a list')}
-            help={tr('A Mihon or Tachiyomi backup, a public MangaDex list, or pasted titles: you review every match before anything is added.')} />
-        </div>
         <div className="py-1"><SourcePacksRow onDone={onChanged} /></div>
       </div>
       <section aria-label={tr('Extensions')} className="space-y-3">
-        <h3 className="px-0.5 text-[11px] font-semibold uppercase tracking-wider text-fog-500 rtl:tracking-normal">{tr('Extensions')}</h3>
+        <h3 className="px-0.5 text-xs font-semibold uppercase tracking-wider text-fog-500 rtl:tracking-normal">{tr('Extensions')}</h3>
         {ready
           ? <BrowseView actions={actions} repos={repos} adult={adult} onAdult={setAdult} onOpen={onOpen} onRepos={onRepos} />
           : <p className="text-[12px] text-fog-500" data-sources-no-engine>{tr('Extensions appear here once the extension engine is running.')}</p>}
       </section>
+    </div>
+  );
+}
+
+/**
+ * Languages (2026-12-02): which languages MangaDex is a source in, which language the sites that do not say are in, and the
+ * way to the extensions' languages -- the three were spread over Add sources, Downloads and a MangaDex source's sheet,
+ * which now link here.
+ */
+function SourceLanguages({ overview, ready, onChanged, onExtensionLanguages }: {
+  overview: SourcesOverview | undefined;
+  ready: boolean;
+  onChanged: () => Promise<unknown>;
+  onExtensionLanguages: () => void;
+}) {
+  return (
+    <div className="card grad-border divide-y divide-ink-800/70 rounded-2xl px-4" data-sources-languages>
+      <div className="py-3">
+        <h3 className="text-sm text-fog-100">{tr('MangaDex languages')}</h3>
+        <p className="mb-2 max-w-prose text-xs leading-relaxed text-fog-500">{tr('The languages MangaDex is a source in. Each one switched on is a source series can follow.')}</p>
+        <MangadexLanguages open sources={(overview?.sources ?? []).filter((s) => s.kind === 'mangadex')} onSaved={() => void onChanged()} />
+      </div>
+      <div className="py-1"><UnstatedLanguageRow /></div>
+      {ready && (
+        <div className="py-1">
+          <Row label={tr('Extension languages')} help={tr('Which languages your installed extensions show their sources in.')}>
+            <button type="button" onClick={onExtensionLanguages} className="btn-key" data-sources-ext-languages>{tr('Choose')}</button>
+          </Row>
+        </div>
+      )}
     </div>
   );
 }
@@ -636,7 +705,7 @@ function SourcePacksRow({ onDone }: { onDone: () => Promise<unknown> }) {
   };
   return (
     <Row label={tr('Source packs')}
-      help={tr('Mount a compiled source pack at the server’s {dir}, then reload: it is picked up with no restart.', { dir: 'SOURCES_DIR' })}>
+      help={tr('Put a compiled source pack in the server’s {dir} folder, then press Reload sources. No restart is needed.', { dir: 'SOURCES_DIR' })}>
       <button type="button" onClick={() => void reload()} disabled={reloading} className={`btn-key ${busyKey(reloading)}`} data-sources-reload>
         {reloading ? <Busy tone="muted">{tr('Reloading…')}</Busy> : tr('Reload sources')}
       </button>
@@ -687,12 +756,12 @@ function AddSite({ onAdded }: { onAdded: () => Promise<unknown> }) {
         {/* 32 px to tap; the negative margins keep the heading's line as tall as its words. */}
         <button type="button" onClick={() => setHelp(!help)} aria-expanded={help} aria-controls="sources-add-site-help" aria-label={tr('About adding a site')}
           className="-my-1.5 grid h-8 w-8 place-items-center rounded-full text-fog-500 transition hover:text-fog-200" data-sources-add-site-help>
-          <IcInfo width={14} height={14} />
+          <IcInfo aria-hidden width={14} height={14} />
         </button>
       </div>
       {help && (
-        <p id="sources-add-site-help" className="mt-1 max-w-prose text-[11px] leading-relaxed text-fog-500">
-          {tr('Paste a site’s homepage address: its engine is found by itself, or pick it. Works for sites on the Madara, MangaThemesia or Manganato engines, at once and with no restart.')}
+        <p id="sources-add-site-help" className="mt-1 max-w-prose text-xs leading-relaxed text-fog-500">
+          {tr('Paste the site’s homepage address. Uchiyomi finds its engine, or you can pick it. Works with Madara, MangaThemesia and Manganato sites, straight away and with no restart.')}
         </p>
       )}
       <form className="mt-2 flex flex-wrap gap-2" onSubmit={(e) => { e.preventDefault(); void add(); }}>
@@ -702,8 +771,8 @@ function AddSite({ onAdded }: { onAdded: () => Promise<unknown> }) {
           <option value="mangathemesia">{tr('MangaThemesia')}</option>
           <option value="manganato">{tr('Manganato')}</option>
         </select>
-        <input value={name} onChange={(e) => setName(e.target.value)} placeholder={tr('Name')} aria-label={tr('Name')} className="field min-w-[110px] flex-1" />
-        <input value={base} onChange={(e) => setBase(e.target.value)} placeholder="https://site.com" aria-label={tr('Address')} dir="ltr"
+        <input value={name} onChange={(e) => setName(e.target.value)} placeholder={tr('Name')} aria-label={tr('Name')} autoComplete="off" className="field min-w-[110px] flex-1" />
+        <input value={base} onChange={(e) => setBase(e.target.value)} placeholder="https://site.com" aria-label={tr('Address')} dir="ltr" type="url" inputMode="url" autoComplete="off"
           autoCapitalize="none" autoCorrect="off" spellCheck={false} className="field min-w-[170px] flex-[2]" />
         <button type="submit" disabled={adding || !name.trim() || !base.trim()} className={`btn-key ${busyKey(adding)}`} data-sources-add-site-go>
           {adding ? <Busy tone="muted">{tr('Adding…')}</Busy> : tr('Add')}
@@ -711,7 +780,7 @@ function AddSite({ onAdded }: { onAdded: () => Promise<unknown> }) {
       </form>
       {smoke && (
         <div className={`mt-2.5 rounded-xl border p-2.5 ${smoke.res.ok ? 'border-emerald-600/30 bg-emerald-600/10' : 'border-amber-600/30 bg-amber-600/10'}`} data-sources-add-site-smoke>
-          <p className="mb-1.5 text-[11px] font-semibold text-fog-300">
+          <p className="mb-1.5 text-xs font-semibold text-fog-300">
             {smoke.res.ok ? tr('{name} works: search, chapters and pages all answered', { name: `⁨${smoke.name}⁩` })
               : smoke.res.timedOut ? tr('{name}: the check ran out of time, so the site may be slow or protected. It was added anyway.', { name: `⁨${smoke.name}⁩` })
               : tr('{name}: some checks failed, so this site may only partly work', { name: `⁨${smoke.name}⁩` })}

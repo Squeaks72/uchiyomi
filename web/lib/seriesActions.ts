@@ -10,12 +10,17 @@
 // More is a menu from lg up (components/ContextMenu.tsx) and a sheet below (components/SeriesKeys.tsx): both draw these
 // groups, in this order.
 import { t as tr } from './i18n';
+import { archiveWhy } from './archive';
 
 export type SeriesActionId =
   | 'notes' | 'markAllRead' | 'markAllUnread'
   | 'findMissing' | 'hidden' | 'archive' | 'checkNew' | 'upload'
   | 'copyLink' | 'openTab'
-  | 'edit' | 'cover' | 'move' | 'newBanner' | 'rename' | 'remove';
+  | 'edit' | 'cover' | 'move' | 'newBanner' | 'rename' | 'remove'
+  // The fork's: the other sources' cull.
+  | 'cull'
+  // Panel detection's review (components/PanelReview.tsx).
+  | 'panels';
 
 export type SeriesActionGroupId = 'reading' | 'chapters' | 'share' | 'admin';
 
@@ -30,6 +35,8 @@ export interface SeriesAction {
    * keys had under the cover.
    */
   hook?: string;
+  /** A line saying what the item is for (Archive slowly: never hits a source with a burst), under it in the sheet, a tooltip in the menu. */
+  why?: string;
   /** Shown, not hidden, while the server cannot be reached: greyed, as a series card's menu does it. */
   disabled?: boolean;
 }
@@ -54,6 +61,8 @@ export interface SeriesActionsInput {
   /** `series.folder`, sent to admins only: Rename folder. */
   hasFolder: boolean;
   offline?: boolean;
+  /** Fork: chapters from sources other than the primary one exist (Remove chapters from other sources). */
+  hasForeign?: boolean;
   /** `series.hiddenChapters`, sent to admins only (#240): how many chapter numbers are hidden, for Show hidden chapters. */
   hiddenChapters?: number;
   /**
@@ -66,15 +75,15 @@ export interface SeriesActionsInput {
 }
 
 /**
- * The notes door's words: how many saved pages, else how many notes, else "Add a note" -- it is never a door to an empty
- * page, since that page is where the series' first note is written. Neutral until the counts arrive: they are asked for
- * only when More opens (two requests every visit, for a line most visits never look at).
+ * The Moments door's words (2026-12-02): "Moments (n)" -- every saved page, starred chapter and note of this series
+ * together, since the Moments page shows all three -- else "Add a note" when there is none, since that page is where the
+ * series' first note is written. Plain "Moments" until the counts arrive: they are asked for only when More opens. It
+ * said "N saved pages" before, counting starred chapters as pages and leaving notes out whenever there was one.
  */
 export function notesLabel(counts: { moments: number; notes: number } | null | undefined): string {
-  if (!counts) return tr('Notes and saved pages');
-  if (counts.moments > 0) return counts.moments === 1 ? tr('1 saved page') : tr('{n} saved pages', { n: counts.moments });
-  if (counts.notes > 0) return counts.notes === 1 ? tr('1 note') : tr('{n} notes', { n: counts.notes });
-  return tr('Add a note');
+  if (!counts) return tr('Moments');
+  const n = counts.moments + counts.notes;
+  return n > 0 ? tr('Moments ({n})', { n }) : tr('Add a note');
 }
 
 /** More's groups for this viewer, each with its items in order; a group with nothing in it is left out. */
@@ -111,9 +120,12 @@ export function seriesActionGroups(x: SeriesActionsInput): SeriesActionGroup[] {
     { id: 'cover' as const, label: tr('Change cover'), hook: 'change-cover', disabled: offline },
     // Files it under another library (the Library's Select mode does the same for many): nothing on disk moves.
     { id: 'move' as const, label: tr('Move library'), hook: 'move-library', disabled: offline },
+    // Finding the panels of a series' pages with a neural network, and reviewing what it found (components/PanelReview.tsx).
+    { id: 'panels' as const, label: tr('Panel detection'), hook: 'panel-detection', disabled: offline },
     // Only while the hero is an automatic one: a real banner is changed in Edit details, and Shuffle answers 409 for it.
     ...(x.autoHero ? [{ id: 'newBanner' as const, label: tr('New banner'), hook: 'new-banner', disabled: offline }] : []),
     ...(x.hasFolder ? [{ id: 'rename' as const, label: tr('Rename folder'), disabled: offline }] : []),
+    ...(x.hasForeign ? [{ id: 'cull' as const, label: tr('Remove chapters from other sources…'), hook: 'cull-sources-open', danger: true, disabled: offline }] : []),
     { id: 'remove', label: tr('Remove from library'), danger: true, hook: 'remove-series', disabled: offline },
   ] : [];
   const groups: SeriesActionGroup[] = [

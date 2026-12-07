@@ -97,7 +97,7 @@ test('the add dialog wires the switch into the request, the counts and the other
   // Reintroduce by dropping `numbering` from the add body: the switch is shown and ignored.
   // (#117's "Archive the rest slowly" rides after it, pinned in addSeriesDialog.test.ts.)
   // (v0.52.0's language edition rides after those, pinned in addSeriesDialog.test.ts.)
-  assert.match(src, /json: \{\s*source: picked\.source, sourceId: picked\.sourceId, chapterCount, chapterFrom, autoUpdate, force, alsoFollow: alsoFollowBody, numbering,\s*\.\.\.\(!edSeed \? \{ visibility: contentScope\.visibility \} : \{\}\),(?:\s*\.\.\.\(archiving \? \{ archive: true \} : \{\}\),?)?(?:\s*\.\.\.\(editionBody \? \{ edition: editionBody \} : \{\}\),?)?\s*\}/,
+  assert.match(src, /json: \{\s*source: picked\.source, sourceId: picked\.sourceId, chapterCount, chapterFrom, autoUpdate, force, alsoFollow: alsoFollowBody, numbering,\s*\.\.\.\(!edSeed \? \{ visibility: contentScope\.visibility \} : \{\}\),(?:\s*\.\.\.\(!edSeed && contentScope\.visibility === 'shared' && libraryId \? \{ libraryId \} : \{\}\),)?(?:\s*\.\.\.\(archiving \? \{ archive: true \} : \{\}\),?)?(?:\s*\.\.\.\(editionBody \? \{ edition: editionBody \} : \{\}\),?)?\s*\}/,
     'the add body does not carry the numbering');
   assert.match(src, /const numbering = view\?\.send \?\? 'auto';/);
   assert.match(src, /const view = detail \? addNumberingView\(detail, flipNumbering\) : null;/, 'the counts do not follow the switch');
@@ -111,8 +111,8 @@ test('the add dialog wires the switch into the request, the counts and the other
   assert.match(src, /const flipNumbering = !!pickKey && flippedFor === pickKey;/, 'the switch outlives the source it was flipped on');
   // Other sources cannot line up with posts numbered 1..K: no switch, one line, and nothing sent.
   assert.match(src, /mayFollow && others\.length > 0 && view\?\.posting && \(/, 'no reason is given for hiding the other sources');
-  assert.match(src, /mayFollow && others\.length > 0 && !view\?\.posting && \(\s*<div className="mt-3" data-also-follow>/, 'the also-follow switch shows under posting order');
-  assert.match(src, /alsoFollow && others\.length && !view\?\.posting \?/, 'candidates are still sent under posting order');
+  assert.doesNotMatch(src, /data-also-follow>/, 'the also-follow switch is back (removed 2026-11-18)');
+  assert.match(src, /const alsoFollowBody = undefined as Array<\{ source: string; sourceId: string \}> \| undefined;/, 'candidates are sent again');
 });
 
 test('the series page\'s notice says what was done or what waits, and to whom', () => {
@@ -288,7 +288,7 @@ test('the versions sheet shows each copy\'s own title, and says when copies are 
     'two groups naming one chapter differently are versions');
   const sheet = code(read('components/ChapterVersionsSheet.tsx'));
   assert.match(sheet, /const titled = copyTitlesDiffer\(rows\);/);
-  assert.match(sheet, /\{titled && <span dir="auto" className="block truncate text-sm text-fog-100" data-copy-title>\{c\.title\?\.trim\(\) \|\| '—'\}<\/span>\}/,
+  assert.match(sheet, /\{titled && <span id=\{`\$\{rowId\}-\$\{i\}`\} dir="auto" className="block truncate text-sm text-fog-100" data-copy-title>\{c\.title\?\.trim\(\) \|\| '—'\}<\/span>\}/,
     'the copy\'s title is not its first line');
   assert.match(sheet, /\{sharing && \(/);
 });

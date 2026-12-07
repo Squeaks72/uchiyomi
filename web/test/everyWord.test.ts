@@ -382,12 +382,12 @@ test('every toast, refusal fallback and sign-in error is said through tr()', () 
   }
   assert.deepEqual(bare, [], `says English: ${bare.join(' | ')}`);
   // The walk reaches the calls it is about: one of each, from this release's own.
-  const updates = stripComments(read('app/updates/page.tsx'));
-  assert.ok(callArgs(updates, 'toast').some((c) => c.args[0] === "tr('All caught up')"), 'the toast scan does not reach Updates');
+  const updates = stripComments(read('components/UpdatesPopover.tsx'));
+  assert.ok(callArgs(updates, 'toast').some((c) => c.args[0] === "tr('Cleared. The chapters are still unread.')"), 'the toast scan does not reach Updates');
 });
 
 /** Placeholders that are examples of what to type, never words: a URL, an address, a Home Assistant service. */
-const EXAMPLE = /^(https?:\/\/|notify\.)/;
+const EXAMPLE = /^(https?:\/\/|smtps?:\/\/|notify\.)/; // smtps?: the fork's email target
 /** Attributes that show or say words. `label`, `sub`, `help` and `body` are this app's own components'. */
 const UI_ATTRS = ['aria-label', 'title', 'placeholder', 'alt', 'confirmLabel', 'label', 'sub', 'body', 'description', 'help', 'hint'];
 

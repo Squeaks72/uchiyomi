@@ -61,6 +61,21 @@ CREATE TABLE IF NOT EXISTS collection_items (
   PRIMARY KEY (collection_id, series_id)
 );
 
+ALTER TABLE collections ADD COLUMN IF NOT EXISTS description text;
+
+-- Titles on a list that the library does not hold yet ("save for later"). Keyed by the normalised title, the one
+-- thing every discover card has; they move into collection_items when the library gains the title.
+CREATE TABLE IF NOT EXISTS collection_wants (
+  collection_id uuid NOT NULL REFERENCES collections(id) ON DELETE CASCADE,
+  title_key     text NOT NULL,
+  title         text NOT NULL,
+  cover_url     text,
+  position      int  NOT NULL DEFAULT 0,
+  created_at    timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (collection_id, title_key)
+);
+ALTER TABLE collection_wants ADD COLUMN IF NOT EXISTS sources jsonb;
+
 CREATE TABLE IF NOT EXISTS ratings (
   user_id    uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   series_id  text NOT NULL,
@@ -868,6 +883,8 @@ ALTER TABLE libraries ADD COLUMN IF NOT EXISTS age_rating int;
 -- Per-library privacy boundary for implicit AniList enrichment (#168). Existing and rollback-created libraries keep
 -- the historical behaviour; switching it off never clears art, tracker links, direction or type already learned.
 ALTER TABLE libraries ADD COLUMN IF NOT EXISTS anilist_lookup boolean NOT NULL DEFAULT true;
+-- Whether the library view starts with this library selected. The default library ignores it (always visible).
+ALTER TABLE libraries ADD COLUMN IF NOT EXISTS default_visible boolean NOT NULL DEFAULT true;
 
 -- Reading defaults for the whole library (mode, theme, spread, direction); null = none, the reader's own apply.
 ALTER TABLE libraries ADD COLUMN IF NOT EXISTS reader_prefs jsonb;
@@ -988,6 +1005,34 @@ CREATE TABLE IF NOT EXISTS page_hashes (
   PRIMARY KEY (book_id, page)
 );
 CREATE INDEX IF NOT EXISTS page_hashes_hash_idx ON page_hashes (hash);
+
+-- Panel detection (lib/panelJob.ts): where the panels of a comic page are, found by a neural network on the server so the reader
+-- can frame one at a time (Reader -> Panel view). One row per page, PLUS a page-0 row that is the chapter's "looked at" mark, as
+-- page_hashes has (a chapter with nothing found is otherwise indistinguishable from one never visited).
+--   candidates  what each tier found: {"fast": {"boxes": [[x,y,w,h], ...]}, "careful": {...}}, boxes as page fractions in left-to-right
+--               reading order. Kept side by side so "try harder" ADDS an answer and a person can choose between them.
+--   chosen      the tier shown to readers (null: none yet);  rejected  a person said no to every one -- the page is read whole
+--   text_h      the height of the page's lettering as a share of its width: how legible the page is on a given screen
+--   ver         lib/panelDetect.ts PANEL_VERSION: a page found under another is found again
+-- Derived data like page_hashes, so it CASCADEs with its chapter. Additive: older servers ignore it all.
+CREATE TABLE IF NOT EXISTS page_panels (
+  book_id     text NOT NULL REFERENCES lib_books(id) ON DELETE CASCADE,
+  page        int  NOT NULL CHECK (page >= 0),
+  width       int,
+  height      int,
+  candidates  jsonb NOT NULL DEFAULT '{}'::jsonb,
+  chosen      text,
+  rejected    boolean NOT NULL DEFAULT false,
+  text_h      real,
+  ver         int  NOT NULL DEFAULT 1,
+  detected_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (book_id, page)
+);
+ALTER TABLE server_settings ADD COLUMN IF NOT EXISTS panels_nightly   boolean NOT NULL DEFAULT false;
+ALTER TABLE server_settings ADD COLUMN IF NOT EXISTS panels_on_import boolean NOT NULL DEFAULT false;
+ALTER TABLE server_settings ADD COLUMN IF NOT EXISTS panels_tier      text    NOT NULL DEFAULT 'fast';
+ALTER TABLE server_settings ADD COLUMN IF NOT EXISTS panels_hour      int     NOT NULL DEFAULT 5;
+ALTER TABLE server_settings ADD COLUMN IF NOT EXISTS panels_last_run  timestamptz;
 
 -- #354: absent means disabled. A series rule overrides its source rule, including an explicit false.
 CREATE TABLE IF NOT EXISTS source_page_rules (
@@ -1260,6 +1305,15 @@ ALTER TABLE lib_series      ADD COLUMN IF NOT EXISTS source_prefs jsonb;
 ALTER TABLE server_settings ADD COLUMN IF NOT EXISTS group_upgrade boolean NOT NULL DEFAULT false;
 ALTER TABLE lib_books ADD COLUMN IF NOT EXISTS picked_at timestamptz;
 ALTER TABLE lib_books ADD COLUMN IF NOT EXISTS upgrade_tried_at timestamptz;
+
+-- Revised chapters (lib/repair.ts stepRevisions): a scanlator re-uploads or edits a chapter after the first post. ON by
+-- default (revision_update); rev_published_at / rev_pages are what the source listed for the copy on disk, stamped the
+-- first time the step sees the book (a restamp clears them), so a later change in the listing is a revision.
+-- revised_tried_at spaces out a chapter whose replacement failed.
+ALTER TABLE server_settings ADD COLUMN IF NOT EXISTS revision_update boolean NOT NULL DEFAULT true;
+ALTER TABLE lib_books ADD COLUMN IF NOT EXISTS rev_published_at timestamptz;
+ALTER TABLE lib_books ADD COLUMN IF NOT EXISTS rev_pages int;
+ALTER TABLE lib_books ADD COLUMN IF NOT EXISTS revised_tried_at timestamptz;
 
 -- v0.47.0: chapter names borrowed from another source (lib/borrowNames.ts, #85), the repair's seventh step. Off
 -- by default for the server; a series' own switch is NULL to follow it. name_donor remembers the source whose
@@ -1616,6 +1670,9 @@ ALTER TABLE lib_series       ADD COLUMN IF NOT EXISTS series_type_from text;
 ALTER TABLE lib_series       ADD COLUMN IF NOT EXISTS hide_notices     boolean;
 ALTER TABLE series_overrides ADD COLUMN IF NOT EXISTS series_type      text;
 ALTER TABLE server_settings  ADD COLUMN IF NOT EXISTS hide_notice_types jsonb NOT NULL DEFAULT '[]'::jsonb;
+-- Whether the shipped default (hide short fractional chapters, every type) has been applied once: lib/noticeSettings.ts
+-- applyNoticeDefault, at boot. After that the admin's switches are never touched, an empty list included.
+ALTER TABLE server_settings  ADD COLUMN IF NOT EXISTS notice_default_applied boolean NOT NULL DEFAULT false;
 -- The chapters whose file number has a fraction, by series: the few rows a notice can be among (lib/noticeChapters.ts
 -- mayBeNotice, hiddenBookCount), so the hidden counts and the read-progress roll-ups do not visit every chapter of
 -- the library while a switch is on (about 1,800 of 48,000 on the owner's). Partial and small; nothing else reads it.
@@ -1673,6 +1730,15 @@ ALTER TABLE series_trackers ADD COLUMN IF NOT EXISTS checked_at timestamptz;
 ALTER TABLE series_art      ADD COLUMN IF NOT EXISTS checked_at timestamptz;
 ALTER TABLE server_settings ADD COLUMN IF NOT EXISTS match_check_last_run    timestamptz;
 ALTER TABLE server_settings ADD COLUMN IF NOT EXISTS match_check_last_result jsonb;
+-- The English, romanised and Japanese titles of a series' linked AniList entry, shown on the series page
+-- (lib/otherTitles.ts). One row per series; a row with all three NULL records an answer with no names, asked again later.
+CREATE TABLE IF NOT EXISTS series_other_titles (
+  series_id  text PRIMARY KEY REFERENCES lib_series(id) ON DELETE CASCADE,
+  english    text,
+  romaji     text,
+  native     text,
+  fetched_at timestamptz NOT NULL DEFAULT now()
+);
 --
 -- (#150) The file a scan last read a series' ComicInfo from -- its first chapter archive -- as JSON [how it was
 -- read, path, mtime ms, size] (lib/library.ts infoReadOf). A scan opens that archive again only when the file is no
@@ -1781,6 +1847,34 @@ CREATE TABLE IF NOT EXISTS anilist_scores (
   fetched_at  timestamptz NOT NULL DEFAULT now()
 );
 
+-- RETIRED (no longer read or written; the data is left in place): titles an admin marked 18+ from a card's menu on Discover, where a listing is not a library row and has no
+-- series id to put a rating on. Keyed on the folded title (the folded title), so every source's copy of it and
+-- the trending and recommendation rows hide together while the 18+ reveal is off. The reveal still shows them.
+CREATE TABLE IF NOT EXISTS adult_titles (
+  key        text PRIMARY KEY,
+  title      text NOT NULL,
+  marked_by  uuid REFERENCES users(id) ON DELETE SET NULL,
+  marked_at  timestamptz NOT NULL DEFAULT now()
+);
+
+-- "Remove from Keep reading": the series stays in the library, it only leaves that Home row. A row hides the series
+-- until it is read again (read_progress.updated_at moves past hidden_at), so reading it brings it back by itself.
+CREATE TABLE IF NOT EXISTS keep_reading_hidden (
+  user_id    uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  series_id  text NOT NULL,
+  hidden_at  timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (user_id, series_id)
+);
+
+-- "Ignore" on a title that is not in the library: this person never sees it on Discover again. Per person;
+-- keyed on the folded title (routes/personal.ts titleKey) so every source's copy goes.
+CREATE TABLE IF NOT EXISTS ignored_titles (
+  user_id     uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  key         text NOT NULL,
+  title       text NOT NULL,
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (user_id, key)
+);
 -- v0.61.0: what AniList relates an entry to (lib/anilistRelated.ts): its sequels, prequels, main story, side stories,
 -- spin-offs and alternative versions (relations), and the entries its readers recommend (recs), keyed like
 -- anilist_scores by the AniList id a series is linked to. Each item keeps AniList's own adult flag and genres: the 18+
@@ -1807,6 +1901,18 @@ CREATE TABLE IF NOT EXISTS series_other_titles (
   fetched_at timestamptz NOT NULL DEFAULT now()
 );
 ALTER TABLE series_other_titles ADD COLUMN IF NOT EXISTS anilist_id text;
+
+-- Chapter names borrowed from another source for chapters the series' own source only lists as "Chapter 4" (fork,
+-- lib/borrowNames.ts). The listing is rewritten whole at every check, so a borrowed name lives apart from it and is
+-- shown only while the listing's own title is still a bare number. Additive: an older version ignores it.
+CREATE TABLE IF NOT EXISTS series_borrowed_names (
+  series_id  text NOT NULL REFERENCES lib_series(id) ON DELETE CASCADE,
+  number     real NOT NULL,
+  name       text NOT NULL,
+  donor      text NOT NULL,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (series_id, number)
+);
 
 -- v0.61.0: the release radar (lib/releaseRadar.ts) -- when a series' next chapter is likely, from when its chapters
 -- came: the dates its sources list, else when they arrived on this server (most chapters carry no source date).
@@ -1848,6 +1954,49 @@ CREATE INDEX IF NOT EXISTS collections_shared_idx ON collections (shared) WHERE 
 -- Additive: v0.61.0 boots on this schema and ignores both.
 ALTER TABLE server_settings ADD COLUMN IF NOT EXISTS backup_enabled boolean NOT NULL DEFAULT true;
 ALTER TABLE server_settings ADD COLUMN IF NOT EXISTS backup_keep int;
+
+-- Two-way reading-state sync with BookOrbit (lib/bookorbitSync.ts). One link (the admin who set it up, their own reading);
+-- secrets are sealed. bookorbit_sync_state remembers what each side looked like at the last sync, per chapter.
+CREATE TABLE IF NOT EXISTS bookorbit_link (
+  user_id      uuid PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  enabled      boolean NOT NULL DEFAULT false,
+  url          text NOT NULL DEFAULT '',
+  username     text NOT NULL DEFAULT '',
+  password_enc text,
+  db_url_enc   text,
+  path_prefix  text NOT NULL DEFAULT '/books/manga',
+  last_run     timestamptz,
+  full_at      timestamptz,
+  last_result  jsonb,
+  last_error   text
+);
+CREATE TABLE IF NOT EXISTS bookorbit_sync_state (
+  user_id   uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  book_id   text NOT NULL,
+  ui_page   int NOT NULL,
+  ui_done   boolean NOT NULL,
+  bo_page   int NOT NULL,
+  bo_done   boolean NOT NULL,
+  synced_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (user_id, book_id)
+);
+
+-- Admin -> Library -> Unmapped files: a file an admin deleted is moved to <downloads>/.recycle and recorded here, restorable
+-- until unmapped_recycle_days have passed (lib/unmapped.ts). Additive: older versions ignore both.
+CREATE TABLE IF NOT EXISTS unmapped_recycle (
+  id         text PRIMARY KEY,
+  orig       text NOT NULL,
+  stored     text NOT NULL,
+  size       bigint NOT NULL DEFAULT 0,
+  by_user    text,
+  deleted_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS unmapped_recycle_at_idx ON unmapped_recycle (deleted_at);
+ALTER TABLE server_settings ADD COLUMN IF NOT EXISTS unmapped_recycle_days int NOT NULL DEFAULT 14;
+
+-- The nightly repair's hour (0-23, local time). NULL keeps the old rhythm (REPAIR_HOURS after the last run ended, which
+-- drifts); a number runs it daily at that hour. Additive: older versions ignore the column.
+ALTER TABLE server_settings ADD COLUMN IF NOT EXISTS repair_hour int;
 
 -- v0.62.0: the language a chapter's file is in when that is not its source's (lib/copyLanguage.ts bookLang): set once,
 -- below, for the chapters MangaDex's English source took in another language before it stopped falling back, and
@@ -2255,6 +2404,292 @@ ${DISCOVERY_HUB_DDL}
 ALTER TABLE import_batches    ADD COLUMN IF NOT EXISTS mark_read    boolean NOT NULL DEFAULT false;
 ALTER TABLE import_candidates ADD COLUMN IF NOT EXISTS read_numbers real[]  NOT NULL DEFAULT '{}';
 ALTER TABLE import_candidates ADD COLUMN IF NOT EXISTS marked_read  int     NOT NULL DEFAULT 0;
+-- How many chapters a series officially has, once it is finished (lib/officialCount.ts): AniList's count, taken only from an
+-- entry whose name IS one of the series' names. total is null while the work is ongoing or AniList gives no count. Additive.
+CREATE TABLE IF NOT EXISTS series_official (
+  series_id  text PRIMARY KEY,
+  anilist_id text,
+  total      integer,
+  status     text,
+  checked_at timestamptz NOT NULL DEFAULT now()
+);
+-- source: whose count it is ('mangadex' or 'anilist'). A row without one is from the first version, which took AniList's
+-- count alone -- 141 for Attack on Titan, whose 139 chapters AniList pads with two extras -- and is asked again.
+ALTER TABLE series_official ADD COLUMN IF NOT EXISTS source text;
+
+-- Volumes and arcs (fork, lib/volumes): each series' volume list -- from Wikipedia, from the volume tags in its chapter
+-- names, or none -- and the admin's own text, which replaces the volumes when it names any and is the only source of
+-- arcs. seeded: the units already complete when the list was first read are recorded as announced, so a library
+-- that gains volume lists does not announce every volume it has held for years.
+CREATE TABLE IF NOT EXISTS series_volumes (
+  series_id  text PRIMARY KEY,
+  source     text NOT NULL DEFAULT 'none',
+  page       text,
+  volumes    jsonb NOT NULL DEFAULT '[]'::jsonb,
+  manual     text,
+  seeded     boolean NOT NULL DEFAULT false,
+  checked_at timestamptz,
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+-- A volume or arc (unit key 'volume:14', 'arc:Water 7') already announced as complete, once per series.
+CREATE TABLE IF NOT EXISTS volume_announced (
+  series_id text NOT NULL,
+  unit      text NOT NULL,
+  at        timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (series_id, unit)
+);
+-- An account that waits for whole volumes of a series: it hears when one is complete, and not about each chapter.
+CREATE TABLE IF NOT EXISTS volume_watch (
+  user_id    uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  series_id  text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (user_id, series_id)
+);
+-- Other sources' copies of a chapter, kept beside the endorsed one (the row in lib_books). A series that keeps every
+-- source's copy has one row per chapter per followed source here; the file sits in a hidden .versions folder the scanner
+-- skips. Reading progress stays on the lib_books row: the chapter number is the chapter, whichever copy was opened.
+-- The light novels AniList relates an entry to (the Light novel card). NULL on a row stored before they were kept: it is asked again.
+ALTER TABLE IF EXISTS anilist_related ADD COLUMN IF NOT EXISTS novels jsonb;
+-- A BookOrbit series an admin attached to a series by hand as its light novel (the Light novel card), for the one the title match
+-- misses. bo_series_id is BookOrbit's book_series.id; the name and volumes are read from BookOrbit when the card is drawn.
+CREATE TABLE IF NOT EXISTS series_novel_links (
+  series_id    text NOT NULL REFERENCES lib_series(id) ON DELETE CASCADE,
+  bo_series_id int  NOT NULL,
+  created_by   uuid,
+  created_at   timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (series_id, bo_series_id)
+);
+CREATE TABLE IF NOT EXISTS lib_book_versions (
+  book_id      text NOT NULL REFERENCES lib_books(id) ON DELETE CASCADE,
+  source_id    text NOT NULL,
+  file         text NOT NULL,
+  root         text NOT NULL,
+  pages        int  NOT NULL DEFAULT 0,
+  scanlator    text,
+  published_at timestamptz,
+  size         bigint,
+  created_at   timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (book_id, source_id)
+);
+-- An account's own choice of source for a series: its reader, OPDS and Mihon are served that source's copy of a chapter
+-- where one is kept, and the endorsed copy otherwise.
+CREATE TABLE IF NOT EXISTS user_series_source (
+  user_id    uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  series_id  text NOT NULL REFERENCES lib_series(id) ON DELETE CASCADE,
+  source_id  text NOT NULL,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (user_id, series_id)
+);
+-- An account's pick of one chapter's copy (the series page's version rows): wins over user_series_source for that chapter.
+-- '@endorsed' picks the endorsed file explicitly; a source whose copy is no longer kept falls back to the endorsed file.
+CREATE TABLE IF NOT EXISTS user_book_version (
+  user_id    uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  book_id    text NOT NULL REFERENCES lib_books(id) ON DELETE CASCADE,
+  source_id  text NOT NULL,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (user_id, book_id)
+);
+-- Lookups and cascade/RESTRICT checks that arrive by the SECOND key column. The composite primary keys lead with user_id, so
+-- without these every lib_books / lib_series delete (rescan prune, extra-copy removal, Forget) seq-scans these tables.
+CREATE INDEX IF NOT EXISTS idx_rp_book ON read_progress(book_id);
+CREATE INDEX IF NOT EXISTS idx_ubv_book ON user_book_version(book_id);
+CREATE INDEX IF NOT EXISTS idx_fav_series ON favorites(series_id);
+CREATE INDEX IF NOT EXISTS idx_ratings_series ON ratings(series_id);
+CREATE INDEX IF NOT EXISTS idx_collitems_series ON collection_items(series_id);
+CREATE INDEX IF NOT EXISTS idx_audit_event_at ON audit_log(event, at DESC);
+-- An admin's endorsement of one chapter's copy (the version rows' "Endorse this version"): which source's copy is the chapter's file,
+-- where it differs from the series' main source. Without a row, the main source's copy is endorsed (lib/endorse.ts).
+CREATE TABLE IF NOT EXISTS series_chapter_endorse (
+  series_id text NOT NULL REFERENCES lib_series(id) ON DELETE CASCADE,
+  number    real NOT NULL,
+  source_id text NOT NULL,
+  set_by    uuid,
+  set_at    timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (series_id, number)
+);
+-- Set when the main source changes (or an admin asks): the endorse pass puts the main source's copy on every chapter of the series.
+ALTER TABLE lib_series ADD COLUMN IF NOT EXISTS endorse_pending boolean NOT NULL DEFAULT false;
+-- Members reach the sources only when an admin allows it (2026-11-18): "may download" becomes opt-in. Once, existing members without an
+-- explicit choice are set to not allowed, and new members default to it. An admin turns it on per member as before.
+ALTER TABLE server_settings ADD COLUMN IF NOT EXISTS members_download_optin boolean NOT NULL DEFAULT false;
+DO $optin$ BEGIN
+  IF EXISTS (SELECT 1 FROM server_settings WHERE id = 1 AND NOT members_download_optin) THEN
+    UPDATE users SET perms = COALESCE(perms, '{}'::jsonb) || '{"canDownload": false}'::jsonb WHERE role <> 'admin' AND NOT (COALESCE(perms, '{}'::jsonb) ? 'canDownload');
+    UPDATE server_settings SET new_member_perms = COALESCE(new_member_perms, '{}'::jsonb) || '{"canDownload": false}'::jsonb, members_download_optin = true WHERE id = 1;
+  END IF;
+END $optin$;
+-- A reader's request for a series the library does not have (Discover, 2026-11-18): an admin finds and adds it, or declines it. Requests
+-- for the same title (by AniList id, else by folded title) are shown as one with a count.
+CREATE TABLE IF NOT EXISTS series_requests (
+  id          text PRIMARY KEY,
+  user_id     uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  title       text NOT NULL,
+  title_key   text NOT NULL,
+  anilist_id  int,
+  cover_url   text,
+  note        text,
+  status      text NOT NULL DEFAULT 'open',
+  series_id   text REFERENCES lib_series(id) ON DELETE SET NULL,
+  admin_note  text,
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  resolved_at timestamptz
+);
+CREATE INDEX IF NOT EXISTS series_requests_open ON series_requests (status, title_key);
+-- Readers' own email (2026-11-18, lib/notify/readerEmail.ts): an address each reader gives in Profile -> Notifications, confirmed by a code sent
+-- to it, and the admin's email target that sends to all of them (server_settings.reader_email_target).
+ALTER TABLE users ADD COLUMN IF NOT EXISTS notify_email text;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS notify_email_verified_at timestamptz;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS notify_email_code text;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS notify_email_code_at timestamptz;
+-- When the code was issued and how many guesses it has taken: a six-digit code is guessable without both (it expires, and dies after a few misses).
+ALTER TABLE users ADD COLUMN IF NOT EXISTS notify_email_code_issued_at timestamptz;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS notify_email_code_tries int NOT NULL DEFAULT 0;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS notify_email_sends int NOT NULL DEFAULT 0;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS notify_email_on boolean NOT NULL DEFAULT true;
+ALTER TABLE server_settings ADD COLUMN IF NOT EXISTS reader_email_target uuid REFERENCES notify_targets(id) ON DELETE SET NULL;
+-- What a library is for (Admin -> Libraries' Type): an Automatic add files a series into the first library of its kind (lib/libraryKind.ts).
+-- 'manga', 'manga_adult', 'webtoon' (manhwa, manhua, webtoon), 'webtoon_adult'; null = any.
+ALTER TABLE libraries ADD COLUMN IF NOT EXISTS kind text;
+-- kind 'genre': Automatic adds a series with any of these genres here (Ecchi -> the ecchi library). kind 'ignore': Automatic never adds here.
+ALTER TABLE libraries ADD COLUMN IF NOT EXISTS auto_genres text[];
+-- Subscribe (2026-11-18): who is told about every new chapter of a series -- a push to their devices and the new-chapters digest. Until now
+-- that was whoever FAVOURITED it; a favourite is a shelf now. Created once, and filled once from the favourites (and the one-shot "notify
+-- me" watches) at that moment, so nobody stops hearing about a series they had; an unsubscribe after that is never undone by a boot.
+DO $sub$ BEGIN
+  IF to_regclass('series_subscriptions') IS NULL THEN
+    CREATE TABLE series_subscriptions (
+      user_id    uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      series_id  text NOT NULL REFERENCES lib_series(id) ON DELETE CASCADE,
+      created_at timestamptz NOT NULL DEFAULT now(),
+      PRIMARY KEY (user_id, series_id)
+    );
+    INSERT INTO series_subscriptions (user_id, series_id) SELECT user_id, series_id FROM favorites ON CONFLICT DO NOTHING;
+    IF to_regclass('chapter_watch') IS NOT NULL THEN
+      INSERT INTO series_subscriptions (user_id, series_id) SELECT user_id, series_id FROM chapter_watch ON CONFLICT DO NOTHING;
+    END IF;
+  END IF;
+END $sub$;
+-- "Notify me when the next chapter is out" (the series page's button once a reader has caught up on an ongoing series): one push to this
+-- account's devices when a chapter past its 'after' lands, then the row goes (lib/push.ts notifyNewChapter).
+CREATE TABLE IF NOT EXISTS chapter_watch (
+  user_id    uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  series_id  text NOT NULL REFERENCES lib_series(id) ON DELETE CASCADE,
+  after      real NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (user_id, series_id)
+);
+-- A colored edition that is its own title on a source (colored_ref_*): its chapter list, as that source gave it, so every chapter shows the
+-- colored copy as a version at once -- before any is downloaded. The followed sources' lists are series_listing; this title is followed by none.
+ALTER TABLE lib_series ADD COLUMN IF NOT EXISTS colored_ref_listing jsonb;
+ALTER TABLE lib_series ADD COLUMN IF NOT EXISTS colored_ref_listed_at timestamptz;
+-- The whole Health report of the last run (lib/healthSummary.ts): what Admin -> Health and the overview show without running the checks.
+ALTER TABLE server_settings ADD COLUMN IF NOT EXISTS health_report jsonb;
+-- Opt-in per series: keep every followed source's copy of each chapter, not only the endorsed one.
+ALTER TABLE lib_series ADD COLUMN IF NOT EXISTS keep_versions boolean NOT NULL DEFAULT false;
+-- The followed source that carries the colored edition of the series. Its copies of every chapter are always kept, whether or
+-- not the series keeps every source's copy; a reader switches between the original and the colored one (user_series_source).
+ALTER TABLE lib_series ADD COLUMN IF NOT EXISTS colored_source text;
+-- A colored edition that is its own title on a source, which the series may already follow: that source and the colored title's id
+-- there, and its name for display. colored_source is then the reserved key @colored, and the copies are kept under that key.
+ALTER TABLE lib_series ADD COLUMN IF NOT EXISTS colored_ref_source text;
+ALTER TABLE lib_series ADD COLUMN IF NOT EXISTS colored_ref_series text;
+ALTER TABLE lib_series ADD COLUMN IF NOT EXISTS colored_ref_title  text;
+-- Strips a source stamps onto the top or bottom edge of every page -- a banner naming the site, a corner logo (lib/edgeMarks.ts).
+-- One row per chapter file looked at, keyed by its path on disk; mtime is the file's when it was looked at, so a replaced file is
+-- looked at again. marks is empty for a clean chapter.
+CREATE TABLE IF NOT EXISTS edge_marks (
+  id         bigserial UNIQUE,
+  path       text PRIMARY KEY,
+  book_id    text,
+  source_id  text,
+  is_version boolean NOT NULL DEFAULT false,
+  mtime      bigint,
+  marks      jsonb NOT NULL DEFAULT '[]'::jsonb,
+  checked_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS edge_marks_book_idx ON edge_marks (book_id);
+-- The sources whose stamped strips are cut off the pages as they are served (opt-in per source; turning it off restores them).
+CREATE TABLE IF NOT EXISTS source_trim (
+  source_id text PRIMARY KEY,
+  set_at    timestamptz NOT NULL DEFAULT now()
+);
+-- Reading history's "Remove from history" (2026-12-02): a chapter hidden from this account's History until it is read
+-- again (a reading event after hidden_at). The reading_events rows stay -- stats, streaks, Wrapped and trackers read them.
+CREATE TABLE IF NOT EXISTS history_hidden (
+  user_id    uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  book_id    text NOT NULL,
+  hidden_at  timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (user_id, book_id)
+);
+-- Background jobs and notifications (2026-12-02, fork). When each stamped background job last ran (lib/jobClock.ts), so a
+-- restart resumes its rhythm instead of re-running it minutes after boot.
+CREATE TABLE IF NOT EXISTS job_runs (
+  job      text PRIMARY KEY,
+  last_run timestamptz NOT NULL
+);
+-- Notifications waiting to go out (lib/notify/held.ts): the finishing sweep's chapters for the next digest ('sweep'), and
+-- what quiet hours held back ('push', 'email', 'email_notice' per person; 'targets', 'target_msg' for the server's targets).
+CREATE TABLE IF NOT EXISTS notify_pending (
+  id         bigserial PRIMARY KEY,
+  user_id    uuid REFERENCES users(id) ON DELETE CASCADE,
+  channel    text NOT NULL,
+  payload    jsonb NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS notify_pending_channel ON notify_pending (channel, user_id);
+-- Quiet hours per person (push and their own email wait until the window ends), off by default; and whether 18+ series
+-- may appear in their push and email (off: hidden, as the app hides them until someone shows them).
+ALTER TABLE users ADD COLUMN IF NOT EXISTS quiet_hours_on boolean NOT NULL DEFAULT false;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS quiet_from smallint NOT NULL DEFAULT 22;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS quiet_to smallint NOT NULL DEFAULT 8;
+-- Accounts that existed before this switch keep what they had (18+ followed series did notify them): the column is
+-- added with DEFAULT true, so only rows present at that moment get true; new accounts then default to off.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS notify_adult boolean NOT NULL DEFAULT true;
+ALTER TABLE users ALTER COLUMN notify_adult SET DEFAULT false;
+-- The last time a reader's own email could not be sent, and why (shown in Profile -> Notifications); cleared by a success.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS notify_email_error text;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS notify_email_error_at timestamptz;
+-- Quiet hours for the server's notification targets (webhook, ntfy, Discord, Home Assistant, email), off by default.
+ALTER TABLE server_settings ADD COLUMN IF NOT EXISTS targets_quiet_on boolean NOT NULL DEFAULT false;
+ALTER TABLE server_settings ADD COLUMN IF NOT EXISTS targets_quiet_from smallint NOT NULL DEFAULT 22;
+ALTER TABLE server_settings ADD COLUMN IF NOT EXISTS targets_quiet_to smallint NOT NULL DEFAULT 8;
+-- spread_marks.pages (2026-12-02): an install whose spread_marks table was created before the column was added to its
+-- CREATE TABLE never got it (IF NOT EXISTS skips the whole statement), so every join or split a reader made failed with
+-- 'column "pages" does not exist'. Added here, and the marks that predate it take their chapter's page count.
+ALTER TABLE spread_marks ADD COLUMN IF NOT EXISTS pages int;
+UPDATE spread_marks m SET pages = b.pages FROM lib_books b WHERE m.pages IS NULL AND b.id = m.book_id AND b.pages > 0;
+-- Health, round 2 (2026-12-02, fork): what each full report said, per check, kept 90 days (lib/healthHistory.ts) -- the
+-- card's "since" and trend, and the edge the "Health got worse" push fires on; a snooze with an expiry, per check or per
+-- finding ('' is the whole check); application SQL errors of the schema kind (lib/db.ts), so a column a migration never
+-- added shows on Health instead of only in the Postgres log; the library scan's last report and failure, which lived only
+-- in memory; and what the Health alerts already sent (cooldowns, the nightly run already told about).
+CREATE TABLE IF NOT EXISTS health_history (
+  at       timestamptz NOT NULL,
+  check_id text NOT NULL,
+  status   text NOT NULL,
+  count    int NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS health_history_check_at ON health_history (check_id, at DESC);
+CREATE INDEX IF NOT EXISTS health_history_at ON health_history (at);
+CREATE TABLE IF NOT EXISTS health_snooze (
+  check_id text NOT NULL,
+  finding  text NOT NULL DEFAULT '',
+  until    timestamptz NOT NULL,
+  by_user  uuid REFERENCES users(id) ON DELETE SET NULL,
+  at       timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (check_id, finding)
+);
+CREATE TABLE IF NOT EXISTS db_errors (
+  message  text PRIMARY KEY,
+  code     text NOT NULL,
+  count    int NOT NULL DEFAULT 0,
+  first_at timestamptz NOT NULL DEFAULT now(),
+  last_at  timestamptz NOT NULL DEFAULT now(),
+  sample   text
+);
+ALTER TABLE server_settings ADD COLUMN IF NOT EXISTS scan_last_result jsonb;
+ALTER TABLE server_settings ADD COLUMN IF NOT EXISTS scan_last_failure jsonb;
+ALTER TABLE server_settings ADD COLUMN IF NOT EXISTS health_alerts jsonb NOT NULL DEFAULT '{}'::jsonb;
 `;
 
 // Serialises migrate() across processes. CREATE TABLE IF NOT EXISTS is not safe to run concurrently:

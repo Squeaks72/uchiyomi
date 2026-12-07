@@ -11,7 +11,7 @@ import { t as tr } from '@/lib/i18n';
 import { reasonText } from '@/lib/said';
 import { EmptyState } from '@/components/EmptyState';
 import { ProgressBar } from '@/components/ui';
-import { SourceCard, SourceItem, StillLoadingCard } from '@/components/cards';
+import { SourceCard, SourceItem, StillLoadingCard, sourceCover } from '@/components/cards';
 import { heroPoll, type Trending } from '@/components/DiscoverHero';
 import { DiscoveryHub, DiscoveryTabLoading } from '@/components/DiscoveryHub';
 import { discoveryView, openingDiscoveryTab, type DiscoveryState, type DiscoveryTab } from '@/lib/discoveryHub';
@@ -24,6 +24,8 @@ import { normTitle } from '@/lib/normTitle';
 import { applyWorks, foldByWork, followWorks, mergeGroups, unknownWorks, workKey, type WallProvider } from '@/lib/wall';
 import { useLiveWorks } from '@/lib/useLiveWorks';
 import { AddSeriesDialog, AddSeed } from '@/components/AddSeriesDialog';
+import { MemberDiscover } from '@/components/MemberDiscover';
+import { RequestsInbox } from '@/components/RequestsInbox';
 import { AdultToggle, useAdultShown } from '@/components/AdultToggle';
 import { IcChevronLeft, IcSearch, IcX } from '@/components/icons';
 import { forStrip } from '@/lib/jobs';
@@ -470,6 +472,10 @@ function DiscoverInner() {
   // Each card's icons: every provider behind it, with the extension it came out of, so MangaDex's languages are one
   // icon (lib/sourceGroups.ts iconStack). A row the fold passed through untouched is its one source.
   const extOf = useMemo(() => new Map<string, SrcExtension | null>(sources.map((s) => [s.id, s.extension ?? null])), [sources]);
+  // The covers the card's other providers have, through the cover proxy: a MangaDex tile whose cover is missing or will not load
+  // shows another source's, so a search result always has a picture where any source has one.
+  const altCoversOf = (it: SourceItem): string[] =>
+    (wall.groups[workKey(it)] ?? []).filter((p) => p.source !== it.source && !!p.coverUrl).map((p) => sourceCover(p.source, p.coverUrl));
   const stackOf = (it: SourceItem): StackSource[] =>
     (wall.groups[workKey(it)] ?? [{ source: it.source, name: nameOf(it.source) ?? it.source }])
       .map((p) => ({ source: p.source, name: p.name, extension: extOf.get(p.source) ?? null }));
@@ -611,20 +617,15 @@ function DiscoverInner() {
   // ---------------------------------------------------------------- may they be here at all
   // The tab is hidden for this account and every route this page calls now refuses it, so a typed URL would
   // otherwise render a wall of empty skeletons and a "try again" button that never works. Say it plainly.
-  if (!mayAdd) {
-    return (
-      <div className="min-h-screen-d px-4 lg:px-0">
-        <EmptyState art={ART.emptyLibrary} title={tr('Adding series is turned off for your account')}
-          sub={tr('Ask whoever runs this server if you need it. Everything already in the library is still yours to read.')} />
-      </div>
-    );
-  }
+  // A reader who may not reach the sources (2026-11-18): their own Discover -- the library, AniList's stored picks, and requests to the
+  // admin (components/MemberDiscover.tsx). Nothing on it asks a source or any outside service.
+  if (!mayAdd) return <MemberDiscover />;
 
   // Every card names its sources, one of them or five, in Newest, Popular and search alike (v0.56.0).
   const cardsOf = (from: number, to: number) => wall.items.slice(from, to).map((it, k) => (
     <SourceCard key={`${it.source}:${it.sourceId}`} item={{ ...it, inLibrary: it.inLibrary || shownAdded.has(workKey(it)) }}
       providers={stackOf(it)}
-      onAdd={() => open(it)} eager={from + k < 12} />
+      onAdd={() => open(it)} altCovers={altCoversOf(it)} eager={from + k < 12} />
   ));
   // Keep mixed-direction seed names intact inside translated recommendation reasons.
   const whyOf = (pk: Pick) => {
@@ -636,6 +637,8 @@ function DiscoverInner() {
   return (
     <div className="min-h-screen-d px-4 lg:px-0">
       <h1 className="sr-only">{tr('Discover')}</h1>
+      {/* Readers' requests, while any is open (admins only; components/RequestsInbox.tsx). */}
+      {isAdmin && <RequestsInbox />}
       {tabReady && tab === 'for-you' && user?.id && <div ref={setHeroTarget} data-discovery-hero-slot />}
       <header className="mb-5 mt-4 rounded-2xl border border-ink-700/70 bg-ink-900/30 p-4 lg:p-5" data-discovery-controls>
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -646,7 +649,7 @@ function DiscoverInner() {
               onKeyDown={(e) => { if (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'Home' || e.key === 'End') {
                 e.preventDefault(); const next = e.key === 'Home' ? 'for-you' : e.key === 'End' ? 'sources' : key === 'for-you' ? 'sources' : 'for-you';
                 chooseTab(next); document.getElementById(`discover-tab-${next}`)?.focus();
-              } }}>{key === 'for-you' ? tr('For you') : tr('Sources')}</button>)}
+              } }}>{key === 'for-you' ? tr('Picks') : tr('Sources')}</button>)}
           </div>
           <AdultToggle alsoWhen={showAdultChip} className="shrink-0 text-xs" />
         </div>
@@ -677,7 +680,7 @@ function DiscoverInner() {
             {tr('Creator searches only ask sources that support author and artist filters.')}
           </p>
         )}
-        <p className="mt-3 max-w-prose text-[11px] text-fog-500">
+        <p className="mt-3 max-w-prose text-xs text-fog-500">
           {tr('Manual AniList actions can contact AniList even when automatic lookups are off.')}
         </p>
       </header>
@@ -746,24 +749,24 @@ function DiscoverInner() {
                 {j.status === 'downloading' ? (
                   <>
                     <div className="mt-2"><ProgressBar value={j.total ? j.done / j.total : 0.02} /></div>
-                    <p className="mt-1 text-[11px] tabular-nums text-fog-500">{j.done}/{j.total}</p>
+                    <p className="mt-1 text-xs tabular-nums text-fog-500">{j.done}/{j.total}</p>
                   </>
                 ) : j.status === 'error' ? (
                   // `reason` is now written when a job fails and names the source and how far it got. This
                   // line used to show the same sentence whatever had actually happened.
                   // A download killed by a rate-limit used to vanish from this strip entirely, taking its
                   // reason with it: the row was filtered to `downloading` and `reason` was never declared.
-                  <p dir="auto" className="mt-1 text-[11px] text-amber-300">{reasonText(j) || tr('Fetch stopped. Try another source or wait.')}</p>
+                  <p dir="auto" className="mt-1 text-xs text-amber-300">{reasonText(j) || tr('Fetch stopped. Try another source or wait.')}</p>
                 ) : j.cancelled ? (
                   // Stopped by its Cancel (#82): `done`, but "Fetched" in emerald would claim the whole run landed.
-                  <p dir="auto" className="mt-1 text-[11px] text-fog-400">{reasonText(j) || tr('Cancelled; what landed is kept.')}</p>
+                  <p dir="auto" className="mt-1 text-xs text-fog-400">{reasonText(j) || tr('Cancelled; what landed is kept.')}</p>
                 ) : j.total === 0 && j.autoFollow ? (
                   // A "Nothing yet" add that asked for the other sources leaves a card with no chapters on it,
                   // only the judgement: it is not a fetch and must not read as one. "Fetched" in emerald sat
                   // under the series a person had just declined to fetch, for five minutes.
-                  <p className="mt-1 text-[11px] text-fog-500">{j.autoFollow.done ? tr('Checked other sources') : tr('Checking other sources…')}</p>
+                  <p className="mt-1 text-xs text-fog-500">{j.autoFollow.done ? tr('Checked other sources') : tr('Checking other sources…')}</p>
                 ) : (
-                  <p className="mt-1 text-[11px] text-emerald-400">{tr('Fetched')}</p>
+                  <p className="mt-1 text-xs text-emerald-400">{tr('Fetched')}</p>
                 )}
               </>
             );

@@ -5,6 +5,7 @@
 // `/api/sources/search-all` normally returns — Discover wants "who has this title", this wants "what does
 // THIS provider call it", so a `groupBy=source` mode was added to the same endpoint (same fan-out, different
 // shaping) instead of building a second search route.
+import { sourceWithLang } from '@/lib/sourceLabel';
 import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
@@ -73,17 +74,17 @@ function MiniCard({ label, title, coverUrl, sourceId, sourceLabel, count, loadin
         <Img src={coverUrl ? sourceCover(sourceId, coverUrl) : ''} alt="" fallbackSrc={coverUrl || undefined}
           className="h-16 w-11 shrink-0 rounded" />
         <div className="min-w-0 flex-1">
-          <p className="text-[10px] font-semibold uppercase tracking-wider text-fog-500">{label}</p>
+          <p className="text-xs font-semibold uppercase tracking-wider text-fog-500">{label}</p>
           <p className="line-clamp-2 text-sm text-fog-100" dir="auto">{title}</p>
-          {author && <p className="line-clamp-2 text-[11px] text-fog-400" dir="auto">{tr('by {author}', { author })}</p>}
-          <p className="truncate text-[11px] text-fog-400">
+          {author && <p className="line-clamp-2 text-xs text-fog-400" dir="auto">{tr('by {author}', { author })}</p>}
+          <p className="truncate text-xs text-fog-400">
             {sourceLabel}{loading ? ` · ${tr('checking…')}` : count != null ? ` · ${bookCountText(count)}` : ''}
           </p>
-          {preview?.facts && <p className="truncate text-[11px] text-fog-500">{preview.facts}</p>}
+          {preview?.facts && <p className="truncate text-xs text-fog-500">{preview.facts}</p>}
         </div>
       </div>
       {preview?.summary && (
-        <div className="mt-1.5 text-[11px] leading-relaxed text-fog-400">
+        <div className="mt-1.5 text-xs leading-relaxed text-fog-400">
           <p ref={textRef} className={open ? 'max-h-40 overflow-y-auto' : 'line-clamp-2'} data-lenis-prevent>{preview.summary}</p>
           {(cut || open) && (
             <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} className="text-accent">
@@ -145,13 +146,13 @@ export function ImportMatchSheet({ batchId, candidate, onClose, origin }: {
   // so it is looked up the same way the add dialog looks it up: GET /api/sources/detail.
   const currentDetail = useQuery({
     queryKey: ['import-detail', candidate.match_source, candidate.match_source_id],
-    queryFn: () => api<Detail>(`/api/sources/detail?source=${encodeURIComponent(candidate.match_source!)}&sourceId=${encodeURIComponent(candidate.match_source_id!)}`),
+    queryFn: () => api<Detail>(revealed(`/api/sources/detail?source=${encodeURIComponent(candidate.match_source!)}&sourceId=${encodeURIComponent(candidate.match_source_id!)}`)),
     enabled: !!candidate.match_source && !!candidate.match_source_id,
     staleTime: 60_000,
   });
   const pendingDetail = useQuery({
     queryKey: ['import-detail', pending?.source, pending?.sourceId],
-    queryFn: () => api<Detail>(`/api/sources/detail?source=${encodeURIComponent(pending!.source)}&sourceId=${encodeURIComponent(pending!.sourceId)}`),
+    queryFn: () => api<Detail>(revealed(`/api/sources/detail?source=${encodeURIComponent(pending!.source)}&sourceId=${encodeURIComponent(pending!.sourceId)}`)),
     enabled: !!pending,
     staleTime: 60_000,
   });
@@ -206,14 +207,14 @@ export function ImportMatchSheet({ batchId, candidate, onClose, origin }: {
     <div className="space-y-2">
       {/* Long descriptions must not consume the result list or push the confirmation buttons off screen. */}
       <div className="max-h-[32svh] space-y-2 overflow-y-auto overscroll-contain" data-lenis-prevent data-match-comparison>
-      {provenance && <p className="text-[11px] text-fog-400" data-import-provenance>{provenance}</p>}
-      {trackerRows.map((link,i)=><p key={i} className="text-[11px] text-fog-400">{trackerProgressLine(link.provider,link.progress,origin==='backup')}</p>)}
+      {provenance && <p className="text-xs text-fog-400" data-import-provenance>{provenance}</p>}
+      {trackerRows.map((link,i)=><p key={i} className="text-xs text-fog-400">{trackerProgressLine(link.provider,link.progress,origin==='backup')}</p>)}
       {candidate.match_source && candidate.match_source_id ? (
         <MiniCard label={tr('Currently selected')} title={candidate.match_title || candidate.backup_title}
           coverUrl={candidate.match_cover} sourceId={candidate.match_source!} sourceLabel={sourceName(candidate.match_source)}
           count={currentDetail.data?.count} loading={currentDetail.isFetching} preview={matchPreview(currentDetail.data)} author={currentDetail.data?.author} />
       ) : (
-        <div className="rounded-xl border border-dashed border-ink-700 px-3 py-2.5 text-center text-[11px] text-fog-500">
+        <div className="rounded-xl border border-dashed border-ink-700 px-3 py-2.5 text-center text-xs text-fog-500">
           {candidate.decision === 'skip' ? tr('Skipped — nothing will be imported for this title.') : tr('No match yet — pick one from the search results.')}
         </div>
       )}
@@ -224,7 +225,7 @@ export function ImportMatchSheet({ batchId, candidate, onClose, origin }: {
             sourceId={pending.source} sourceLabel={sourceName(pending.source)}
             count={pendingDetail.data?.count} loading={pendingDetail.isFetching} preview={matchPreview(pendingDetail.data)} author={pendingDetail.data?.author} />
           {delta != null && (
-            <p className={`text-center text-[11px] ${delta === 0 ? 'text-fog-500' : delta > 0 ? 'text-emerald-400' : 'text-amber-400'}`}>
+            <p className={`text-center text-xs ${delta === 0 ? 'text-fog-500' : delta > 0 ? 'text-emerald-400' : 'text-amber-400'}`}>
               {delta === 0 ? tr('Same chapter count as the current pick')
                 : delta === 1 ? tr('+1 chapter vs the current pick')
                 : delta > 0 ? tr('+{n} chapters vs the current pick', { n: delta })
@@ -237,10 +238,10 @@ export function ImportMatchSheet({ batchId, candidate, onClose, origin }: {
       </div>
       {pending ? (
           <div className="flex gap-2">
-            <button onClick={() => setPending(null)} disabled={busy === '__confirm'} className="chip flex-1 py-1.5 text-xs disabled:opacity-50">
+            <button type="button" onClick={() => setPending(null)} disabled={busy === '__confirm'} className="chip flex-1 py-1.5 text-xs disabled:opacity-50">
               {tr('Cancel')}
             </button>
-            <button onClick={confirmPending} disabled={busy === '__confirm'} className="btn-accent flex-1 py-1.5 text-xs disabled:opacity-50">
+            <button type="button" onClick={confirmPending} disabled={busy === '__confirm'} className="btn-accent flex-1 py-1.5 text-xs disabled:opacity-50">
               {busy === '__confirm' ? tr('Working…') : tr('Use this pick')}
             </button>
           </div>
@@ -251,7 +252,7 @@ export function ImportMatchSheet({ batchId, candidate, onClose, origin }: {
             {busy === '__skip' ? tr('Working…') : tr('Skip this one')}
           </button>
           {candidate.auto_source_id && candidate.decision !== 'auto' && (
-            <button onClick={useAuto} disabled={!!busy} className="chip flex-1 py-1.5 text-xs disabled:opacity-50">
+            <button type="button" onClick={useAuto} disabled={!!busy} className="chip flex-1 py-1.5 text-xs disabled:opacity-50">
               {busy === '__auto' ? tr('Working…') : tr('Use the auto match')}
             </button>
           )}
@@ -272,16 +273,19 @@ export function ImportMatchSheet({ batchId, candidate, onClose, origin }: {
             value={term}
             onChange={(e) => setTerm(e.target.value)}
             placeholder={tr('Search sources…')}
+            aria-label={tr('Search sources…')}
+            autoComplete="off"
+            enterKeyHint="search"
             autoCapitalize="none"
-            className="w-full bg-transparent text-sm text-fog-50 outline-hidden placeholder:text-fog-500"
+            className="w-full bg-transparent text-sm text-fog-50 outline-hidden focus-visible:outline-accent focus-visible:outline-offset-0 placeholder:text-fog-500"
           />
           {term && (
-            <button onClick={() => setTerm('')} className="text-fog-500" aria-label={tr('Clear')}>
-              <IcX width={15} height={15} />
+            <button type="button" onClick={() => setTerm('')} className="text-fog-500 pointer-coarse:-my-2 pointer-coarse:-me-2 pointer-coarse:grid pointer-coarse:h-9 pointer-coarse:w-9 pointer-coarse:place-items-center" aria-label={tr('Clear')}>
+              <IcX aria-hidden width={15} height={15} />
             </button>
           )}
         </div>
-        {!!candidate.alt_titles?.length && <div className="mt-2 flex flex-wrap gap-1" data-import-alternates>{[candidate.backup_title,...candidate.alt_titles].map(title=><button key={title} type="button" onClick={()=>setTerm(title)} className="chip max-w-full truncate text-[11px]" dir="auto">{title}</button>)}</div>}
+        {!!candidate.alt_titles?.length && <div className="mt-2 flex flex-wrap gap-1" data-import-alternates>{[candidate.backup_title,...candidate.alt_titles].map(title=><button key={title} type="button" onClick={()=>setTerm(title)} className="chip max-w-full truncate text-xs" dir="auto">{title}</button>)}</div>}
       </div>
 
       {/* Who the search is still waiting on (#353): the rails below fill in as they answer. Polite, so a screen reader
@@ -312,7 +316,7 @@ export function ImportMatchSheet({ batchId, candidate, onClose, origin }: {
             <div key={g.source}>
               <p className="mb-1.5 flex items-center gap-1.5 px-0.5 text-xs font-semibold text-fog-300">
                 <SourceIcon id={g.source} name={g.name} size={16} />
-                <span className="truncate">{g.name}{g.lang ? ` (${g.lang.toUpperCase()})` : ''}</span>
+                <span className="truncate">{sourceWithLang(g.name, g.lang)}</span>
               </p>
               {/* `flex` is what makes this a rail: ScrollRail only adds `overflow-x-auto`, and without it the
                   cards sat as inline-blocks -- edge to edge (gap does nothing on a block), baseline-aligned
@@ -328,25 +332,27 @@ export function ImportMatchSheet({ batchId, candidate, onClose, origin }: {
                     <button
                       key={r.sourceId}
                       type="button"
+                      aria-pressed={selected}
                       onClick={() => setPending({ source: g.source, sourceId: r.sourceId, title: r.title, coverUrl: r.coverUrl })}
                       disabled={busy === '__confirm'}
                       className="w-24 shrink-0 text-start disabled:opacity-50"
                     >
                       <span className="relative block">
-                        <Img src={sourceCover(g.source, r.coverUrl)} alt={r.title} fallbackSrc={r.coverUrl}
+                        <Img src={sourceCover(g.source, r.coverUrl)} alt="" fallbackSrc={r.coverUrl}
                           className={`aspect-[2/3] w-24 rounded-lg border ${selected ? 'border-accent ring-2 ring-accent' : 'border-ink-700'}`} />
                         {r.inLibrary && (
                           <span className="absolute end-1 top-1 grid size-5 place-items-center rounded-full bg-accent text-black">
-                            <IcCheck width={12} height={12} />
+                            <IcCheck aria-hidden width={12} height={12} />
+                            <span className="sr-only">{tr('In library')}</span>
                           </span>
                         )}
                         {selected && (
-                          <span className="absolute bottom-1 start-1 rounded-md bg-accent px-1.5 py-0.5 text-[9px] font-semibold text-black">
+                          <span className="absolute bottom-1 start-1 rounded-md bg-accent px-1.5 py-0.5 text-[11px] font-semibold text-black" aria-hidden>
                             {tr('Comparing')}
                           </span>
                         )}
                       </span>
-                      <p className="mt-1 line-clamp-2 text-[11px] leading-tight text-fog-300">{r.title}</p>
+                      <p className="mt-1 line-clamp-2 text-xs leading-tight text-fog-300">{r.title}</p>
                     </button>
                   );
                 })}

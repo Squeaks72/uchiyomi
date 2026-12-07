@@ -70,7 +70,7 @@ const api = (o: Partial<AutofixApi> = {}): AutofixApi => ({
   status: { run: null, last: null }, slot: null, seen: new Set(), aside: new Set(), stopping: null,
   start: async () => {}, stop: async () => {}, dismiss: noop, ...o,
 });
-/** The dialog as Health renders it: under the repair's follower (Let me choose) and the autofix one. */
+/** The dialog as Health renders it: under the repair's follower (Safe repair) and the autofix one. */
 function dialog(af: AutofixApi, checks: HealthCheck[] = [check('duplicates', 'warn')]): string {
   const client = new QueryClient();
   const el: ReactElement = createElement(QueryClientProvider, { client },
@@ -111,30 +111,35 @@ test('the key shows whenever any card has a finding -- one the repair cannot tou
 
 /* ================================================================ the question */
 
-test('Fix it for me is the default, with its three lines; Let me choose is the safe repair Fix all issues ran', () => {
-  // Reintroduce `useState<'auto' | 'manual'>('manual')`: "Fix it for me is not chosen by default" fails.
+test('Safe repair is the default and first; Fix it for me keeps its three lines, untagged, its warning in view', () => {
+  // 2026-12-02: the irreversible choice was pre-selected and tagged Recommended. Reintroduce `useState<'auto' | 'manual'>('auto')`:
+  // "Safe repair is not chosen by default" fails.
   const html = dialog(api(), [check('duplicates', 'warn'), check('sources', 'warn'), check('update', 'ok')]);
   assert.match(html, /data-fix-view="ask"/);
   assert.match(html, /<span data-fix-cards="2">2 cards need a look<\/span>/, 'the subtitle does not count the cards with a finding');
   const radio = (mode: string) => [...html.matchAll(/<input [^>]*\/>/g)].map((m) => m[0]).find((t) => t.includes(`data-fix-mode="${mode}"`)) ?? '';
-  assert.match(radio('auto'), /\bchecked=""/, 'Fix it for me is not chosen by default');
-  assert.doesNotMatch(radio('manual'), /\bchecked=""/, 'Let me choose is chosen by default');
-  assert.match(html, />Fix it for me<\/span><span class="[^"]*">Recommended<\/span>/, 'Fix it for me is not marked recommended');
+  assert.match(radio('manual'), /\bchecked=""/, 'Safe repair is not chosen by default');
+  assert.doesNotMatch(radio('auto'), /\bchecked=""/, 'Fix it for me is chosen by default');
+  assert.ok(html.indexOf('data-fix-mode="manual"') < html.indexOf('data-fix-mode="auto"'), 'Safe repair is not the first choice');
+  assert.doesNotMatch(html, /Recommended/, 'a choice is still tagged Recommended');
+  assert.match(html, />Safe repair<\/span>/, 'the safe choice is not named Safe repair');
+  assert.match(html, /text-amber-300" data-fix-line="2"/, 'the line that cannot be undone is not in the warning colour');
   for (const l of [
     'Replaces broken sources, fetches missing and broken chapters, and finds new sources, trying the most popular extensions first if it has to.',
     'Merges duplicate series, deletes chapters saved twice or numbered impossibly, and applies safe renumbering. These can’t be undone.',
     'What only you can fix is listed at the end.',
   ]) assert.ok(html.includes(l), `Fix it for me does not say: ${l}`);
-  assert.ok(html.includes('Fix the safe things only (retries, short chapters, gaps), and decide the rest card by card.'));
-  assert.match(html, /<button type="button" class="btn-key" data-fix-cancel="true">Cancel<\/button><button type="button" class="btn-key btn-key-primary" data-fix-start="true">Start<\/button>/,
+  assert.ok(html.includes('Fix the safe things only (retries, short chapters, gaps), and decide the rest card by card. Nothing is deleted or merged.'));
+  // Safe repair is chosen, and these cards offer nothing safe to run, so Start waits (disabled) until a choice can start.
+  assert.match(html, /<button type="button" class="btn-key" data-fix-cancel="true">Cancel<\/button><button type="button"(?: disabled="")? class="btn-key btn-key-primary" data-fix-start="true">Start<\/button>/,
     'the keys are not Cancel and Start, Start the filled one');
-  // Start: Fix it for me posts the run; Let me choose runs today's repair plan -- every step some finding offers, `now`
+  // Start: Fix it for me posts the run; Safe repair runs today's repair plan -- every step some finding offers, `now`
   // with the failures -- and closes, the page's live strip saying what it does. Reintroduce `rr.start('page', …, { only:
-  // ['gaps'] })`: "Let me choose does not run the safe repair's plan" fails.
+  // ['gaps'] })`: "Safe repair does not run the safe repair's plan" fails.
   const ask = slice(code('components/FixEverythingDialog.tsx'), 'function AskView(', 'function RunView(');
-  assert.match(ask, /const plan = pagePlan\(checks\);/, 'Let me choose does not plan from the cards');
+  assert.match(ask, /const plan = pagePlan\(checks\);/, 'Safe repair does not plan from the cards');
   assert.match(ask, /if \(mode === 'auto'\) \{ void af\?\.start\(\); return; \}\s*void rr\.start\('page', 'safe_repair', pageBody\(plan\)\);\s*onClose\(\);/,
-    'Let me choose does not run the safe repair\'s plan');
+    'Safe repair does not run the safe repair\'s plan');
   assert.match(ask, /const canStart = mode === 'auto' \? !!af && !blocked : plan\.length > 0 && !gate\.disabled;/, 'Start does not wait for what holds the server');
   // The plan it runs: the repair's four steps, from the findings that offer them.
   const checks: HealthCheck[] = [
@@ -145,13 +150,14 @@ test('Fix it for me is the default, with its three lines; Let me choose is the s
   assert.deepEqual(pageBody(pagePlan(checks)), { only: ['failures', 'gaps'], now: true });
 });
 
-test('with nothing safe to fix, Let me choose cannot start and says why; a busy server holds Fix it for me', () => {
-  // A static render cannot pick Let me choose, so the rule is read where it is: no plan, no Start.
+test('with nothing safe to fix, Safe repair cannot start and says why; a busy server holds Fix it for me', () => {
+  // A static render cannot pick Safe repair, so the rule is read where it is: no plan, no Start.
   const ask = slice(code('components/FixEverythingDialog.tsx'), 'function AskView(', 'function RunView(');
   assert.match(ask, /\(plan\.length \? null : tr\('Nothing is safe to fix by itself right now: every card waits for your choice\.'\)\)/);
-  // A refused start (409 busy) is said where Start is, and Start stays to try again.
+  // A refused start (409 busy) is said where Start is, while Fix it for me is picked, and Start stays to try again. A static
+  // render opens on Safe repair (2026-12-02), so the rule is read where it is.
+  assert.match(ask, /const line = mode === 'auto'\s*\? \(blocked \? autofixRefusal\(blocked\) : refusal\)/, 'a refusal is not said where Start is');
   const html = dialog(api({ slot: { phase: 'refused', startedAt: 1, reason: 'A repair is running; Fix everything can start when it ends' } }));
-  assert.match(html, /data-fix-busy="true">A repair is running; Fix everything can start when it ends</, 'a refusal is not said where Start is');
   assert.match(html, /data-fix-view="ask"/, 'a refused start does not stay on the question');
 });
 
@@ -305,7 +311,7 @@ test('each Needs-you item has its one key: its page, its card, or Admin → Sett
     assert.equal(needsYouKey({ kind: 'open', href: bad }), null, `${bad} becomes a link`);
   }
   // Never hidden for want of words: a sentence this build cannot word is its card's name.
-  assert.deepEqual(needsYouLines(summary({ needsYou: [{ check: 'solver', said: { code: 'autofix.unknownCode' } }] })).map((n) => n.text), ['Cloudflare solver']);
+  assert.deepEqual(needsYouLines(summary({ needsYou: [{ check: 'solver', said: { code: 'autofix.unknownCode' } }] })).map((n) => n.text), ['Cloudflare helper']);
   const html = dialog(ended(run({ summary: summary({ needsYou: [
     { check: 'chapter-gaps', said: said('Omniscient Reader, chapters 12–14: no source has them'), action: { kind: 'open', href: '/series/?id=s6' } },
     { check: 'solver', said: said('The Cloudflare solver is not answering: restart its container'), action: { kind: 'health', check: 'solver' } },
@@ -316,9 +322,9 @@ test('each Needs-you item has its one key: its page, its card, or Admin → Sett
   const keyOf = (body: string) => /data-fix-key="([a-z]+)"/.exec(body)?.[1] ?? null;
   assert.deepEqual(items.map((m) => [m[1], keyOf(m[2])]), [['chapter-gaps', 'open'], ['solver', 'health'], ['extension-cap', 'settings']], 'an item has no key');
   // A page of the app's own is a client-side link (Next's Link, which writes the address without the slash).
-  assert.match(items[0][2], /<a class="btn-key shrink-0" data-fix-key="open" href="\/series\/?\?id=s6">Open<\/a>/);
-  assert.match(items[2][2], /<a href="\/admin\/\?tab=Settings" class="btn-key shrink-0" data-fix-key="settings">Settings<\/a>/, 'Admin → Settings is not a whole page load');
-  assert.match(items[1][2], /<button type="button" class="btn-key shrink-0" data-fix-key="health">Show the card<\/button>/);
+  assert.match(items[0][2], /<a aria-label="Open: [^"]+" class="btn-key shrink-0" data-fix-key="open" href="\/series\/?\?id=s6">Open<\/a>/);
+  assert.match(items[2][2], /<a href="\/admin\/\?tab=Settings" aria-label="Settings: [^"]+" class="btn-key shrink-0" data-fix-key="settings">Settings<\/a>/, 'Admin → Settings is not a whole page load');
+  assert.match(items[1][2], /<button type="button" aria-label="Show the card: [^"]+" class="btn-key shrink-0" data-fix-key="health">Show the card<\/button>/);
   // Sentences in the reader's language take the page's direction: `dir="auto"` read an Arabic sentence opening on a name
   // ("Omniscient Reader، الفصول 12–14…") left-to-right, the name at its far end (the Arabic 390 screenshot). Reintroduce
   // `dir="auto"` on the item's text: this fails.
@@ -326,8 +332,9 @@ test('each Needs-you item has its one key: its page, its card, or Admin → Sett
   assert.doesNotMatch(dialog(ended(run({ summary: summary({ done: EIGHT }) }))), /<span dir="auto" class="min-w-0 break-words">/, 'a line of what it did takes its direction from its first letter');
   // The card key closes the dialog, opens the card and scrolls to it, clear of the top bar.
   const health = slice(code('app/admin/page.tsx'), 'function Health()', 'function DesktopUpdateNote()');
-  // v0.72.0: from the By series view it goes back to the cards first -- a card is only there By check.
-  assert.match(health, /setFixing\(false\);\s*if \(view !== 'checks'\) pickView\('checks'\);\s*setOpen\(id\);\s*requestAnimationFrame\(\(\) => document\.querySelector\(`\[data-health-check="\$\{CSS\.escape\(id\)\}"\]`\)\?\.scrollIntoView/);
+  // v0.72.0: from the By series view it goes back to the cards first -- a card is only there By check. 2026-12-02: and out
+  // of its fold (the OK or Snoozed row), or there is no card to scroll to.
+  assert.match(health, /setFixing\(false\);\s*if \(view !== 'checks'\) pickView\('checks'\);\s*unfold\(id\);\s*setOpen\(id\);\s*requestAnimationFrame\(\(\) => requestAnimationFrame\(\(\) => document\.querySelector\(`\[data-health-check="\$\{CSS\.escape\(id\)\}"\]`\)\?\.scrollIntoView/);
   assert.match(health, /data-health-check=\{c\.id\} className=\{`[^`]*\bscroll-mt-4\b[^`]*\blg:scroll-mt-20\b/, 'the card scrolls under the top bar');
   // What clears by itself: one muted line each, with when.
   const at = new Date(Date.now() + 3 * 3_600_000 + 60_000).toISOString();
@@ -371,7 +378,7 @@ test('the nightly choice: Off, Safe repair or Fix everything, saved as it is pic
   const html = renderToStaticMarkup(createElement(NightlyModeRow, { mode: 'autofix', off: false, onPick: async () => {} }));
   assert.match(html, /role="radiogroup" aria-label="Repair the library nightly"/);
   assert.match(html, /aria-checked="true"[^>]*>(?:<span[^>]*><\/span>)?<span class="relative text-accent">Fix everything</, 'the stored choice is not the checked one');
-  assert.ok(html.includes('Safe repair: retries, short chapters, gaps and the solver; nothing is deleted or merged.'));
+  assert.ok(html.includes('Safe repair: retries, short chapters, gaps and the Cloudflare helper; nothing is deleted or merged.'));
   // Off is a choice of its own now, checked while the nightly is off (whatever mode is stored for when it is back on).
   assert.match(renderToStaticMarkup(createElement(NightlyModeRow, { mode: 'autofix', off: true, onPick: async () => {} })),
     /aria-checked="true"[^>]*>(?:<span[^>]*><\/span>)?<span class="relative text-accent">Off</, 'Off is not the checked choice while the nightly is off');

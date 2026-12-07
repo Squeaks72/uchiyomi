@@ -47,11 +47,11 @@ test('it shows only while the reveal reveals something to this account', () => {
 test("a squared key in Incognito reading's look, never a capsule", () => {
   const html = banner([{ id: 'l1', name: 'Adult', adult: true }], false);
   assert.match(html, /18\+ titles are showing\./);
-  assert.match(html, /<button type="button" class="btn-key h-6 shrink-0 px-2 text-\[11px\]" data-adult-off="true">Hide 18\+<\/button>/);
+  assert.match(html, /<button type="button" class="btn-key h-6 shrink-0 px-2 text-xs" data-adult-off="true">Hide 18\+<\/button>/);
   assert.doesNotMatch(html, /rounded-full|\bchip\b/, 'the PR\'s pill: rounded-full and a chip for an action');
   // The same line as Incognito's, so two on at once read as one set.
   const incognito = code(read('components/IncognitoBanner.tsx'));
-  const line = 'flex items-center justify-center gap-2 bg-ink-800 px-4 py-1.5 text-[11px] text-fog-300 lg:ps-[calc(var(--rail-w)+1rem)]';
+  const line = 'flex items-center justify-center gap-2 bg-ink-800 px-4 py-1.5 text-xs text-fog-300 lg:ps-[calc(var(--rail-w)+1rem)]';
   assert.ok(incognito.includes(line) && html.includes(line), "Incognito reading's line and this one have parted");
 });
 

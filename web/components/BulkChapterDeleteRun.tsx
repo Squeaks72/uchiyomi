@@ -94,12 +94,12 @@ export function BulkChapterDeleteRunDialog({
                   className="rounded-lg border border-ink-700 bg-ink-900/35 px-3 py-2">
                   <div className="flex items-start justify-between gap-3">
                     <p dir="auto" className="min-w-0 truncate text-sm text-fog-100">{result.title || result.id}</p>
-                    <span className={`shrink-0 text-[11px] font-medium ${result.outcome === 'failed' ? 'text-rose-300' : result.outcome === 'applied' ? 'text-emerald-300' : 'text-fog-400'}`}>
+                    <span className={`shrink-0 text-xs font-medium ${result.outcome === 'failed' ? 'text-rose-300' : result.outcome === 'applied' ? 'text-emerald-300' : 'text-fog-400'}`}>
                       {result.outcome === 'applied' ? tr('Deleted') : result.outcome === 'failed' ? tr('Failed') : tr('Skipped')}
                     </span>
                   </div>
                   <p className="mt-0.5 text-xs text-fog-400">{detail}</p>
-                  {result.message && <p dir="auto" className="mt-0.5 text-[11px] text-rose-300">{result.message}</p>}
+                  {result.message && <p dir="auto" className="mt-0.5 text-xs text-rose-300">{result.message}</p>}
                 </div>
               );
             })}

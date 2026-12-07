@@ -184,7 +184,9 @@ test('an edition is a series of its own, in its own folder, linked with the orig
   assert.ok(B && B !== A, 'a second series');
   assert.equal(r.json().edition.lang, 'es-419', 'in the language the source declares');
   const [a, b] = [await row(A), await row(B)];
-  assert.equal(b.folder, 'Fake ES/Edition Tale (ES-419)', 'its folder carries its language, so it never lands in the original\'s');
+  // Straight under the download root (fork: no `<source>/` folder above the title), its language in the name.
+  assert.equal(b.folder, 'Edition Tale (ES-419)', 'its folder carries its language, so it never lands in the original\'s');
+  assert.notEqual(a.folder, b.folder);
   assert.equal(b.lang, 'es-419');
   assert.equal(a.lang, 'en', 'the original states its language as it joins the work');
   assert.ok(a.work_id && a.work_id === b.work_id, 'one work');
@@ -254,6 +256,11 @@ test('the Library shows one card per work: the edition read last, else the origi
     await q(`DELETE FROM read_progress WHERE book_id = 'b_ed_b1'`);
   }
 });
+
+// A reader's own spread marks were pinned here against the fork's first GET/PUT /api/books/:id/spread-marks routes. Upstream
+// rebuilt #262 in v0.89.0 (PUT /api/books/:id/pages/:n/spread, the marks riding on the page list), which the fork runs; the
+// old routes are gone, and every case this test held -- per account, one spread per page, cleared by null, bad pages refused,
+// a chapter the account may not open, marks going with their chapter -- is pinned in spreadMarks.int.test.ts.
 
 test('a viewer is shown only the editions they may open', { skip }, async () => {
   const detail = async (who: string, id: string) => (await call('GET', `/api/series/${id}`, who)).json();

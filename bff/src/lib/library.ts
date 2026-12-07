@@ -398,6 +398,28 @@ export async function cbzPageAt(
   }
 }
 
+/**
+ * Every page of a chapter in reading order, one at a time. A zip is opened and listed ONCE (cbzPageAt opens and lists it per page,
+ * which for a 60-page chapter is sixty opens); the other kinds go through cbzPageAt. Throws what opening or reading throws.
+ */
+export async function* eachChapterPage(path: string): AsyncGenerator<{ name: string; bytes: Buffer; total: number }> {
+  if (chapterKind(path) !== 'zip') {
+    for (let i = 0; ; i++) {
+      const page = await cbzPageAt(path, i);
+      if (!page) return;
+      yield page;
+      if (i + 1 >= page.total) return;
+    }
+  }
+  const zip = new StreamZip.async({ file: path });
+  try {
+    const names = zipPageNames(await zip.entries());
+    for (const name of names) yield { name, bytes: await zipEntryCapped(zip, name), total: names.length };
+  } finally {
+    await zip.close();
+  }
+}
+
 /** Real pixel dimensions of every page (CBZ/CBR/folder). The reader needs these to reserve the right height
  *  per page — without them, tall webtoon pages overlap. Cached in lib_books.page_dims after first read. */
 export async function cbzPageDims(path: string): Promise<Array<{ name: string; width: number | null; height: number | null }>> {
@@ -855,6 +877,9 @@ export const lastScanFailure = (): { at: string; message: string } | null => las
 const tracked = (run: Promise<ScanResult>): Promise<ScanResult> => run
   .catch((e: unknown) => {
     lastFailure = { at: new Date().toISOString(), message: (e as Error)?.message || String(e) };
+    // Kept in server_settings too (2026-12-02): Health's Library scan card read memory alone, so a restart turned a failed
+    // scan back into "no scan has run since the server started". Best effort.
+    void q('UPDATE server_settings SET scan_last_failure = $1::jsonb WHERE id = 1', [JSON.stringify(lastFailure)]).catch(() => {});
     throw e;
   })
   .finally(() => { progress = null; });
@@ -912,6 +937,9 @@ let hold: Promise<void> | null = null;
  */
 const unprintedHooks: Array<(n: number) => void> = [];
 export function onUnprintedFiles(fn: (n: number) => void): void { unprintedHooks.push(fn); }
+/** Called after every scan that landed -- an import, an upload, a download the updater swept in -- so a job can look for what is new. */
+const scanDoneHooks: Array<() => void> = [];
+export function onScanDone(fn: () => void): void { scanDoneHooks.push(fn); }
 
 /**
  * Run `fn` with no library scan in flight: wait out the one running, and keep the next from starting until
@@ -1259,6 +1287,7 @@ async function scanOnce(): Promise<ScanResult> {
   await reconcileListingProgress().catch((e) => console.warn('[scan] listing marks not reconciled:', (e as Error).message));
   // Files with no fingerprint yet: read them while they are where the scan found them (the hook's note).
   if (unprinted) for (const fn of unprintedHooks) { try { fn(unprinted); } catch { /* a timer is not worth a scan */ } }
+  for (const fn of scanDoneHooks) { try { fn(); } catch { /* likewise */ } }
   const ms = Date.now() - t0;
   const loud = walkIssues.filter((i) => !QUIET_WALK.has(i.reason));
   const meeting = walks.find((w) => w.met !== undefined);
@@ -1270,6 +1299,8 @@ async function scanOnce(): Promise<ScanResult> {
     sharedIds: walks.reduce((n, w) => n + w.sharedIds, 0), removed,
     ...(meeting ? { nested: { root: meeting.label, folder: meeting.met! } } : {}),
   };
+  // The report a restart reads back (Health's Library scan card, lib/health.ts libraryScan), and the failure it ends.
+  await q('UPDATE server_settings SET scan_last_result = $1::jsonb, scan_last_failure = NULL WHERE id = 1', [JSON.stringify(lastScan)]).catch(() => {});
   if (loud.length) console.warn(`[scan] ${loud.length} folder(s) or file(s) were left out by the walk; Admin → Health → Library scan lists them`);
   if (skippedTotal) console.warn(`[scan] ${skippedTotal} folder(s) could not be indexed; Admin → Health → Library scan lists them`);
   return { series: seenFolders.size, books: nBooks, ms, skipped: skippedTotal };

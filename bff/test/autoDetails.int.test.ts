@@ -239,17 +239,25 @@ test('fill in missing details: below the scan, only when switched on, and only f
       assert.equal((await auto(PAUSED))?.summary ?? null, null, 'a paused series was filled');
     });
 
-    await t.test('filled-in genres are judged by the 18+ filter', async () => {
-      // Reintroduce by reading the override and the scan alone in visibility.ts browsable(): ADULT stays listed.
+    await t.test('filled-in genres decide nothing about 18+ for a series in the library: its library does', async () => {
+      // The fork's rule (lib/visibility.ts browsable(), "judged by its library alone"): once a series is in the
+      // library, neither its scanned nor its filled-in genres hide it -- an ecchi-tagged series in a general library
+      // was vanishing while Show 18+ was off. Only the library's rating does. Reintroduce the old genre judgement in
+      // browsable(): the first assertion finds ADULT hidden.
       assert.deepEqual((await auto(ADULT))?.genres, ['Ecchi'], 'PREMISE: the genres were filled in');
       await q(`UPDATE server_settings SET adult_genres = '["ecchi"]'::jsonb WHERE id = 1`);
       V.invalidateAdultFilter();
       const hiding = { ...V.SYSTEM_CTX, hideAdultLibraries: true, adultGenres: ['ecchi'] };
-      assert.equal((await V.browsableIds([ADULT], hiding)).has(ADULT), false, 'listed while Show 18+ is off');
-      assert.equal((await V.browsableIds([ADULT], V.SYSTEM_CTX)).has(ADULT), true, 'the reveal does not bring it back');
-      assert.equal((await V.browsableIds([SCANNED], hiding)).has(SCANNED), true, 'the filter took a series with other genres');
-      await q(`UPDATE server_settings SET adult_genres = '[]'::jsonb WHERE id = 1`);
-      V.invalidateAdultFilter();
+      try {
+        assert.equal((await V.browsableIds([ADULT], hiding)).has(ADULT), true, 'hidden by its filled-in genres, though its library is not 18+');
+        await q(`UPDATE libraries SET age_rating = 18 WHERE id = $1`, [LIB]);
+        assert.equal((await V.browsableIds([ADULT], hiding)).has(ADULT), false, 'listed while Show 18+ is off, in an 18+ library');
+        assert.equal((await V.browsableIds([ADULT], V.SYSTEM_CTX)).has(ADULT), true, 'the reveal brings it back');
+      } finally {
+        await q(`UPDATE libraries SET age_rating = NULL WHERE id = $1`, [LIB]);
+        await q(`UPDATE server_settings SET adult_genres = '[]'::jsonb WHERE id = 1`);
+        V.invalidateAdultFilter();
+      }
     });
 
     await t.test('AniList: one batched request, linked and checked, in a library that looks it up, in English only', async () => {

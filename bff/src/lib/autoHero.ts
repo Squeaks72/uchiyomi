@@ -45,6 +45,7 @@ import { q } from './db';
 import { cbzPages, cbzEntry, LIBRARY_ROOT } from './library';
 import { getSource } from './sources';
 import { runtime } from './runtime';
+import { stampRun } from './jobClock';
 import { checkRunning } from './sourceWatchdog';
 import { getOrFetch, type FetchedImage } from './imageCache';
 import { firstRunFloor } from './desktop';
@@ -872,7 +873,11 @@ async function drainHeroQueue(): Promise<void> {
 }
 
 /** The warm-up's schedule: a first run a while after boot, then daily. Owned mode only (server.ts). */
-export function startHeroWarmup(log: { info(msg: string): void; warn(msg: string): void }): void {
+/**
+ * Daily. `delayMs` is the first run's delay -- server.ts passes what remains of the day since the stamped last run
+ * (lib/jobClock.ts), so a restart does not make banners again minutes after boot; `stampAs` is that stamp's name.
+ */
+export function startHeroWarmup(log: { info(msg: string): void; warn(msg: string): void }, delayMs = firstRunFloor(20 * 60_000, 'autoHero'), stampAs?: string): void {
   queueOn = true;
   const tick = async () => {
     try {
@@ -881,7 +886,8 @@ export function startHeroWarmup(log: { info(msg: string): void; warn(msg: string
     } catch (e) {
       log.warn(`hero: ${(e as Error)?.message || e}`);
     }
+    if (stampAs) await stampRun(stampAs);
     setTimeout(tick, 24 * 3600_000).unref();
   };
-  setTimeout(tick, firstRunFloor(20 * 60_000, 'autoHero')).unref();
+  setTimeout(tick, delayMs).unref();
 }

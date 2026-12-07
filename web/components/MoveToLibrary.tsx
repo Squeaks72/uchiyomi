@@ -105,12 +105,12 @@ export function MoveToLibrary({ n, busy, onClose, onPick, current }: {
               className={`flex min-h-11 w-full items-center justify-between gap-3 rounded-lg px-2.5 py-2 text-start disabled:opacity-50 ${here ? 'bg-accent-soft' : 'hover:bg-ink-800/60'}`}>
               <span className="min-w-0">
                 <span dir="auto" className="block truncate text-sm text-fog-100">{l.name}</span>
-                {l.managed_private ? <span className="text-[11px] text-fog-500">{tr('Private library')}</span>
-                  : <LibraryFolders paths={foldersOf(l)} className="text-[11px] text-fog-500" />}
+                {l.managed_private ? <span className="text-xs text-fog-500">{tr('Private library')}</span>
+                  : <LibraryFolders paths={foldersOf(l)} className="text-xs text-fog-500" />}
               </span>
               <span className="flex shrink-0 items-center gap-1.5">
-                {l.age_rating != null && <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-300">{l.age_rating}+</span>}
-                {here && <span className="rounded bg-accent-soft px-1.5 py-0.5 text-[10px] font-medium text-accent">{tr('Current')}</span>}
+                {l.age_rating != null && <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-xs font-medium text-amber-300">{l.age_rating}+</span>}
+                {here && <span className="rounded bg-accent-soft px-1.5 py-0.5 text-xs font-medium text-accent">{tr('Current')}</span>}
               </span>
             </button>;
           })}
@@ -119,7 +119,7 @@ export function MoveToLibrary({ n, busy, onClose, onPick, current }: {
             {tr('Automatic — follow the folder')}
           </button>
         </div>}
-        <p className="mt-3 text-[11px] leading-relaxed text-fog-600">{tr('Filing between shared libraries keeps files in place. Changing visibility needs your confirmation.')}</p>
+        <p className="mt-3 text-xs leading-relaxed text-fog-600">{tr('Filing between shared libraries keeps files in place. Changing visibility needs your confirmation.')}</p>
       </>}
       {error && <p role="alert" className="mt-3 text-sm text-amber-300">{error}</p>}
     </div>

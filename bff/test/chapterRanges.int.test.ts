@@ -31,11 +31,12 @@ const skip = DSN ? false : 'set TEST_DATABASE_URL to run';
 
 const SRC = 'T!rng';
 const ADAPTER = 'rng-src';
-// Saga is filed where an add from its own source would put it (`<source name>/<title>`), so re-adding it meets it.
+// Saga is filed where an add from its own source would put it (the title alone, straight under the root), so re-adding it meets it.
 const SAGA_ADAPTER = 'rng-saga', SAGA_SOURCE = 'Sagas (rng test)';
 const ADMIN = 'rng-admin';
 const BATMAN = `${SRC}/Batman`;
-const SAGA = `${SAGA_SOURCE}/Saga`;
+// Adds land straight under the download root (no source-name level), so the folder is the title alone.
+const SAGA = 'Saga';
 const realFetch = globalThis.fetch;
 
 let q: any, app: any, lib: any;

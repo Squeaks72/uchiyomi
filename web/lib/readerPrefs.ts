@@ -31,6 +31,14 @@ export interface ReaderPrefs {
   brightness: number; // 0.25 .. 1
   mode: 'vertical' | 'paged';
   autoScroll: number; // px/frame, 0 = off
+  /** Paged mode's auto-advance: seconds each page stays up before the next turns by itself. 0 = off. */
+  autoPage: number;
+  /**
+   * Auto-scroll / auto-advance was switched on in the reader's sheet (2026-12-02). Only then does it start by itself when a
+   * chapter opens: K (or Space, when it is not a page key) starts a run for the session only and never writes a speed here.
+   * Before this, Space started auto-scroll AND saved its speed, so every chapter opened afterwards scrolled by itself.
+   */
+  autoChosen?: boolean;
   fitWidth: boolean;
   /** Paged mode: fill the slide width and scroll inside it. Whole-page fitting remains the default. */
   pagedFitWidth: boolean;
@@ -50,8 +58,8 @@ export interface ReaderPrefs {
    */
   skipJunk: boolean;
   /**
-   * The cover's colour washed across the top and bottom of the reader (#170). On by default: it is part of the
-   * reader's look, and the look is switched off only by the person reading, never for them (the rule #71 set). Off
+   * The cover's colour washed across the top and bottom of the reader (#170). Off for a new reader since 2026-12-02 (a tint
+   * over the page is not what most want); a reader whose settings were stored before keeps what they had (migratePrefs). Off
    * removes both bands, so a gold cover no longer lays a yellow edge over a white page. One setting for every title:
    * it is not a title's look (LOOK_KEYS), so the reader's sheet changes the default, as Profile → Settings → Reading
    * does. Stored settings without the key pick up the default through the spread in `migratePrefs`.
@@ -91,12 +99,13 @@ export const DEFAULT_PREFS: ReaderPrefs = {
   brightness: 1,
   mode: 'vertical',
   autoScroll: 0,
+  autoPage: 0,
   fitWidth: true,
   pagedFitWidth: false,
   theme: 'amoled',
   spread: false,
   pagedDirection: 'series',
-  coverEdges: true,
+  coverEdges: false,
   widePages: 'whole',
   cropBorders: false,
   joinSplit: false,
@@ -142,8 +151,9 @@ export function migratePrefs(raw: unknown): ReaderPrefs {
   const p = { ...DEFAULT_PREFS, ...r };
   if (!chosen) p.junkPages = r.skipJunk === false ? 'show' : DEFAULT_PREFS.junkPages;
   if (!PAGED_DIRECTIONS.includes(p.pagedDirection)) p.pagedDirection = DEFAULT_PREFS.pagedDirection;
-  // Only a real `false` turns the edges off: anything else out of storage keeps the default look.
-  if (typeof p.coverEdges !== 'boolean') p.coverEdges = DEFAULT_PREFS.coverEdges;
+  // The edges: a stored choice is kept. A row with no choice in it was stored before the switch existed, when the edges were
+  // always there, so it keeps them; only a reader with nothing stored (a new one) gets the new default, off.
+  if (typeof r.coverEdges !== 'boolean') p.coverEdges = Object.keys(r).length > 0;
   // v0.61.0: anything but a known value (an older build's row has none) is the default, which is today's reader.
   if (!WIDE_PAGES.includes(p.widePages)) p.widePages = DEFAULT_PREFS.widePages;
   // Only a real `true` crops: an older row, or junk, reads as the default -- off.
@@ -152,6 +162,18 @@ export function migratePrefs(raw: unknown): ReaderPrefs {
   if (p.joinSplit !== true) p.joinSplit = false;
   if (p.autoMode !== true) p.autoMode = false;
   if (p.pagedFitWidth !== true) p.pagedFitWidth = false;
+  // Seconds per page, or off: an older row has none, and anything outside the slider's range reads as off.
+  if (typeof p.autoPage !== 'number' || !Number.isFinite(p.autoPage) || p.autoPage < 2 || p.autoPage > 60) p.autoPage = 0;
+  if (typeof p.autoScroll !== 'number' || !Number.isFinite(p.autoScroll) || p.autoScroll < 0 || p.autoScroll > 6) p.autoScroll = 0;
+  // 2026-12-02: Space used to start auto-scroll at 2 (auto-advance at 8 s) AND save it, so it then started by itself on every
+  // chapter. A speed nobody switched on in the sheet that is exactly the key's is taken for that and switched off; any other
+  // speed was set on the sheet's slider and is kept (and counts as chosen from now on).
+  if (p.autoChosen !== true) {
+    if (p.autoScroll === 2) p.autoScroll = 0;
+    if (p.autoPage === 8) p.autoPage = 0;
+    if (p.autoScroll > 0 || p.autoPage > 0) p.autoChosen = true;
+    else delete p.autoChosen;
+  }
   p.skipJunk = p.junkPages !== 'show';
   return p;
 }
@@ -249,10 +271,37 @@ function allSeriesPrefs(): Record<string, SeriesPrefs> {
 
 const SOURCE_KEY = 'yomi_rp_';
 
-// ---- per-series memory (mode/theme/zoom remembered per title) ----
+const OWNER_KEY = 'yomi_prefs_owner';
+/**
+ * The reader settings held in this browser belong to ONE account: they are synced to its settings row. On a shared device another
+ * profile that signed in used to inherit the previous one's global settings and per-series and per-source looks, and then pushed them
+ * into ITS OWN row. Called at every sign-in with the account's id: when the browser's copy was last claimed by someone else it is
+ * emptied (the server's copy for the account arrives with the next sync); the first claim after an update just records the owner.
+ */
+export function claimReaderPrefs(userId: string): void {
+  if (typeof window === 'undefined' || !userId) return;
+  try {
+    const owner = localStorage.getItem(OWNER_KEY);
+    if (owner && owner !== userId) {
+      const drop: string[] = [KEY];
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k && (k.startsWith('yomi_rs_') || k.startsWith(SOURCE_KEY))) drop.push(k);
+      }
+      for (const k of drop) localStorage.removeItem(k);
+    }
+    if (owner !== userId) localStorage.setItem(OWNER_KEY, userId);
+  } catch { /* storage unavailable: nothing is kept here to mix up */ }
+}
+
+// ---- per-series memory (mode/theme/spread/direction remembered per title) ----
 export interface SeriesPrefs {
   mode?: ReaderPrefs['mode'];
   theme?: ReaderTheme;
+  /**
+   * @deprecated Never read since 2026-12-02: a zoom is one look at one page, reset on the next page and chapter, and a
+   * stored one opened the series zoomed in, where paged mode could not be swiped. Kept in the type so old rows load.
+   */
   zoom?: number;
   spread?: boolean;
   /** double spreads shifted by one page (page 1 pairs with page 2), remembered per title like the zoom. */
@@ -412,6 +461,38 @@ export function saveSeriesPrefs(seriesId: string, partial: SeriesPrefs) {
     localStorage.setItem(`yomi_rs_${seriesId}`, JSON.stringify({ ...cur, ...partial }));
   } catch {}
   queueSync();
+}
+
+/** Whether this series holds a look of its own (mode, theme, spread or direction) that a reset would clear. */
+export function hasSeriesLook(seriesId: string): boolean {
+  const sp = loadSeriesPrefs(seriesId);
+  return !!(sp.mode || sp.theme || sp.spread !== undefined || sp.pagedDirection);
+}
+
+/**
+ * Forget a series' own look so it follows its source's default and the profile's again: the reader sheet's
+ * "Reset this series to my defaults".
+ *
+ * Only the look is cleared (mode, theme, spread, direction and the mark on it). The zoom stays: it is a view
+ * of the page rather than a reading setup, and the sheet's help says "mode, page tone, pages per view and
+ * direction". An entry left empty is removed, and the account hears of it through the usual debounced push:
+ * the server replaces `readerSeries` as a whole, so the omitted id is gone there too.
+ * Returns the reader's settings as they now stand: the stored global default with the source's look laid over.
+ * Reintroduce by leaving the keys in place: readerSeriesReset.test.ts finds them still stored.
+ */
+export function resetSeriesLook(seriesId: string, cur: ReaderPrefs, sourceId = '', libraryLook: SeriesPrefs | null = null): ReaderPrefs {
+  if (seriesId) {
+    try {
+      const sp = { ...loadSeriesPrefs(seriesId) };
+      delete sp.mode; delete sp.theme; delete sp.spread; delete sp.pagedDirection; delete sp.directionChosen;
+      if (Object.keys(sp).length) localStorage.setItem(`yomi_rs_${seriesId}`, JSON.stringify(sp));
+      else localStorage.removeItem(`yomi_rs_${seriesId}`);
+    } catch {}
+    queueSync();
+  }
+  const g = loadPrefs();
+  const base: ReaderPrefs = withTitleLook({ ...cur, mode: g.mode, theme: g.theme, spread: g.spread, pagedDirection: g.pagedDirection }, libraryLook ?? {});
+  return sourceId ? withTitleLook(base, loadSourcePrefs(sourceId)) : base;
 }
 
 // ---- per-source memory (the source is the best proxy the app has for the FORMAT) ----

@@ -10,26 +10,30 @@ import { useReduceEffects } from '@/lib/effects';
 import { useSearchParams, useRouter } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, img,getCurrentUser } from '@/lib/api';
+import { useLibraries } from '@/components/AdultToggle';
 import { Book, EditionRow, Ghost, Listing, Page, Series, VersionCopy, Versions } from '@/lib/types';
-import { bookCountText, chapterLabel, chapterName, isVolumeName, languageName, relativeTime, relativeTimeShort } from '@/lib/format';
+import { bookCountText, chapterLabel, chapterName, isVolumeName, languageName, relativeTime } from '@/lib/format';
 import { listDownloads, downloadChapter, deleteDownload } from '@/lib/downloads';
 import { applyCover, clearCover } from '@/lib/theme';
 import { Img, Backdrop, SectionTitle, useWideViewport } from '@/components/ui';
 import { SeriesCard } from '@/components/cards';
 import { useToast } from '@/components/Toast';
+import { ChapterNamesDialog } from '@/components/ChapterNamesDialog';
 import { ConfirmDialog, Modal, actionFailure, listActionFailure, msgOf } from '@/components/ConfirmDialog';
 import { BlockGroupsDialog } from '@/components/BlockGroupsDialog';
 import { MoveToLibrary } from '@/components/MoveToLibrary';
 import { moveSeriesToLibrary } from '@/lib/moveLibrary';
 import { requestFailure } from '@/lib/refusals';
 import { SeriesPrivacyControls } from '@/components/SeriesPrivacyControls';
+import { seedMeta, metaBody } from '@/lib/seriesMeta';
+import { GenreTagInput } from '@/components/GenreTagInput';
 import { useAuth, canDownload } from '@/lib/auth';
-import { IcChevronLeft, IcDownload, IcCloudDownload, IcCheck, IcTrash, IcHourglass, IcGrid, IcRows, IcComment } from '@/components/icons';
+import { IcChevronLeft, IcChevronRight, IcUser, IcDownload, IcCloudDownload, IcCheck, IcTrash, IcHourglass, IcGrid, IcRows, IcComment, IcStar } from '@/components/icons';
 import { commentsLine, seriesTalkKey, talkWantedOf, type ChapterTalkCount } from '@/lib/comments';
 import { ChapterTalkSheet } from '@/components/ChapterTalk';
 import { AuthorLinks } from '@/components/AuthorLinks';
 import { t as tr } from '@/lib/i18n';
-import { statusText } from '@/lib/activity';
+import { seriesLikelyOngoing, seriesOngoing, statusText } from '@/lib/activity';
 import { deletedText, selectedText, skippedBookmarkedText, skippedNotOursText } from '@/lib/counted';
 import { unlistedWarning } from '@/lib/sourceLeftovers';
 import { reasonText, type Said } from '@/lib/said';
@@ -39,36 +43,49 @@ import { normGroup } from '@/lib/scanlators';
 import { GHOST_CAP, mergeRows, whyLabel, runLabel, chunkNumbers, countsAsBehind, MARK_CHUNK, heldBy, lastOf, wholesHeld, prunedWords, deliberatelyDeleted, ghostOfDeleted, withoutBlockedDeleted, fetchPlan, type Row } from '@/lib/chapterRows';
 import { chParam, landingNumber } from '@/lib/healthLinks';
 import { effectsReduced } from '@/lib/effects';
-import { clampPage, numberingSpan, pageCount, pageLabel, pageOf, pageSizeFor, pageSlice } from '@/lib/chapterPages';
+import { CHAPTER_PAGE, clampPage, numberingSpan, pageCount, pageLabel, pageOf, pageSizeFor, pageSlice, rowNumbers } from '@/lib/chapterPages';
+import { setVolumeView, volumeViewOn } from '@/lib/volumes';
+import { VolumeList, volumesQuery } from '@/components/VolumeList';
 import { openRuns, showAllChaptersOn } from '@/lib/showAllChapters';
 import { chapterOrderAsc } from '@/lib/chapterOrder';
+import { hideReadOn, setHideReadOn } from '@/lib/hideRead';
 import { buttonsClass, compactChaptersOn, dotHide, rowClass, thumbHide } from '@/lib/compactChapters';
+import { CHAPTER_COL_MIN, CHAPTER_COL_STRETCH, chapterColumnWidth, rowChrome } from '@/lib/chapterColumns';
+import { resetTextWidth, textWidth } from '@/lib/textWidth';
 import { chapterRowsClass, chapterViewOn, setChapterView, type ChapterView } from '@/lib/chapterView';
 import { OtherTitles } from '@/components/OtherTitles';
 import { PhoneHeroCover } from '@/components/PhoneHeroCover';
 import { HeroTitle } from '@/components/HeroTitle';
 import { useTitleArtPolling } from '@/lib/useTitleArtPolling';
 import { Segmented } from '@/components/settings';
+import { useChapterStars } from '@/lib/chapterStars';
 import { seriesBooksQuery, seriesQuery } from '@/lib/seriesPrefetch';
+import { fetchAllBooks } from '@/lib/seriesBooks';
 import { fetchingToast } from '@/lib/jobs';
 import { ALL_GROUPS, copySourceId, groupsOfRow, matchesGroup } from '@/lib/groupFilter';
+import { copiesForGroup, copiesOf, endorsedOrigin, pickFor, type ChapterCopy } from '@/lib/chapterCopies';
+import { chapterNumberMatcher } from '@/lib/chapterNumberFilter';
 import { SourcesSheet, useCheckNow, useSeriesGroups } from '@/components/SourcesSheet';
+import { ColorToggle, ReadFromPicker, useKept } from '@/components/KeptVersions';
 import { SourcesExplainer } from '@/components/SourcesExplainer';
 import { SupplyLine } from '@/components/SupplyLine';
 import { ChapterFilterSheet } from '@/components/ChapterFilterSheet';
 import { ChapterVersionsSheet } from '@/components/ChapterVersionsSheet';
+import { PanelReview } from '@/components/PanelReview';
+import { PreviewReader } from '@/components/PreviewReader';
+import { CullSourcesDialog } from '@/components/CullSourcesDialog';
+import { foreignSources, type CullPlan } from '@/lib/cullPlan';
 import { HiddenChaptersDialog } from '@/components/HiddenChapters';
 import { CoverPickerSheet } from '@/components/CoverPickerSheet';
-import { CompareCopiesDialog } from '@/components/CompareCopiesDialog';
 import { GroupAvatar } from '@/components/GroupAvatar';
 import { supplyLine } from '@/lib/supplyLine';
 import { isDesktop } from '@/lib/desktop';
-import { useContextMenu } from '@/components/ContextMenu';
+import { useContextMenu, type MenuItem } from '@/components/ContextMenu';
 import { useLayer, useLayers } from '@/lib/layers';
 import { kickDownloads, useServerDownloads } from '@/lib/useServerDownloads';
 import { SeriesServerDownloads } from '@/components/SeriesServerDownloads';
 import { useArchiveEnqueue } from '@/components/ArchiveQueue';
-import { listingArchiveLine } from '@/lib/archive';
+import { listingArchiveLine, archiveWhy } from '@/lib/archive';
 import { NumberingNotice } from '@/components/NumberingNotice';
 import { LanguageNotice } from '@/components/LanguageNotice';
 import { NumberingSheet } from '@/components/NumberingSheet';
@@ -81,11 +98,14 @@ import { catchUpText } from '@/lib/readingTime';
 import { offlineKeyShown, seriesActionGroups, type SeriesActionId } from '@/lib/seriesActions';
 import { RatingsPanel, useSeriesRating } from '@/components/RatingsPanel';
 import { ContinueBar, ContinueButton, ReadProgress, useOutOfView } from '@/components/ContinueBar';
+import { FollowButton, FollowKey } from '@/components/Follow';
 import { useNativeSidebar } from '@/lib/nativeLayout';
-import { FavouriteKey, IcListAdd, MoreKey, SeriesKey, SeriesMoreSheet, moreMenuItems } from '@/components/SeriesKeys';
+import { IcListAdd, MoreKey, SeriesKey, SeriesMoreSheet, moreMenuItems } from '@/components/SeriesKeys';
 import { ProgressRing } from '@/components/ProgressRing';
 import { SeriesEditor, copyPath, type EditTab } from '@/components/SeriesEditor';
 import { RelatedRail } from '@/components/RelatedRail';
+import { LightNovels } from '@/components/LightNovels';
+import { FindSimilar } from '@/components/FindSimilar';
 import { safeColor } from '@/lib/safeColor';
 
 /** "Marking 3 chapters read…", counted: the busy half of Mark read's one card. */
@@ -153,7 +173,7 @@ function CollectionSheet({ seriesId, onClose }: { seriesId: string; onClose: () 
               className="flex w-full items-center gap-2.5 rounded-xl border border-ink-700 px-3 py-2.5 text-start transition hover:border-accent/50 disabled:opacity-50">
               <span aria-hidden className="h-4 w-1.5 shrink-0 rounded-full" style={{ background: safeColor(c.accent, 'rgb(var(--accent))') }} />
               <span className="min-w-0 truncate text-sm text-fog-100">{c.name}</span>
-              <span className="ms-auto shrink-0 text-[11px] text-fog-500">{c.item_count}</span>
+              <span className="ms-auto shrink-0 text-xs text-fog-500">{c.item_count}</span>
               <span aria-hidden className={`grid h-5 w-5 shrink-0 place-items-center rounded border ${c.contains ? 'border-accent bg-accent-soft text-accent' : 'border-ink-600'}`}>
                 {c.contains && <IcCheck width={13} height={13} />}
               </span>
@@ -220,10 +240,10 @@ function RenameFolderModal({ id, folder, title, onClose, onSaved }: {
   const [currentlyBefore, currentlyAfter] = tr('Currently: {folder}').split('{folder}');
 
   return (
-    <Modal title={tr('Rename the folder for “{title}”', { title: `\u2068${title}\u2069` })} onClose={onClose}>
+    <Modal title={tr('Rename the folder for “{title}”', { title: `⁨${title}⁩` })} onClose={onClose}>
       <div className="space-y-3">
         <p className="text-xs text-fog-500">
-          {tr('This moves the folder on disk. Chapter ids and everyone’s reading progress stay exactly as they are, so nothing is marked unread and nothing is re-downloaded.')}
+          {tr('This renames the folder on disk. Chapters and everyone’s reading progress stay as they are.')}
         </p>
         <label className="block">
           <span className="mb-1 block text-xs text-fog-500">{tr('Folder, relative to your library root')}</span>
@@ -231,12 +251,12 @@ function RenameFolderModal({ id, folder, title, onClose, onSaved }: {
             value={next}
             onChange={(e) => setNext(e.target.value)}
             spellCheck={false}
-            className="w-full rounded-lg border border-ink-700 bg-ink-900/60 px-3 py-2 font-mono text-sm text-fog-100 outline-hidden focus:border-accent/60"
+            className="w-full rounded-lg border border-ink-700 bg-ink-900/60 px-3 py-2 font-mono text-sm text-fog-100 outline-hidden focus-visible:outline-accent focus-visible:outline-offset-0 focus:border-accent/60"
           />
         </label>
         {/* One sentence split around the folder, which is set in mono: `tr('Currently')` glued to it read
             "Currentlymanga/Solo Leveling" in every language. */}
-        <p className="text-[11px] text-fog-600">{currentlyBefore}<span dir="ltr" className="font-mono">{folder}</span>{currentlyAfter}</p>
+        <p className="text-xs text-fog-600">{currentlyBefore}<span dir="ltr" className="font-mono">{folder}</span>{currentlyAfter}</p>
 
         {refusal && (
           <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-200">
@@ -288,7 +308,7 @@ function ChapterEditModal({ book, onClose, onSaved }: { book: Book; onClose: () 
       <label className="mb-1 mt-3 block text-xs font-semibold uppercase tracking-wider text-fog-500">{tr('Title')}</label>
       <input value={title} onChange={(e) => setTitle(e.target.value)} className={fld} />
       {completed && (
-        <p className="mt-3 rounded-lg border border-amber-500/30 bg-amber-500/10 p-2.5 text-[11px] leading-relaxed text-amber-200">
+        <p className="mt-3 rounded-lg border border-amber-500/30 bg-amber-500/10 p-2.5 text-xs leading-relaxed text-amber-200">
           {tr('You have finished this chapter. Changing its number changes what gets reported to a connected tracker. Progress never moves backwards on its own: if the new number is lower, the tracker keeps the higher one until an admin imports your list again under Admin → Import (From your tracker).')}
         </p>
       )}
@@ -384,19 +404,19 @@ function RowCaption({ group, via, versions, tone = 'text-fog-500', pruned, lead,
       // line's width and wraps inside it when even that does not fit -- squared, as the chapter sheet's tags are, so
       // a second line reads as one box. The group's caption follows, on the same line when both fit, and ends in an
       // ellipsis as before (one shrinking part, never a row of shrink-0 ones that would run under the date).
-      <div className={`mt-0.5 flex flex-wrap items-center gap-x-1 gap-y-0.5 text-[11px] ${tone}`} title={title}>
+      <div className={`mt-0.5 flex flex-wrap items-center gap-x-1 gap-y-0.5 text-xs ${tone}`} title={title}>
         {/* Shown even when a copy is saved on this device -- it is still gone from the server, and "yours is the
             last one" is exactly what somebody wants to know before clearing downloads. One wording for every
             tombstone the server deleted: the same mark is left by an admin's Delete from server as by the scheduled
             cleanup, and the row cannot tell which, so "to free space" blamed a job that is off on most installs. A
             file Rescan everything found gone from a library built by hand has words of its own (prunedLabel,
             v0.55.4): nothing deleted it. */}
-        <span data-tombstone className="max-w-full break-words rounded-[4px] border border-ink-700 px-1 text-[10px] leading-4 text-fog-600">
+        <span data-tombstone className="max-w-full break-words rounded-[4px] border border-ink-700 px-1 text-xs leading-4 text-fog-600">
           <span aria-hidden="true" className="lg:hidden">{pruned.full}</span>
           <span aria-hidden="true" className="hidden lg:inline">{pruned.short}</span>
           <span className="sr-only">{pruned.full}</span>
         </span>
-        {short && <span className="max-w-full truncate rounded-full border border-amber-500/40 bg-amber-500/10 px-1.5 text-[10px] leading-4 text-amber-300">{short}</span>}
+        {short && <span className="max-w-full truncate rounded-full border border-amber-500/40 bg-amber-500/10 px-1.5 text-xs leading-4 text-amber-300">{short}</span>}
         {parts.length > 0 && <span className="min-w-12 flex-1 basis-0 truncate">{caption}</span>}
       </div>
     );
@@ -404,10 +424,17 @@ function RowCaption({ group, via, versions, tone = 'text-fog-500', pruned, lead,
   return (
     // One block that truncates as a whole (inline children, no flex): a flex row of shrink-0 parts would
     // run under the date at the end of the row instead of ending in an ellipsis.
-    <p className={`mt-0.5 truncate text-[11px] ${tone}`} title={title}>
+    <p className={`mt-0.5 truncate text-xs ${tone}`} title={title}>
+      {/* Shown even when a copy is saved on this device -- it is still gone from the server, and "yours is
+          the last one" is exactly what somebody wants to know before clearing downloads. One wording for
+          every tombstone the server deleted: the same mark is left by an admin's Delete from server as by the
+          scheduled cleanup, and the row cannot tell which, so "to free space" blamed a job that is off on most
+          installs. A file Rescan everything found gone from a library built by hand has words of its own
+          (prunedLabel, v0.55.4): nothing deleted it. */}
+      {pruned && <span className="me-1 rounded-full border border-ink-700 px-1.5 text-xs leading-4 text-fog-600">{pruned}</span>}
       {/* Before the group, as a chip and not a caption part: "3 pages missing · Asura Scans" would read as
           the group's fault. The count is the file's -- the reader shows the caption on exactly those pages. */}
-      {short && <span className="me-1 rounded-full border border-amber-500/40 bg-amber-500/10 px-1.5 text-[10px] leading-4 text-amber-300">{short}</span>}
+      {short && <span className="me-1 rounded-full border border-amber-500/40 bg-amber-500/10 px-1.5 text-xs leading-4 text-amber-300">{short}</span>}
       {parts.map((n, i) => (
         <span key={i}>
           {i > 0 && <span aria-hidden className="text-ink-600"> · </span>}
@@ -429,13 +456,21 @@ function RowCaption({ group, via, versions, tone = 'text-fog-500', pruned, lead,
  * language but English says the sentence through Intl ("vor 3 Tagen"), where the cut matched nothing and
  * the grid showed the whole of it.
  */
+/** A phone row's date: "3h ago" / "5d ago" while recent, then "Mar 14", and "Mar 14, 2025" only for another year. */
+function rowDateShort(iso: string): string {
+  const rel = relativeTime(iso);
+  const d = new Date(iso);
+  if (!Number.isFinite(d.getTime()) || Date.now() - d.getTime() < 30 * 86_400_000) return rel;
+  const sameYear = d.getFullYear() === new Date().getFullYear();
+  try { return d.toLocaleDateString(undefined, sameYear ? { month: 'short', day: 'numeric' } : { month: 'short', day: 'numeric', year: 'numeric' }); }
+  catch { return rel; }
+}
+
 function RowDate({ iso, className = '' }: { iso: string; className?: string }) {
-  return (
-    <span className={`shrink-0 text-[11px] text-fog-500 ${className}`}>
-      <span className="lg:hidden">{relativeTime(iso)}</span>
-      <span className="hidden lg:inline">{relativeTimeShort(iso)}</span>
-    </span>
-  );
+  // Under the title and its "translated by" line, not in a column of its own beside them: that column took ~50 px
+  // from every row, and in the columns layout the title is what is read first and what got cut. With the whole width
+  // there is no need for the short form either.
+  return <p className={`truncate text-xs text-fog-500 ${className}`}>{relativeTime(iso)}</p>;
 }
 
 /**
@@ -449,11 +484,33 @@ function ButtonsWrap({ compact, menuOpen, children }: { compact: boolean; menuOp
   return <div className={buttonsClass(menuOpen)}>{children}</div>;
 }
 
-function ChapterRow({ book, downloaded, sourceNames, primarySource, versions, onReader, onToggleDownload, onMark, onEdit, onVersions, onReplaceFrom, onCopyPath, onHide, onRefetch, onDelete, onBlock, selectable, selected, onToggle, compact, lit, talk, onTalk }: {
+/** Shift+click in select mode picks a range; without this the browser also paints a text selection across it. */
+const keepSelection = (e: { shiftKey: boolean; preventDefault: () => void }) => { if (e.shiftKey) e.preventDefault(); };
+
+function ChapterRow({ book, downloaded, sourceNames, primarySource, versions, group, thumbKey, expanded, onToggleCopies, below, onReader, onToggleDownload, onMark, onEdit, onVersions, onCopyPath, onHide, onRefetch, onDelete, onBlock, fresh, selectable, selected, onToggle, compact, lit, talk, onTalk, starred, onStar }: {
   book: Book;
+  /** fork 2026-11-24: this account starred the whole chapter (a page-0 bookmark, routes/personal.ts); the menu stars and unstars it. */
+  starred?: boolean;
+  onStar?: () => void;
+  /** The group the file on disk came from (lib/chapterCopies.ts endorsedOrigin): the tag beside the title. Null when nobody said. */
+  group?: string | null;
+  /**
+   * Which copy the thumbnail is of -- the endorsed file's source and the copy this account reads. In the thumbnail's URL, so a browser
+   * that kept yesterday's thumbnail asks again once an endorse or a pick changes the copy (the server's own cache follows the file).
+   */
+  thumbKey?: string;
+  /**
+   * A chapter with two or more copies (held, or listed by a source): `{n} versions` at the row's end folds or unfolds them (`below`),
+   * each copy reading its own. The row itself still opens the reader. Undefined for a chapter with one copy.
+   */
+  expanded?: boolean;
+  onToggleCopies?: () => void;
+  below?: ReactNode;
   /** v0.87.0: the chapter's talk for the caption, and the menu's Comments, while the household has any. */
   talk?: ChapterTalkCount | null;
   onTalk?: () => void;
+  /** Fetched from this page a moment ago: a green tick sits where the ☁ was, for a few seconds. */
+  fresh?: boolean;
   /** Admins only (#136): copy the chapter file's full path. Absent for everyone else and for a row with no path. */
   onCopyPath?: () => void;
   /**
@@ -478,7 +535,7 @@ function ChapterRow({ book, downloaded, sourceNames, primarySource, versions, on
   compact?: boolean;
   downloaded: boolean;
   /** Select mode: the row toggles instead of opening, shows the ✓ bubble, and hides its own two controls. */
-  selectable?: boolean; selected?: boolean; onToggle?: () => void;
+  selectable?: boolean; selected?: boolean; onToggle?: (shift: boolean) => void;
   /** Source id -> display name, from the series' followed sources; names the caption on a chapter another source supplied. */
   sourceNames?: Record<string, string>;
   /** The series' own source. A chapter from it gets no `via`: that is the normal case, not news. */
@@ -492,8 +549,6 @@ function ChapterRow({ book, downloaded, sourceNames, primarySource, versions, on
   onEdit?: () => void;
   /** Opens the chapter sheet with every copy of this number; absent when the sources know none. */
   onVersions?: () => void;
-  /** Admins only: compare this file with another source's copy of the same number and swap it. Absent when no other source has one. */
-  onReplaceFrom?: () => void;
 }) {
   const [busy, setBusy] = useState(false);
   const rp = book.readProgress;
@@ -507,15 +562,17 @@ function ChapterRow({ book, downloaded, sourceNames, primarySource, versions, on
     ...(state !== 'read' ? [{ label: tr('Mark read'), onSelect: () => onMark('read') }] : []),
     ...(state !== 'unread' ? [{ label: tr('Mark unread'), onSelect: () => onMark('unread') }] : []),
     { label: tr('Mark previous as read'), onSelect: () => onMark('previous') },
+    ...(onStar ? [{ label: starred ? tr('Unstar this chapter') : tr('Star this chapter'), divider: true, onSelect: onStar }] : []),
     ...(onTalk ? [{ label: talk?.comments ? `${tr('Comments')} · ${talk.comments}` : tr('Comments'), divider: true, hook: 'comments', onSelect: onTalk }] : []),
     ...(onVersions ? [{ label: tr('Versions'), divider: true, onSelect: onVersions }] : []),
-    ...(onReplaceFrom ? [{ label: tr('Replace from another source…'), onSelect: onReplaceFrom }] : []),
     ...(onEdit ? [{ label: tr('Edit number & title'), divider: true, onSelect: onEdit }] : []),
     ...(onCopyPath ? [{ label: tr('Copy file path'), divider: !onEdit, onSelect: onCopyPath }] : []),
     ...(onHide ? [{ label: tr('Hide chapter {n}', { n: book.number }), divider: !onEdit && !onCopyPath, hook: 'hide-chapter', onSelect: onHide }] : []),
     ...(onRefetch ? [{ label: tr('Fetch again'), divider: true, onSelect: onRefetch }] : []),
     ...(onDelete ? [{ label: tr('Delete from server'), divider: !onRefetch, danger: true, onSelect: onDelete }] : []),
-    ...(onBlock ? [{ label: tr('Block group and remove…'), divider: !onRefetch && !onDelete, danger: true, hook: 'block-remove', onSelect: onBlock }] : []),
+    // The only way to drop a saved copy: the ✓ on the row is a status, never a button, so a stray click cannot undo it.
+    ...(downloaded && !isDesktop() ? [{ label: tr('Remove from this device'), divider: true, onSelect: () => { void onToggleDownload().catch(() => {}); } }] : []),
+    ...(onBlock ? [{ label: tr('Block group and remove…'), divider: !onRefetch && !onDelete && !(downloaded && !isDesktop()), danger: true, hook: 'block-remove', onSelect: onBlock }] : []),
   ], { label: tr('Chapter actions') });
   // Only a name is shown; an id that resolves to nothing (a source since removed) shows no caption at all.
   const altSource = book.sourceId && book.sourceId !== primarySource ? (sourceNames?.[book.sourceId] ?? null) : null;
@@ -541,32 +598,69 @@ function ChapterRow({ book, downloaded, sourceNames, primarySource, versions, on
     <div className={rowClass(!!compact)} {...(selectable ? {} : menu.bind)}>
       {/* In select mode a pruned chapter is still selectable -- Mark read and Fetch again are exactly the
           things one wants for it -- so the disable only applies to opening. */}
-      <button onClick={selectable ? onToggle : onReader} disabled={pruned && !selectable} aria-pressed={selectable ? !!selected : undefined}
-        className="flex min-w-0 flex-1 items-center gap-3 text-start disabled:cursor-default">
+      <button type="button" onClick={selectable ? (e) => onToggle?.(e.shiftKey) : onReader} onMouseDown={selectable ? keepSelection : undefined} disabled={pruned && !selectable} aria-pressed={selectable ? !!selected : undefined}
+        // The same hover as the versions key beside it (2026-11-18): the opener lights as one surface, so it reads as a button. The negative
+        // margins give the light room around the thumb and title without moving either.
+        className="-mx-1.5 -my-1 flex min-w-0 flex-1 items-center gap-3 max-lg:gap-2.5 rounded-lg px-1.5 py-1 text-start transition-colors hover:bg-white/[0.06] disabled:cursor-default disabled:hover:bg-transparent">
         <div className={`relative h-14 w-10 shrink-0${thumbHide(!!compact, !!selectable)} overflow-hidden rounded-lg border ${state === 'read' ? 'border-ink-800 opacity-45' : 'border-ink-700'} ${book.pruned && !downloaded ? 'border-dashed border-ink-600' : ''}`}>
           {/* A tombstone has no file to draw a thumbnail from; asking would be a 404 per row on every visit.
               The dashed empty box is the ghost row's, so "no pages here" reads the same in both places. */}
-          {!(book.pruned && !downloaded) && <Img src={img.bookThumb(book.id)} alt="" className="h-full w-full" />}
+          {!(book.pruned && !downloaded) && <Img src={img.bookThumb(book.id, thumbKey)} alt="" className="h-full w-full" />}
           {state === 'reading' && <span className="absolute inset-x-0 bottom-0 h-0.5 bg-accent" />}
           {selectable && <SelectBubble selected={!!selected} />}
         </div>
-        <span className={`h-2 w-2 shrink-0 rounded-full${dotHide(!!compact)} ${state === 'read' ? 'bg-ink-600' : state === 'reading' ? 'bg-accent' : 'bg-accent/40'}`} />
-        <div className="min-w-0">
-          <p className={`truncate text-sm ${state === 'read' ? 'text-fog-500' : 'text-fog-100'}`}>
-            {chapterLabel(book)}
-            {/* The chapter's own name, when the source gave one that is not just the number again. */}
-            {chapterName(book) && <span className="text-fog-500"> · {chapterName(book)}</span>}
+        <span aria-hidden className={`h-2 w-2 shrink-0 rounded-full max-lg:hidden${dotHide(!!compact)} ${state === 'read' ? 'bg-ink-600' : state === 'reading' ? 'bg-accent' : 'bg-accent/40'}`} />
+        <div className="min-w-0 flex-1">
+          {/* Two lines (mangadot's density): the title with the group's tag, then the caption with where the reader got to. The date
+              and the versions key sit at the row's end, outside this opener -- a key inside a <button> is invalid DOM. */}
+          <p className={`flex min-w-0 items-center gap-2 text-sm ${state === 'read' ? 'text-fog-500' : 'text-fog-100'}`}>
+            <span className="min-w-0 truncate">
+              {/* A starred chapter says so before its number: the star is a status here, the menu is the switch. */}
+              {starred && <IcStar data-chapter-starred role="img" aria-label={tr('Starred chapter')} width={13} height={13} fill="currentColor" className="me-1 inline-block align-[-1px] text-accent" />}
+              {chapterLabel(book)}
+              {/* The chapter's own name, when the source gave one that is not just the number again. */}
+              {chapterName(book) && <span className="text-fog-500"> · {chapterName(book)}</span>}
+              {/* The dot and the dimming say it in colour; this says it in words. */}
+              <span className="sr-only"> · {state === 'read' ? tr('Read') : state === 'reading' ? tr('Reading') : tr('Unread')}</span>
+            </span>
+            {group && <GroupTag name={group} />}
           </p>
-          <RowCaption group={book.scanlator} via={altSource} versions={versions} pruned={prunedWords(book)} missing={book.missingPages?.length} talk={talk} />
-          {state === 'reading' && rp && (
-            <p className="text-[11px] text-accent">{tr('page {page}/{pages}', { page: rp.page, pages: book.media.pagesCount })}</p>
-          )}
+          <div className="flex min-w-0 items-baseline gap-2">
+            <RowCaption via={altSource} versions={onToggleCopies ? undefined : versions} pruned={prunedWords(book)} missing={book.missingPages?.length} talk={talk} />
+            {state === 'reading' && rp && (
+              <span className="shrink-0 text-xs text-accent">{tr('Page {n} of {m}', { n: rp.page, m: book.media.pagesCount })}</span>
+            )}
+            {/* Phones (2026-11-20): the date lives on this line, not in a column of its own -- beside the versions key and two
+                buttons that column left the title ~50 px, and the chapter number vanished. */}
+            {book.metadata?.releaseDate && <span data-row-date-inline className="min-w-0 truncate text-xs text-fog-500 lg:hidden">{rowDateShort(book.metadata.releaseDate)}</span>}
+          </div>
         </div>
       </button>
-      {book.metadata?.releaseDate && <RowDate iso={book.metadata.releaseDate} />}
+      {!selectable && onToggleCopies && versions && versions >= 2 && (
+        <button type="button" onClick={onToggleCopies} aria-expanded={!!expanded} data-copies-toggle
+          // As tall as the row (self-stretch), bordered like the row's other keys: a key, plainly, and an easy one to hit.
+          aria-label={tr('{n} versions', { n: versions })}
+          // On a phone the key is a stack and the count ("⧉ 3"), not the words: the words took the title's room (2026-11-20).
+          className={`flex min-h-9 shrink-0 items-center gap-1.5 self-stretch rounded-lg border px-3 text-xs font-medium transition-colors hover:bg-white/[0.06] max-lg:gap-1 max-lg:px-2 ${expanded ? 'border-accent/50 bg-accent/[0.07] text-accent' : 'border-ink-700 text-fog-300 hover:text-fog-100'}`}>
+          <span className="max-lg:hidden">{tr('{n} versions', { n: versions })}</span>
+          <span aria-hidden className="flex items-center gap-1 tabular-nums lg:hidden">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round"><rect x="8" y="8" width="12" height="12" rx="2" /><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2" /></svg>
+            {versions}
+          </span>
+          <IcChevronRight aria-hidden width={14} height={14} className={`transition-transform ${expanded ? 'rotate-90' : 'rtl:-scale-x-100'}`} />
+        </button>
+      )}
+      {book.metadata?.releaseDate && <RowDate iso={book.metadata.releaseDate} className="w-auto shrink-0 text-end max-lg:hidden" />}
       {!selectable && <ButtonsWrap compact={!!compact} menuOpen={menu.open}>
+      {fresh && (
+        <span role="img" aria-label={tr('Fetched')} data-fetched
+          className="grid h-9 w-9 shrink-0 place-items-center rounded-full border border-emerald-400/50 text-emerald-400">
+          <IcCheck width={16} height={16} />
+        </span>
+      )}
       {/* Not on Uchiyomi Desktop (lib/desktop.ts): the chapter is already a file on this computer. */}
       {!isDesktop() && <button
+        type="button"
         onClick={async () => {
           if (busy) return;
           setBusy(true);
@@ -576,23 +670,97 @@ function ChapterRow({ book, downloaded, sourceNames, primarySource, versions, on
         // `pruned` already excludes a chapter saved on this device, so removing that copy still works --
         // which matters, because it is the only copy left.
         disabled={pruned}
-        className={`grid h-9 w-9 place-items-center rounded-lg border disabled:opacity-30 ${downloaded ? 'border-accent/40 text-accent' : 'border-ink-700 text-fog-500'}`}
+        className={`grid h-9 w-9 place-items-center pointer-coarse:h-10 pointer-coarse:w-10 rounded-lg border disabled:opacity-30 ${downloaded ? 'border-accent/40 text-accent' : 'border-ink-700 text-fog-500'}`}
         // "Save offline", not "Download": the ☁ on a ghost row brings a chapter onto the server, this arrow
         // copies one to this device, and one word for both promised the wrong thing on one of them.
-        aria-label={downloaded ? tr('Remove from this device') : tr('Save offline')}
+        aria-label={downloaded ? tr('Saved on this device') : tr('Save offline')}
       >
-        {busy ? <span className="text-[10px] font-semibold text-accent">…</span> : downloaded ? <IcCheck width={16} height={16} /> : <IcDownload width={16} height={16} />}
+        {busy ? <span className="text-xs font-semibold text-accent">…</span> : downloaded ? <IcCheck width={16} height={16} /> : <IcDownload width={16} height={16} />}
       </button>}
       <div className="relative shrink-0">
         <button onClick={(e) => menu.openFrom(e.currentTarget)} aria-label={tr('Chapter actions')} aria-haspopup="menu" aria-expanded={menu.open}
-          className="grid h-9 w-9 place-items-center rounded-lg border border-ink-700 text-fog-500">
+          className="grid h-9 w-9 place-items-center pointer-coarse:h-10 pointer-coarse:w-10 rounded-lg border border-ink-700 text-fog-500">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8" /><circle cx="12" cy="12" r="1.8" /><circle cx="19" cy="12" r="1.8" /></svg>
         </button>
       </div>
       </ButtonsWrap>}
       {menu.element}
     </div>
+    {expanded && !selectable && below}
     </div>
+  );
+}
+
+/** The group a chapter came from, as a squared tag beside its title (mangadot's): avatar and name, cut with an ellipsis when long. */
+function GroupTag({ name }: { name: string }) {
+  return (
+    <span data-group-tag title={name} className="block min-w-0 max-w-[45%] shrink truncate rounded-[4px] border border-ink-700 px-1 text-xs leading-4 text-fog-400">
+      <GroupAvatar name={name} size={14} className="me-1 align-text-bottom" />{name}
+    </span>
+  );
+}
+
+/**
+ * The copies of one chapter the server holds, under its row (lib/chapterCopies.ts): each says its source, the group that released it,
+ * its pages, and whether it is the endorsed copy, the colored edition, and the one this account reads. A press reads that copy.
+ */
+function CopyRows({ copies, fetching, onRead, onReadNewTab, menuFor }: {
+  copies: ChapterCopy[];
+  fetching?: string | null;
+  onRead: (c: ChapterCopy) => void;
+  /** A middle click: the copy in the reader in a new tab. */
+  onReadNewTab: (c: ChapterCopy) => void;
+  /** The copy's own menu (right-click, a press-and-hold, or its ⋯ key): read, download, endorse, read the series from it, filter, delete. */
+  menuFor: (c: ChapterCopy) => MenuItem[];
+}) {
+  return (
+    <ul data-chapter-copies className="-mt-1 pb-2 ps-3">
+      {copies.map((c) => <CopyRow key={c.sourceId ?? 'endorsed'} copy={c} fetching={fetching} onRead={onRead} onReadNewTab={onReadNewTab} items={() => menuFor(c)} />)}
+    </ul>
+  );
+}
+
+function CopyRow({ copy: c, fetching, onRead, onReadNewTab, items }: { copy: ChapterCopy; fetching?: string | null; onRead: (c: ChapterCopy) => void; onReadNewTab: (c: ChapterCopy) => void; items: () => MenuItem[] }) {
+  const menu = useContextMenu(items, { label: tr('Version actions') });
+  return (
+    <li className="flex min-w-0 items-center gap-1" {...menu.bind}>
+      <button type="button" onClick={() => onRead(c)} data-chapter-copy={c.sourceId ?? 'endorsed'} data-held={c.held ? '' : undefined}
+        // Middle click: this copy in the reader, in a new tab. The middle button's press is taken so the browser does not start autoscroll.
+        onMouseDown={(e) => { if (e.button === 1) e.preventDefault(); }}
+        onAuxClick={(e) => { if (e.button === 1 && !fetching) { e.preventDefault(); onReadNewTab(c); } }}
+        aria-current={c.reading ? 'true' : undefined} disabled={!!fetching}
+        title={c.held ? undefined : tr('Not on the server yet: download it and read')}
+        className={`flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-start text-xs transition-colors hover:bg-white/[0.05] disabled:cursor-wait pointer-coarse:py-2.5 ${c.reading ? 'bg-accent/[0.07]' : ''} ${c.held ? '' : 'opacity-70 hover:opacity-100'}`}>
+        <span aria-hidden className="shrink-0 text-fog-600">└</span>
+        <span dir="auto" className={`min-w-0 truncate font-medium ${c.reading ? 'text-accent' : c.held ? 'text-fog-100' : 'text-fog-300'}`}>{c.sourceName ?? tr('This server')}</span>
+        {c.endorsed && <span data-copy-endorsed className="shrink-0 rounded-[4px] border border-accent/50 px-1 text-xs font-semibold uppercase tracking-wide text-accent">{tr('Endorsed')}</span>}
+        {c.colored && <span data-copy-colored className="shrink-0 rounded-[4px] border border-amber-300/50 px-1 text-xs font-semibold uppercase tracking-wide text-amber-300">{tr('Colored')}</span>}
+        {/* The source stamped its banner or logo on this copy's pages (Admin → Health → Source stamps). */}
+        {c.stamped && <span data-copy-stamped title={tr('This source put its banner or logo on the pages')} className="shrink-0 rounded-[4px] border border-fog-500/50 px-1 text-xs font-semibold uppercase tracking-wide text-fog-400">{tr('Stamped')}</span>}
+        {/* The chapter's title as this copy's source lists it: sources name the same chapter differently. */}
+        {c.title && <span dir="auto" data-copy-title className="min-w-0 truncate text-fog-300">{c.title}</span>}
+        {c.group && (
+          <span className="flex min-w-0 items-center gap-1 text-fog-400">
+            <span aria-hidden className="text-fog-600">·</span>
+            <IcUser aria-hidden width={11} height={11} className="shrink-0" />
+            <span dir="auto" className="truncate">{c.group}</span>
+          </span>
+        )}
+        <span className="ms-auto shrink-0 tabular-nums text-fog-500">
+          {c.pages > 0 ? (c.pages === 1 ? tr('1 page') : tr('{n} pages', { n: c.pages })) : ''}
+        </span>
+        {/* Not here yet: a press downloads it, then reads it. */}
+        {!c.held && (fetching === c.sourceId
+          ? <span className="shrink-0 text-accent" aria-label={tr('Downloading')}>…</span>
+          : <IcCloudDownload aria-label={tr('Not on the server yet: download it and read')} width={14} height={14} className="shrink-0 text-fog-500" />)}
+        {c.reading && <span className="sr-only">{tr('Reading')}</span>}
+      </button>
+      <button type="button" onClick={(e) => menu.openFrom(e.currentTarget)} aria-label={tr('Version actions')} aria-haspopup="menu" aria-expanded={menu.open}
+        data-copy-menu className="grid h-7 w-7 shrink-0 place-items-center rounded-md text-fog-500 hover:bg-white/[0.06] hover:text-fog-100 pointer-coarse:h-9 pointer-coarse:w-9">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden><circle cx="5" cy="12" r="1.8" /><circle cx="12" cy="12" r="1.8" /><circle cx="19" cy="12" r="1.8" /></svg>
+      </button>
+      {menu.element}
+    </li>
   );
 }
 
@@ -600,8 +768,8 @@ function ChapterRow({ book, downloaded, sourceNames, primarySource, versions, on
 function SelectBubble({ selected }: { selected: boolean }) {
   return (
     <>
-      {selected && <span className="absolute inset-0 z-10 rounded-lg border-2 border-accent bg-accent/20" />}
-      <span className={`absolute start-1.5 top-1.5 z-20 grid h-6 w-6 place-items-center rounded-full border text-[11px] font-bold ${
+      {selected && <span aria-hidden className="absolute inset-0 z-10 rounded-lg border-2 border-accent bg-accent/20" />}
+      <span aria-hidden className={`absolute start-1.5 top-1.5 z-20 grid h-6 w-6 place-items-center rounded-full border text-[11px] font-bold ${
         selected ? 'border-accent bg-accent text-black' : 'border-white/50 bg-black/50 text-transparent'}`}>✓</span>
     </>
   );
@@ -623,7 +791,7 @@ function SelectBubble({ selected }: { selected: boolean }) {
  * dimmed, because "this server does not have it" is still true. The mark lives in its own table and becomes
  * ordinary progress when the chapter lands (bff lib/listingProgress).
  */
-function GhostRow({ ghost, sourceNames, primarySource, selectable, selected, onToggle, onFetch, onOpen, onMark, onHide, onBlock, compact, wholeHere }: {
+function GhostRow({ ghost, sourceNames, primarySource, selectable, selected, onToggle, onFetch, onOpen, onMark, onHide, onBlock, fetching, compact, wholeHere }: {
   ghost: Ghost;
   /** The series holds a chapter at this ghost's whole number: what a covered row's caption says (lib/chapterRows.ts whyLabel). */
   wholeHere?: boolean;
@@ -631,7 +799,7 @@ function GhostRow({ ghost, sourceNames, primarySource, selectable, selected, onT
   compact?: boolean;
   sourceNames?: Record<string, string>;
   primarySource?: string;
-  selectable?: boolean; selected?: boolean; onToggle?: () => void;
+  selectable?: boolean; selected?: boolean; onToggle?: (shift: boolean) => void;
   /**
    * Fetch this one chapter now, for a viewer who may download; absent for everyone else and for a row only
    * blocked groups released (the caller decides both, the row only draws the button). Select mode stays the
@@ -645,6 +813,8 @@ function GhostRow({ ghost, sourceNames, primarySource, selectable, selected, onT
    * can see the page, download permission or not: a mark costs no bytes. Select mode hides it like the ☁.
    */
   onMark?: (completed: boolean) => void;
+  /** A fetch of this chapter is under way (asked from this page, the job not over): the ☁ turns into a spinner. */
+  fetching?: boolean;
   /** Admins only (#240): hide this number from the series, for everyone -- a source's stray. It asks first. */
   onHide?: () => void;
   /**
@@ -681,7 +851,7 @@ function GhostRow({ ghost, sourceNames, primarySource, selectable, selected, onT
     {/* The dimming is the opener's and the date's, not the row's: the fetch button at the end of the line
         is a live control, and a child cannot undo its parent's opacity. */}
     <div className={rowClass(!!compact)} {...menuBind}>
-      <button type="button" onClick={selectable ? onToggle : onOpen} aria-pressed={selectable ? !!selected : undefined} aria-haspopup={selectable ? undefined : 'dialog'}
+      <button type="button" onClick={selectable ? (e) => onToggle?.(e.shiftKey) : onOpen} onMouseDown={selectable ? keepSelection : undefined} aria-pressed={selectable ? !!selected : undefined} aria-haspopup={selectable ? undefined : 'dialog'}
         className={`flex min-w-0 flex-1 items-center gap-3 text-start ${selected ? '' : 'opacity-60'}`}>
         <div className={`relative grid h-14 w-10 shrink-0${thumbHide(!!compact, !!selectable)} place-items-center rounded-lg border border-dashed border-ink-600`}>
           {read && !selectable && (
@@ -689,7 +859,7 @@ function GhostRow({ ghost, sourceNames, primarySource, selectable, selected, onT
           )}
           {selectable && <SelectBubble selected={!!selected} />}
         </div>
-        <span className={`h-2 w-2 shrink-0 rounded-full${dotHide(!!compact)} ${read ? 'bg-ink-600' : 'border border-ink-600'}`} />
+        <span aria-hidden className={`h-2 w-2 shrink-0 rounded-full${dotHide(!!compact)} ${read ? 'bg-ink-600' : 'border border-ink-600'}`} />
         <div className="min-w-0">
           <p className={`truncate text-sm ${read ? 'text-fog-500' : 'text-fog-300'}`}>
             {/* Compact hides the box, and its tick's label with it: say it once for screen readers. */}
@@ -701,28 +871,31 @@ function GhostRow({ ghost, sourceNames, primarySource, selectable, selected, onT
               other reasons, where the caption would otherwise not say who has it. */}
           <RowCaption lead={label ? { text: tr(label.key, label.args), amber: ghost.why === 'failed', ...(label.full ? { full: tr(label.full.key, label.full.args) } : {}) } : null}
             group={ghost.why === 'held' && label?.args.g ? null : ghost.scanlator} via={altSource} />
+          {ghost.publishedAt && <RowDate iso={ghost.publishedAt} className={selected ? '' : 'opacity-60'} />}
         </div>
       </button>
-      {ghost.publishedAt && <RowDate iso={ghost.publishedAt} className={selected ? '' : 'opacity-60'} />}
       <ButtonsWrap compact={!!compact} menuOpen={menu.open}>
       {/* The cloud, not the ⬇ of the row above: that arrow saves a chapter to THIS DEVICE, this one brings
           it onto the server, and the same glyph for both would promise the wrong thing on one of them. */}
       {onFetch && !selectable && (
-        <button type="button" aria-label={tr('Fetch')} disabled={busy}
+        <button type="button" aria-label={fetching ? tr('Fetching…') : tr('Fetch')} disabled={busy || fetching} aria-busy={fetching || undefined}
+          data-fetching={fetching ? '' : undefined}
           onClick={async () => {
             if (busy) return;
             setBusy(true);
             try { await onFetch(); } finally { setBusy(false); }
           }}
-          className="grid h-9 w-9 shrink-0 place-items-center rounded-full border border-ink-700 text-fog-500 disabled:opacity-60">
-          {busy ? <span className="text-[10px] font-semibold text-accent">…</span> : <IcCloudDownload width={16} height={16} />}
+          className={`grid h-9 w-9 shrink-0 place-items-center pointer-coarse:h-10 pointer-coarse:w-10 rounded-full border text-fog-500 disabled:opacity-60 ${fetching ? 'border-accent/50 !opacity-100' : 'border-ink-700'}`}>
+          {fetching || busy
+            ? <span aria-hidden className="h-4 w-4 rounded-full border-2 border-accent/30 border-t-accent motion-safe:animate-spin" />
+            : <IcCloudDownload width={16} height={16} />}
         </button>
       )}
       {/* The chapter row's ⋯, with the actions that apply to a chapter that is not here. */}
       {hasMenu && !selectable && (
         <div className="relative shrink-0">
           <button type="button" onClick={(e) => menu.openFrom(e.currentTarget)} aria-label={tr('Chapter actions')} aria-haspopup="menu" aria-expanded={menu.open}
-            className="grid h-9 w-9 place-items-center rounded-lg border border-ink-700 text-fog-500">
+            className="grid h-9 w-9 place-items-center pointer-coarse:h-10 pointer-coarse:w-10 rounded-lg border border-ink-700 text-fog-500">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8" /><circle cx="12" cy="12" r="1.8" /><circle cx="19" cy="12" r="1.8" /></svg>
           </button>
         </div>
@@ -733,16 +906,15 @@ function GhostRow({ ghost, sourceNames, primarySource, selectable, selected, onT
     </div>
   );
 }
-
-/** The one job the page started, and when: `dataUpdatedAt` is compared against `at`, see below. */
-interface StartedJob { folder: string; at: number }
-interface SourceJob { folder: string; status: string; reason?: string; reasonSaid?: Said[] }
-
 /** The localStorage key for the per-device "Show chapters not on the server yet" switch in the Filter sheet. */
 const SHOW_GHOSTS_KEY = 'uchiyomi.showGhosts';
 function readShowGhosts(): boolean {
   try { return localStorage.getItem(SHOW_GHOSTS_KEY) !== 'off'; } catch { return true; }
 }
+/** The one job the page started, and when: `dataUpdatedAt` is compared against `at`, see below. */
+interface StartedJob { folder: string; at: number }
+interface SourceJob { folder: string; status: string; reason?: string; reasonSaid?: Said[] }
+
 
 /**
  * Prev / a range picker / Next for the chapter list. The picker names each page by the first and last chapter
@@ -753,14 +925,40 @@ function readShowGhosts(): boolean {
  * chapters 130–149 missing (the owner, 10-19). The header says how many chapters there are, and their numbers when those
  * differ (numberingSpan). Reintroduce by putting `of {n}` back: chapterPages.test.ts finds it.
  */
+/** Rows from which the list offers "Jump to": a long series is one page now, and this is how to get around it. */
+const JUMP_AFTER = 100;
+/** A list longer than FOLD_AFTER rows shows FOLD_SHOW of them until the reader asks for the rest. */
+const FOLD_AFTER = 60;
+const FOLD_SHOW = 30;
+/** Jump to a stretch of the list: the range labels the pager used to show, now scrolling the one page instead of turning it. */
+function ChapterJump({ rows, asc, onOpen }: { rows: readonly Row[]; asc: boolean; onOpen: () => void }) {
+  const stops = pageCount(rows.length);
+  const go = (p: number) => {
+    const n = rowNumbers(rows[p * CHAPTER_PAGE], asc)[0];
+    if (n === undefined) return;
+    onOpen();
+    // Two frames: the rest of the list renders first, then the row exists to scroll to.
+    requestAnimationFrame(() => requestAnimationFrame(() => document.getElementById(`ch-${n}`)?.scrollIntoView({ block: 'start', behavior: 'auto' })));
+  };
+  return (
+    <div data-chapter-jump className="my-2 flex justify-end">
+      <select value="" onChange={(e) => { if (e.target.value !== '') go(Number(e.target.value)); }} aria-label={tr('Jump to')}
+        className="h-8 rounded-lg border border-ink-700 bg-ink-850 px-2.5 text-xs text-fog-100 pointer-coarse:h-10">
+        <option value="">{tr('Jump to…')}</option>
+        {Array.from({ length: stops }, (_, p) => <option key={p} value={p}>{pageLabel(rows, p, asc)}</option>)}
+      </select>
+    </div>
+  );
+}
+
 function ChapterPager({ page, pages, rows, asc, onPage }: { page: number; pages: number; rows: readonly Row[]; asc: boolean; onPage: (p: number) => void }) {
   const range = (p: number) => pageLabel(rows, p, asc);
   return (
-    <nav aria-label={tr('Chapter pages')} data-chapter-pager className="my-2 flex items-center justify-center gap-2 text-xs">
+    <nav aria-label={tr('Chapter pages')} data-chapter-pager className="my-2 flex flex-wrap items-center justify-center gap-2 text-xs">
       <button type="button" onClick={() => onPage(0)} disabled={page === 0} className="btn-key px-2.5" aria-label={tr('First page')}>«</button>
       <button type="button" onClick={() => onPage(page - 1)} disabled={page === 0} className="btn-key">{tr('Previous')}</button>
       <select value={page} onChange={(e) => onPage(Number(e.target.value))} aria-label={tr('Chapter pages')}
-        className="h-8 rounded-lg border border-ink-700 bg-ink-850 px-2.5 text-fog-100">
+        className="h-8 rounded-lg border border-ink-700 bg-ink-850 px-2.5 text-fog-100 pointer-coarse:h-10">
         {Array.from({ length: pages }, (_, p) => <option key={p} value={p}>{range(p)}</option>)}
       </select>
       <button type="button" onClick={() => onPage(page + 1)} disabled={page >= pages - 1} className="btn-key">{tr('Next')}</button>
@@ -783,7 +981,7 @@ function EditionChips({ editions, onAdd, className = '' }: { editions: EditionRo
         ? <span key={e.seriesId} aria-current="page" className="chip chip-active text-xs">{labels[i]}</span>
         : <Link key={e.seriesId} href={`/series/?id=${encodeURIComponent(e.seriesId)}`} className="chip text-xs">{labels[i]}</Link>))}
       {onAdd && (
-        <button type="button" onClick={onAdd} aria-label={tr('Add a language')} className="btn-key h-7 text-[11px]">{tr('+ Language')}</button>
+        <button type="button" onClick={onAdd} aria-label={tr('Add a language')} className="btn-key h-7 text-xs pointer-coarse:h-10">{tr('+ Language')}</button>
       )}
     </div>
   );
@@ -796,11 +994,18 @@ function SeriesInner() {
   const wantPlan = useSearchParams().get('numbering') === 'review';
   // A new comment's push (v0.87.0, bff lib/comments.ts conversationPush): that chapter's talk, open on arrival.
   const wantTalk = useSearchParams().get('comments');
+  // Fork: a volume-complete push opens the Volumes view (components/VolumeList.tsx).
+  const wantVolumes = useSearchParams().get('view') === 'volumes';
   const router = useRouter();
   const qc = useQueryClient();
   const toast = useToast();
   const { isAdmin, user, status: authStatus, setSettings } = useAuth();
   const [editChapter, setEditChapter] = useState<Book | null>(null);
+  const [culling, setCulling] = useState(false);
+  // Chapters asked for from this page: `fetching` until the job is over, then `landed` for a few seconds once the
+  // row exists, so the ☁ on a grey row reads as a spinner and then as a tick on the chapter that replaced it.
+  const [fetching, setFetching] = useState<ReadonlySet<number>>(new Set());
+  const [landed, setLanded] = useState<ReadonlySet<number>>(new Set());
   // Edit details, open on a tab: Details from its key, Reading from the Sources sheet's language Change.
   const [editing, setEditing] = useState<EditTab | null>(null);
   const [collecting, setCollecting] = useState(false);
@@ -834,6 +1039,7 @@ function SeriesInner() {
   const [pickedGhosts, setPickedGhosts] = useState<Set<string>>(new Set());
   const [acting, setActing] = useState(false);
   // What a confirm acts on: the select bar's subset, or the one chapter a row's ⋯ names (v0.62.0).
+  // 'purge' is the fork's Remove from series: it acts on the picked numbers, so its `books` is always empty.
   const [confirming, setConfirming] = useState<null | { what: 'delete' | 'refetch'; books: Book[] }>(null);
   // The chosen chapters no source this series follows lists (bff lib/sourceLeftovers.ts): the Delete confirmation warns
   // that nothing can fetch them again. Asked when it opens; a failure warns of nothing rather than block the delete.
@@ -873,6 +1079,8 @@ function SeriesInner() {
   const [explaining, setExplaining] = useState(false);
   const [filterOpen, setFilterOpen] = useState(false);
   const [chapterSheet, setChapterSheet] = useState<{ number: number; book?: Book; ghost?: Ghost } | null>(null);
+  // A version read straight from its source (the Versions sheet's Read): read-only, nothing saved (components/PreviewReader.tsx).
+  const [previewing, setPreviewing] = useState<{ source: string; sourceName: string; sourceId: string; number: number } | null>(null);
   // The renumbering plan (#116), opened from the numbering notice or, for an admin, from the versions sheet.
   const [numberingSheet, setNumberingSheet] = useState<PlanMode | null>(null);
   useEffect(() => { setNumberingSheet(null); }, [id]);
@@ -910,12 +1118,22 @@ function SeriesInner() {
 
   // The same two queries lib/seriesPrefetch.ts asks for at the click that opens this page, so the page usually mounts on
   // them rather than on its placeholders.
-  const { data: series, refetch: refetchTitleArt } = useQuery({ ...seriesQuery(id), enabled: !!id });
+  const { data: series, refetch: refetchTitleArt, error: seriesError } = useQuery({ ...seriesQuery(id), enabled: !!id });
+  // Gone for this reader (2026-12-02): the server answers 404 for a series removed, merged away or out of their libraries.
+  const seriesFailed = (seriesError as { status?: number } | null)?.status === 404;
   // A computer's layout (lg and up): the banner hero with the title logo, the More menu. Under it the cover is the hero
   // and no logo is shown (v0.102.2), so a phone does not poll for one either.
   const wide = useWideViewport();
   useTitleArtPolling(id, series ? [series] : [], refetchTitleArt, authStatus !== 'offline' && wide);
+  const { data: libraries } = useLibraries();
   const { data: books } = useQuery({ ...seriesBooksQuery(id), enabled: !!id });
+  // Fork: the series' volumes and arcs, and whether this account waits for whole volumes of it (lib/volumes.ts). The
+  // list shows by volume when this device chose so for this series, when a link asked, or -- never chosen -- while the
+  // account waits for volumes.
+  const { data: volumes } = useQuery({ ...volumesQuery(id), enabled: !!id });
+  const [byVolume, setByVolume] = useState(false);
+  useEffect(() => { setByVolume(wantVolumes || (volumeViewOn(id) ?? !!volumes?.waiting)); }, [id, wantVolumes, volumes?.waiting]);
+  const volumesOffered = byVolume || isAdmin || !!(volumes && (volumes.volumes.length || volumes.arcs.length));
   // v0.87.0: which chapters have talk, and how much (GET /api/series/:id/comments); nothing while `on` is false, and never
   // asked on Uchiyomi Desktop, where the route does not exist. v0.90.0: nor by an account that switched Comments and
   // reactions off (lib/comments.ts talkWantedOf).
@@ -960,6 +1178,8 @@ function SeriesInner() {
   // The groups behind the supply line, the Sources & translations sheet and the group filter: one hook,
   // the route for the viewer's role (SourcesSheet.tsx says which), fetched once for all three.
   const { groups, admin: adminGroups, error: groupsError, isLoading: groupsLoading, checkedAt: groupsCheckedAt } = useSeriesGroups(id, isAdmin);
+  // The copies kept beside the endorsed ones (the Versions sheet's Also keep, the Read from chooser): one cached answer for the page.
+  const { data: keptData } = useKept(id);
   // Every copy of every listed number, for the `{n} versions` captions and the chapter sheet. Fetched once
   // per page as soon as there is a row to caption -- the caption needs the count before anyone opens
   // anything -- and cached for a minute, because it is one request for the whole list and the sweep that
@@ -997,7 +1217,8 @@ function SeriesInner() {
   useEffect(() => { setAskedNotes(false); }, [id]);
   const { data: moments } = useQuery({
     queryKey: ['bookmarks', id],
-    queryFn: () => api<{ content: unknown[] }>(`/api/bookmarks?seriesId=${encodeURIComponent(id)}`),
+    // kind=all: a starred chapter is a moment as much as a saved page is.
+    queryFn: () => api<{ content: unknown[] }>(`/api/bookmarks?seriesId=${encodeURIComponent(id)}&kind=all`),
     enabled: !!id && askedNotes,
   });
   const { data: seriesNotes } = useQuery({
@@ -1005,15 +1226,10 @@ function SeriesInner() {
     queryFn: () => api<{ content: unknown[] }>(`/api/notes?seriesId=${encodeURIComponent(id)}`),
     enabled: !!id && askedNotes,
   });
+  // fork 2026-11-24: the chapters this account starred, for the rows' star and their menus' Star / Unstar (lib/chapterStars.ts).
+  const { stars, toggle: toggleStar } = useChapterStars(id);
   const notesCounts = moments && seriesNotes ? { moments: moments.content?.length ?? 0, notes: seriesNotes.content?.length ?? 0 } : null;
 
-  const [fav, setFav] = useState(false);
-  // How many times Favourite was turned on in this visit: each one pops the heart once (components/SeriesKeys.tsx).
-  const [favPops, setFavPops] = useState(0);
-  useEffect(() => {
-    if (series?.yomi) setFav(series.yomi.favorite);
-  }, [series]);
-  useEffect(() => { setFavPops(0); }, [id]);
   // The reader's own stars are read from the series' cached payload, which a rating changes optimistically
   // (components/RatingsPanel.tsx useSeriesRating): one copy, so the panel and a refetch never disagree. AniList's word
   // beside them is the panel's as well -- said once (v0.60.0), where v0.58.0 said both up to three times on the page.
@@ -1059,14 +1275,92 @@ function SeriesInner() {
     const seen = new Set<string>();
     const out: string[] = [];
     for (const b of allBooks) for (const g of groupsOfRow(b)) { const k = normGroup(g); if (!seen.has(k)) { seen.add(k); out.push(g); } }
+    // The groups of the copies kept beside the endorsed ones, so the filter can find a chapter by any copy's group.
+    for (const l of Object.values(keptData?.held ?? {})) for (const v of l) for (const g of groupsOfRow(v)) { const k = normGroup(g); if (!seen.has(k)) { seen.add(k); out.push(g); } }
     return out;
-  }, [groups, allBooks]);
+  }, [groups, allBooks, keptData]);
   // The filter is applied BEFORE mergeRows, so the run rows and the "Show all" fold are computed over what
   // is shown: a filter that hid 40 of 50 capped ghosts and still said "Show all 120" would be lying.
-  const filteredBooks = useMemo(() => (group === ALL_GROUPS ? rowBooks : rowBooks.filter((b) => matchesGroup(b, group))), [rowBooks, group]);
-  const filteredGhosts = useMemo(() => (group === ALL_GROUPS ? visibleGhosts : visibleGhosts.filter((g) => matchesGroup(g, group))), [visibleGhosts, group]);
+  // Whole chapters only, unless the reader flips "Show .5 & extras": chapter 0 and numbers like 12.5 or 956.99 are
+  // what sources list beyond the canonical run, and they inflate the list and its count.
+  // This device's "Hide read chapters" (lib/hideRead.ts), read after mount like the layout. A finished chapter (and a ghost the
+  // viewer marked read) leaves the list; a part-read one stays, and so does everything unread.
+  const [hideRead, setHideRead] = useState(false);
+  useEffect(() => { setHideRead(hideReadOn()); }, []);
+  // Read chapters fold away by default (a "Show N read chapters" key at the read end of the list) once the series is part read, so a
+  // long series opens on what is left to read. Not this device's "Hide read" choice above: that one stays hidden until undone.
+  const [readOpen, setReadOpen] = useState(false);
+  useEffect(() => { setReadOpen(false); }, [id]);
+  const readBooks = useMemo(() => rowBooks.filter((b) => b.readProgress?.completed === true).length, [rowBooks]);
+  const canFoldRead = !hideRead && readBooks > 0 && readBooks < rowBooks.length;
+  const hideReadNow = hideRead || (canFoldRead && !readOpen);
+  const [fractions, setFractions] = useState(false);
+  const wholeOnly = useCallback((n: number) => fractions || (Number.isInteger(n) && n > 0), [fractions]);
+  const hasFractions = useMemo(() => allBooks.some((b) => !Number.isInteger(b.number) || b.number <= 0) || ghosts.some((g) => !Number.isInteger(g.number) || g.number <= 0), [allBooks, ghosts]);
+  // A chapter matches a group when its endorsed copy or any copy kept beside it is that group's (lib/chapterCopies.ts).
+  const keptMatches = useCallback((n: number) => (keptData?.held?.[String(n)] ?? []).some((v) => matchesGroup(v, group)), [keptData, group]);
+  // The chapter-number box (lib/chapterNumberFilter.ts): while it holds a number, the list is the chapters it names -- read ones and extras
+  // included, since a number asked for by hand is wanted whatever the other filters would hide.
+  const [chNum, setChNum] = useState('');
+  useEffect(() => { setChNum(''); }, [id]);
+  const numMatch = useMemo(() => chapterNumberMatcher(chNum), [chNum]);
+  const filteredBooks = useMemo(() => rowBooks.filter((b) => (numMatch ? numMatch(b.number) : wholeOnly(b.number) && !(hideReadNow && b.readProgress?.completed === true))
+    && (group === ALL_GROUPS || matchesGroup(b, group) || keptMatches(b.number))), [rowBooks, group, wholeOnly, hideReadNow, keptMatches, numMatch]);
+  // A followed source's copy (not an import, not a colored edition kept under its own key): what can be endorsed or read the series from.
+  const followedSource = (sid: string | null) => !!sid && !sid.startsWith('@');
+  const setMySource = async (sid: string | null) => {
+    try {
+      await api(`/api/series/${encodeURIComponent(id)}/my-source`, { method: 'PUT', json: { sourceId: sid } });
+      void qc.invalidateQueries({ queryKey: ['kept', id] });
+      toast(sid ? tr('Reading this series from {source}', { source: copyNames[sid] ?? sid }) : tr('Reading the endorsed copies'), 'success');
+    } catch (e) { toast(actionFailure(e, tr('Could not save')), 'error'); }
+  };
+  // The version rows' menu (lib/chapterCopies.ts). Admin items: endorse, back to the main source, delete a kept copy.
+  const copyMenu = (b: Book, c: ChapterCopy): MenuItem[] => {
+    const mine = keptData?.mySource ?? null;
+    const manual = keptData?.endorsements?.[String(b.number)] ?? null;
+    const name = c.sourceName ?? tr('This server');
+    return [
+      c.held
+        ? { label: tr('Read this version'), onSelect: () => void readCopy(b, c) }
+        : { label: tr('Download and read'), onSelect: () => void readCopy(b, c) },
+      { label: tr('Open in a new tab'), onSelect: () => void readCopy(b, c, { newTab: true }) },
+      ...(!c.held && c.sourceId ? [{ label: tr('Download only'), onSelect: () => void readCopy(b, c, { read: false }) }] : []),
+      ...(isAdmin && !c.endorsed && followedSource(c.sourceId) && (series?.sources ?? []).some((x) => x.sourceId === c.sourceId)
+        ? [{ label: tr('Endorse this version'), divider: true, hook: 'endorse', title: tr('Make this copy the chapter’s file: what everyone reads unless they picked another'), onSelect: () => void endorse(b.number, c.sourceId) }] : []),
+      ...(isAdmin && c.endorsed && manual
+        ? [{ label: tr('Endorse the main source again'), divider: true, hook: 'endorse-main', onSelect: () => void endorse(b.number, null) }] : []),
+      ...(c.held && followedSource(c.sourceId) && !c.endorsed
+        ? [mine === c.sourceId
+          ? { label: tr('Stop reading the series from {source}', { source: name }), divider: true, onSelect: () => void setMySource(null) }
+          : { label: tr('Read the whole series from {source}', { source: name }), divider: true, onSelect: () => void setMySource(c.sourceId) }] : []),
+      ...(c.endorsed && mine ? [{ label: tr('Read the endorsed copies'), divider: true, onSelect: () => void setMySource(null) }] : []),
+      // One group for the filter: a joint release ("A & B") filters by its first, the way the group select lists them.
+      ...((() => { const g = c.group ? groupsOfRow({ scanlator: c.group })[0] : null; return g
+        ? [group !== ALL_GROUPS && normGroup(group) === normGroup(g)
+          ? { label: tr('Show every group'), divider: true, onSelect: () => setGroup(ALL_GROUPS) }
+          : { label: tr('Show only {group}', { group: g }), divider: true, onSelect: () => setGroup(g) }] : []; })()),
+      ...(isAdmin && c.held && !c.endorsed && c.sourceId ? [{
+        label: tr('Delete this copy'), divider: true, danger: true, hook: 'drop-copy',
+        onSelect: async () => {
+          try {
+            await api(`/api/admin/series/${encodeURIComponent(id)}/versions/drop`, { method: 'POST', json: { number: b.number, sourceId: c.sourceId } });
+            void qc.invalidateQueries({ queryKey: ['kept', id] });
+            toast(tr('Copy deleted'), 'success');
+          } catch (e) { toast(actionFailure(e, tr('Could not delete this copy')), 'error'); }
+        },
+      }] : []),
+    ];
+  };
+  const filteredGhosts = useMemo(() => visibleGhosts.filter((g) => (numMatch ? numMatch(g.number) : wholeOnly(g.number) && !(hideReadNow && g.read === true))
+    && (group === ALL_GROUPS || matchesGroup(g, group))), [visibleGhosts, group, wholeOnly, hideReadNow, numMatch]);
   // The list, in the list's direction: chapters on disk and, between them, the ghosts (see chapterRows.ts).
-  const rows = useMemo(() => mergeRows(filteredBooks, filteredGhosts, asc, showAll || everything, runsOpen), [filteredBooks, filteredGhosts, asc, showAll, everything, runsOpen]);
+  // The chapters on the server, and apart from them what is only listed by a source ("Not downloaded yet", a group of its own under the
+  // list): mixed in, the grey rows made the list longer and shifted it as the sources' listing arrived.
+  const rows = useMemo(() => mergeRows(filteredBooks, [], asc, showAll || everything, runsOpen), [filteredBooks, asc, showAll, everything, runsOpen]);
+  const ghostRows = useMemo(() => mergeRows([], filteredGhosts, asc, showAll || everything, runsOpen), [filteredGhosts, asc, showAll, everything, runsOpen]);
+  const [ghostsOpen, setGhostsOpen] = useState(false);
+  useEffect(() => { setGhostsOpen(false); }, [id]);
   // A series with no chapters at all (a "Nothing yet" add) has one thing to show: the run of older chapters
   // under its floor, which is every number the source lists. It opens unfolded, once per series AND
   // direction -- a ref, not an effect on `rows`, or Hide would be undone by the next listing refetch.
@@ -1097,6 +1391,54 @@ function SeriesInner() {
     ...Object.fromEntries((series?.sources ?? []).map((s) => [s.sourceId, s.name])),
   }), [series, allSources]);
   const primarySource = series?.sources?.find((s) => s.primary)?.sourceId;
+
+  // The copies of each chapter (lib/chapterCopies.ts) -- held, and listed by a source but not here yet -- drawn as an accordion under a
+  // chapter with two or more. Folded by default, so the list stays one line a chapter; `{n} versions` at the row's end unfolds it.
+  // Per visit, by book id. `fetchingCopy`: the listed copy being downloaded to read, `${bookId}|${sourceId}`.
+  const [openCopies, setOpenCopies] = useState<Set<string>>(() => new Set());
+  useEffect(() => { setOpenCopies(new Set()); }, [id]);
+  const [fetchingCopy, setFetchingCopy] = useState<string | null>(null);
+  const copyNames = useMemo((): Record<string, string> => ({ '@imported': tr('Imported file'), ...Object.fromEntries((keptData?.sources ?? []).map((x) => [x.sourceId, x.name])), ...sourceNames }), [keptData, sourceNames]);
+  const stampedSet = useMemo(() => new Set(keptData?.stampedEndorsed ?? []), [keptData]);
+  const copiesFor = (b: Book): ChapterCopy[] => copiesOf(b, keptData?.held?.[String(b.number)], {
+    names: copyNames, coloredSource: keptData?.coloredSource ?? null, coloredName: keptData?.coloredRef?.sourceName ?? null,
+    mySource: keptData?.mySource ?? null, pick: keptData?.picks?.[b.id] ?? null, stampedEndorsed: stampedSet.has(b.number),
+  }, versionsOf.get(b.number));
+  // Read one copy: this account's pick for the chapter is saved first (PUT /api/books/:id/my-version), so the reader -- and OPDS and
+  // Mihon after it -- are served that copy; then the reader opens.
+  const readCopy = async (b: Book, c: ChapterCopy, opts: { read?: boolean; newTab?: boolean } = {}) => {
+    // A new tab is opened now, on the click itself, so a popup blocker lets it through; it is pointed at the reader once the pick is saved.
+    const tab = opts.newTab ? window.open('about:blank', '_blank') : null;
+    const sent = { to: false };
+    try { await readCopyIn(b, c, opts, tab, sent); } finally { if (tab && !sent.to) tab.close(); }
+  };
+  const readCopyIn = async (b: Book, c: ChapterCopy, opts: { read?: boolean }, tab: Window | null, sent: { to: boolean }) => {
+    const kept = (keptData?.held?.[String(b.number)] ?? []).map((v) => v.sourceId);
+    // A copy a source lists and the server does not hold: download it beside the endorsed one first (POST versions/fetch), then read it.
+    if (!c.held && c.sourceId) {
+      if (fetchingCopy) return;
+      setFetchingCopy(`${b.id}|${c.sourceId}`);
+      try {
+        toast(tr('Downloading this copy…'), 'info', { busy: true, key: 'fetch-copy' });
+        const r = await api<{ result: string }>(`/api/series/${encodeURIComponent(id)}/versions/fetch`, { method: 'POST', json: { number: b.number, sourceId: c.sourceId } });
+        await qc.invalidateQueries({ queryKey: ['kept', id] });
+        if (r.result === 'is_endorsed') { toast(tr('This copy is the one on the server'), 'info', { key: 'fetch-copy' }); c = { ...c, held: true, endorsed: true, sourceId: null }; }
+        else if (r.result !== 'kept' && r.result !== 'already') { toast(tr('Could not download this copy'), 'error', { key: 'fetch-copy' }); return; }
+        else { toast(tr('Copy downloaded'), 'success', { key: 'fetch-copy' }); kept.push(c.sourceId!); }
+      } catch (e) { toast(actionFailure(e, tr('Could not download this copy')), 'error', { key: 'fetch-copy' }); return; }
+      finally { setFetchingCopy(null); }
+    }
+    if (opts.read === false) return;
+    const want = pickFor(c, keptData?.mySource ?? null, kept);
+    if ((keptData?.picks?.[b.id] ?? null) !== want) {
+      try {
+        await api(`/api/books/${encodeURIComponent(b.id)}/my-version`, { method: 'PUT', json: { sourceId: want } });
+        void qc.invalidateQueries({ queryKey: ['kept', id] });
+      } catch (e) { toast(actionFailure(e, tr('Could not open this copy')), 'error'); return; }
+    }
+    if (tab) { tab.opener = null; tab.location.href = `/reader/?book=${b.id}`; sent.to = true; return; }
+    router.push(`/reader/?book=${b.id}`);
+  };
   // The supply line's facts. `checkedAt`: the groups route's, or the listing's when the route did not send
   // one, or the source row's -- all the same `series_listing` check. `notHere` counts what the sweep would
   // take (the old "behind" semantics); the older run under the floor is the run row's to say, and a covered
@@ -1125,9 +1467,29 @@ function SeriesInner() {
   // series whose next unread chapter was pruned opened straight onto "Chapter deleted".
   const reading = useMemo(() => {
     const openable = (b: Book) => !b.pruned || downloaded.has(b.id);
-    return continueChoice(books?.content ?? [], openable);
-  }, [books, downloaded]);
+    // Ongoing by the status, or -- with no status saying either way -- by a chapter out in the last half year (lib/activity.ts).
+    const newest = (books?.content ?? []).reduce<string | null>((m, b) => { const d = b.metadata?.releaseDate; return d && (!m || d > m) ? d : m; }, null);
+    const opts = { ongoing: seriesLikelyOngoing(series?.metadata?.status, newest) };
+    // Continue follows the list's "Show .5 & extras" (2026-11-18): with extras hidden it never sends the reader to a chapter 8.16 the list
+    // does not show. A series of nothing but extras still has something to continue with.
+    const shown = continueChoice(books?.content ?? [], (b: Book) => openable(b) && wholeOnly(b.number), opts);
+    return shown.kind !== 'none' ? shown : continueChoice(books?.content ?? [], openable, opts);
+  }, [books, downloaded, series?.metadata?.status, wholeOnly]);
   const resumeBook = reading.book;
+  // Caught up on an ongoing series, and no source lists anything past it yet: one dashed row for the chapter that is not out, at the newest
+  // end of the list, with the Notify me key (2026-11-18; the owner: never while anything is left to read).
+  const nextNumber = reading.kind === 'caughtup' && reading.book ? Math.floor(Math.max(...(books?.content ?? []).map((b) => b.number), reading.book.number)) + 1 : null;
+  const nextPlaceholder = nextNumber !== null && !ghosts.some((g) => g.number >= nextNumber) && !numMatch ? (
+    <div data-next-placeholder className="flex items-center gap-3 border-b border-ink-800/70 py-2.5 lg:-mx-2 lg:px-2">
+      <div aria-hidden className="h-14 w-10 shrink-0 rounded-lg border border-dashed border-ink-600" />
+      <span aria-hidden className="h-2 w-2 shrink-0 rounded-full border border-dashed border-ink-500" />
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-sm text-fog-300">{tr('Ch. {n}', { n: nextNumber })}</p>
+        <p className="text-xs text-fog-500">{tr('Not out yet')}</p>
+      </div>
+      <FollowButton inline seriesId={id} favorite={series?.yomi?.favorite} />
+    </div>
+  ) : null;
 
   // The list a page at a time (lib/chapterPages.ts). It opens on the page holding `resumeBook`, so a reader
   // on chapter 956 lands among the 900s, and then STAYS there: the page is decided once per series, sort and
@@ -1137,13 +1499,18 @@ function SeriesInner() {
   // it, and "Mark all read" sends Continue back to chapter 1.
   // This device's choice of the compact chapter list (lib/compactChapters.ts), read after mount: the static
   // export renders without localStorage, and the default row is the one to render until we know.
-  const [compact, setCompact] = useState(false);
+  const [compact, setCompact] = useState(true);
   useEffect(() => { setCompact(compactChaptersOn()); }, []);
-  // This device's chapter layout (#214, lib/chapterView.ts), read after mount for the same reason.
-  const [view, setView] = useState<ChapterView>('columns');
+  // This device's chapter layout (#214, lib/chapterView.ts), read after mount: the static export renders
+  // without localStorage, and the default is the one to render until the client knows.
+  const [view, setView] = useState<ChapterView>('list');
   useEffect(() => { setView(chapterViewOn()); }, []);
   const [chapterPage, setChapterPage] = useState<number | null>(null);
-  useEffect(() => { setChapterPage(null); }, [id, asc, group, showGhosts]);
+  // A long list shows its first FOLD_SHOW rows and a "Show N more" key; anything that needs a row further down (Jump to, a link to a
+  // chapter, a chip in Sources) opens it first. Per visit: a series opens folded again.
+  const [listOpen, setListOpen] = useState(false);
+  useEffect(() => { setListOpen(false); }, [id]);
+  useEffect(() => { setChapterPage(null); }, [id, asc, group, showGhosts, hideRead]);
   // Every row on one page when the account asked for the whole list (pageSizeFor): the pager then has one page and
   // is not drawn, and every turn-to-a-page below lands on page 0.
   const pageSize = pageSizeFor(everything, rows.length);
@@ -1171,6 +1538,7 @@ function SeriesInner() {
     const i = n === null ? -1 : rows.findIndex((r) => r.kind === 'book' && r.book.number === n);
     if (n === null || i < 0) return;
     setChapterPage(Math.floor(i / pageSize));
+    setListOpen(true);
     setLitCh(n);
     const still = effectsReduced() || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
     // Two frames: the page switch renders first, then the row exists to scroll to. getElementById, not a
@@ -1185,12 +1553,45 @@ function SeriesInner() {
   }, [litCh]);
   const shownPage = clampPage(chapterPage ?? autoPage, rows.length, pageSize);
   const pages = pageCount(rows.length, pageSize);
+  const listedChapters = useMemo(() => [...rows, ...ghostRows].filter((r) => r.kind === 'book' || r.kind === 'ghost').length, [rows, ghostRows]);
   const pageRows = useMemo(() => pageSlice(rows, shownPage, pageSize), [rows, shownPage, pageSize]);
+  // The columns' width, from the titles on THIS page (lib/chapterColumns.ts): a series of short names keeps its many
+  // columns, long names get fewer, wider ones, up to a limit. Measured after mount and once the fonts are in, because
+  // the static export has no canvas and the first measure may be in the fallback font; null is the old fixed 250 px.
+  const [colW, setColW] = useState<number | null>(null);
+  useEffect(() => {
+    if (view !== 'columns') { setColW(null); return; }
+    let dead = false;
+    const measure = () => {
+      let widest = 0;
+      for (const r of pageRows) {
+        let title = '';
+        let caption = '';
+        if (r.kind === 'book') {
+          const n = chapterName(r.book);
+          title = chapterLabel(r.book) + (n ? ` · ${n}` : '');
+          caption = r.book.scanlator ?? '';
+        } else if (r.kind === 'ghost') {
+          const t = r.ghost.title?.trim() ?? '';
+          title = chapterLabel({ number: r.ghost.number, numberEnd: r.ghost.numberEnd }) + (t && !/^(ch(apter)?\.?\s*)?[\d.]+$/i.test(t) ? ` · ${t}` : '');
+          caption = r.ghost.scanlator ?? '';
+        } else continue;
+        widest = Math.max(widest, textWidth(title, 14), textWidth(caption, 11));
+      }
+      const pointer = typeof window !== 'undefined' && window.matchMedia?.('(pointer: fine)').matches === true;
+      if (!dead) setColW(chapterColumnWidth(widest, rowChrome(compact && pointer)));
+    };
+    measure();
+    const fonts = typeof document !== 'undefined' ? document.fonts : undefined;
+    if (fonts && fonts.status !== 'loaded') void fonts.ready.then(() => { resetTextWidth(); if (!dead) measure(); });
+    return () => { dead = true; };
+  }, [pageRows, view, compact]);
   // A chip in Sources & translations jumps to a chapter's row, which may be on another page: turn to it
   // first. A number with no row (folded into a run, or filtered out) leaves the page as it is.
   const showChapter = (n: number) => {
     const i = rows.findIndex((r) => (r.kind === 'book' && r.book.number === n) || (r.kind === 'ghost' && r.ghost.number === n));
-    if (i >= 0) setChapterPage(Math.floor(i / pageSize));
+    if (i >= 0) { setChapterPage(Math.floor(i / pageSize)); setListOpen(true); }
+    else if (ghostRows.some((r) => r.kind === 'ghost' && r.ghost.number === n)) setGhostsOpen(true);
   };
   const chaptersTop = useRef<HTMLDivElement>(null);
   const goPage = (p: number, scroll: boolean) => {
@@ -1198,23 +1599,20 @@ function SeriesInner() {
     if (scroll) chaptersTop.current?.scrollIntoView({ block: 'start', behavior: 'smooth' });
   };
 
+  // Filed into an 18+ library with Show 18+ off: the series is hidden from every listing now, so leave its page too.
   const back = () => (typeof window !== 'undefined' && window.history.length > 1 ? router.back() : router.push('/'));
 
-  const toggleFav = async () => {
-    const next = !fav;
-    setFav(next);
-    if (next) setFavPops((n) => n + 1);
+  const saveGenres = async (genres: string[]) => {
+    if (!series || !isAdmin) return;
     try {
-      if (next) await api('/api/favorites', { json: { seriesId: id } });
-      else await api(`/api/favorites/${id}`, { method: 'DELETE' });
-      qc.invalidateQueries({ queryKey: ['home'] });
-      qc.invalidateQueries({ queryKey: ['library'] });
-    } catch (error) {
-      // Put back, and say so: the heart that stayed lit over a refusal was the one feedback, and it lied.
-      setFav(!next);
-      toast(requestFailure(error) ?? (next ? tr('Could not add this series to favourites.') : tr('Could not remove this series from favourites.')), 'error');
-    }
+      await api(`/api/admin/series/${id}/meta`, { method: 'PUT', json: metaBody({ ...seedMeta(series), genres }) });
+      qc.invalidateQueries({ queryKey: ['series', id] });
+    } catch (e) { toast(msgOf(e, tr('Could not save that')), 'error'); }
   };
+  const otherTitles = useQuery({
+    queryKey: ['other-titles', id], enabled: !!id, staleTime: 10 * 60_000,
+    queryFn: () => api<{ titles: { english: string | null; romaji: string | null; native: string | null } | null }>(`/api/series/${encodeURIComponent(id)}/other-titles`),
+  });
 
   const toggleDownload = async (bookId: string) => {
     const actor=user?.id;if(!actor || getCurrentUser()!==actor)return;
@@ -1312,6 +1710,9 @@ function SeriesInner() {
     await setRead(todo, true);
     toast(todo.length === 1 ? tr('Marked 1 chapter read') : tr('Marked {n} chapters read', { n: todo.length }), 'success', { key: 'mark-read' });
   };
+  // "Fetch names" (admin): the dialog (components/ChapterNamesDialog.tsx) -- which sources carry this series, a preview of the names
+  // each would give, and a tick per chapter. `false` is closed, `null` is the whole series, a list is the chapters selected.
+  const [namesFor, setNamesFor] = useState<number[] | null | false>(false);
   // "Mark all unread" (More, v0.60.0): the request a series card's menu makes (components/SeriesMenu.tsx), so the two say
   // the same. The route deletes this reader's progress on every chapter of the series, and the marks on its grey rows
   // with it -- unread means those too -- and tells no tracker: a tracker left ahead is the safe direction.
@@ -1363,11 +1764,26 @@ function SeriesInner() {
   };
 
   // ---- select mode -------------------------------------------------------------------------------
-  const togglePickBook = (bookId: string) =>
-    setPickedBooks((p) => { const n = new Set(p); n.has(bookId) ? n.delete(bookId) : n.add(bookId); return n; });
   const ghostKey = (g: Ghost) => g.bookId ? `book:${g.bookId}` : `number:${g.number}`;
-  const togglePickGhost = (ghost: Ghost) =>
-    setPickedGhosts((p) => { const n = new Set(p); const k = ghostKey(ghost); n.has(k) ? n.delete(k) : n.add(k); return n; });
+  // Shift+click ticks (or unticks, as the clicked row is not yet / already ticked) every row between the last one
+  // clicked and this one, on the rows the person can see: the filtered list, in the order it is drawn. A ghost is
+  // held by its own key, not its number, so two tombstones sharing a number stay separate picks.
+  const lastPick = useRef<string | null>(null);
+  const pickRow = (key: string, shift: boolean) => {
+    const keys = rows.flatMap((r) => (r.kind === 'book' ? [`b:${r.book.id}`] : r.kind === 'ghost' ? [`g:${ghostKey(r.ghost)}`] : []));
+    const isOn = (k: string) => (k[0] === 'b' ? pickedBooks.has(k.slice(2)) : pickedGhosts.has(k.slice(2)));
+    const a = shift && lastPick.current ? keys.indexOf(lastPick.current) : -1;
+    const z = keys.indexOf(key);
+    const span = a >= 0 && z >= 0 ? keys.slice(Math.min(a, z), Math.max(a, z) + 1) : [key];
+    const on = !isOn(key);
+    setPickedBooks((p) => { const n = new Set(p); for (const k of span) if (k[0] === 'b') on ? n.add(k.slice(2)) : n.delete(k.slice(2)); return n; });
+    setPickedGhosts((p) => { const n = new Set(p); for (const k of span) if (k[0] === 'g') on ? n.add(k.slice(2)) : n.delete(k.slice(2)); return n; });
+    lastPick.current = key;
+  };
+  const selectBooks = (ids: string[], ghostsToo: boolean) => {
+    setPickedBooks(new Set(ids));
+    setPickedGhosts(ghostsToo ? new Set(filteredGhosts.map(ghostKey)) : new Set());
+  };
   const toggleGhosts = () => {
     const next = !showGhosts;
     setShowGhosts(next);
@@ -1417,8 +1833,18 @@ function SeriesInner() {
   const toolbarRef = useRef<HTMLDivElement>(null);
   useLayer('toolbar', selecting, { ref: toolbarRef });
 
+  const [extrasBusy, setExtrasBusy] = useState(false);
+  const setExtras = async (show: boolean) => {
+    setExtrasBusy(true);
+    try {
+      await api(`/api/admin/series/${encodeURIComponent(id)}`, { method: 'PATCH', json: { hideNotices: !show } });
+      invalidateChapters();
+      toast(show ? tr('Notice chapters shown') : tr('Notice chapters hidden'), 'success');
+    } catch (e) { toast(msgOf(e, tr('Could not save')), 'error'); }
+    setExtrasBusy(false);
+  };
   const invalidateChapters = () => {
-    for (const k of [['series-books', id], ['series-listing', id], ['series-versions', id], ['series-groups', id], ['series-scanlators', id], ['series', id], ['home'], ['source-jobs']]) qc.invalidateQueries({ queryKey: k });
+    for (const k of [['series-books', id], ['series-listing', id], ['series-versions', id], ['series-groups', id], ['series-scanlators', id], ['series', id], ['series-removed', id], ['home'], ['source-jobs']]) qc.invalidateQueries({ queryKey: k });
   };
   // The picked chapters AND the picked grey rows (#69): select mode is how a reader who reads elsewhere ticks
   // a stretch of chapters this server never fetched. Two requests, one per kind, and one toast that counts
@@ -1444,7 +1870,8 @@ function SeriesInner() {
   };
   // Fetch and Fetch again start a server job and return at once; the rows appear as the job lands them,
   // which is what the polling below is for.
-  const startJob = async (path: string, body: Record<string, unknown>) => {
+  const startJob = async (path: string, body: Record<string, unknown>): Promise<boolean> => {
+    let ok = false;
     setActing(true);
     try {
       const res = await api<{ folder: string; total: number }>(path, { method: 'POST', json: body });
@@ -1455,23 +1882,30 @@ function SeriesInner() {
       toast(fetchingToast(res.total), 'info', { busy: true });
       invalidateChapters();
       leaveSelect();
+      ok = true;
     } catch (e) {
       toast(actionFailure(e, tr('Could not start fetching chapters.')), 'error');
     }
     setActing(false);
     setConfirming(null);
+    return ok;
   };
   // The grey rows, and the deleted chapters the listing has a copy of, as one Fetch of numbers; each other deleted chapter
   // restored by its own row (fetchPlan, #437). `versionsOf` is the listing's copies, the tombstones' numbers included:
   // the listing route leaves those out of `ghosts`, since a tombstone holds its number.
-  const bulkFetch = async () => {
+  const trackFetch = async (numbers: number[], run: () => Promise<boolean>) => {
+    setFetching((f) => new Set([...f, ...numbers]));
+    if (!(await run())) setFetching((f) => new Set([...f].filter((n) => !numbers.includes(n))));
+  };
+  const bulkFetch = async () => trackFetch(fetchable.map((g) => g.number), async () => {
     const plan = fetchPlan(fetchable, versionsOf, allBooks);
     const requests: Array<{ path: string; body: Record<string, unknown> }> = [
       ...chunkNumbers(plan.numbers).map((numbers) => ({ path: '/api/sources/fetch', body: { seriesId: id, numbers } })),
       ...plan.bookIds.map((bookId) => ({ path: `/api/books/${bookId}/refetch`, body: {} })),
     ];
-    if (!requests.length) return;
+    if (!requests.length) return false;
     setActing(true);
+    let ok = true;
     try {
       for (const [i, request] of requests.entries()) {
         const res = await api<{ folder: string; total: number }>(request.path, { method: 'POST', json: request.body });
@@ -1489,12 +1923,13 @@ function SeriesInner() {
           if (ended?.status === 'error') { toast(reasonText(ended) || tr('Fetch stopped. Try another source or wait.'), 'error'); break; }
         }
       }
-    } catch (e) { toast(actionFailure(e, tr('Could not start fetching chapters.')), 'error'); }
+    } catch (e) { toast(actionFailure(e, tr('Could not start fetching chapters.')), 'error'); ok = false; }
     setActing(false);
-  };
+    return ok;
+  });
   // The fetch icon on one ghost row: the bar's Fetch for a list of one, same request, same toast, same
   // polling -- so a chapter arrives the same way whether it was picked alone or with twenty others.
-  const fetchOne = (number: number) => startJob('/api/sources/fetch', { seriesId: id, numbers: [number] });
+  const fetchOne = (number: number) => trackFetch([number], () => startJob('/api/sources/fetch', { seriesId: id, numbers: [number] }));
   const fetchDeleted = (bookId: string) => startJob(`/api/books/${bookId}/refetch`, {});
   /**
    * Poll the shared jobs key until the job for `folder` is no longer downloading; the job as last seen, or
@@ -1557,14 +1992,75 @@ function SeriesInner() {
   // which is asked about first below.
   const pickGhost = (number: number, copy: VersionCopy) =>
     startJob('/api/sources/fetch', { seriesId: id, picks: [{ number, source: copy.source, sourceId: copySourceId(copy) }] });
-  const [coverPicker, setCoverPicker] = useState(false);
-  const [replacing, setReplacing] = useState<{ book: Book; copy: VersionCopy } | null>(null);
-  const [comparing, setComparing] = useState<Book | null>(null);
-  const replaceWith = async () => {
-    if (!replacing) return;
-    await startJob(`/api/admin/series/${id}/chapters/refetch`, { picks: [{ bookId: replacing.book.id, source: replacing.copy.source, sourceId: copySourceId(replacing.copy) }] });
-    setReplacing(null);
+  // "Fetch and read": the copy is fetched into the library like any Fetch, then the reader opens on it. Nothing is
+  // streamed unsaved -- the reader only ever opens a file the library holds. If the reader has left this page
+  // by the time the file lands, it stays a plain Fetch rather than pulling them back into a chapter.
+  const fetchAndRead = async (number: number, copy?: VersionCopy) => {
+    setActing(true);
+    try {
+      const res = await api<{ folder: string; total: number }>('/api/sources/fetch', {
+        method: 'POST',
+        json: copy ? { seriesId: id, picks: [{ number, source: copy.source, sourceId: copySourceId(copy) }] } : { seriesId: id, numbers: [number] },
+      });
+      setStarted({ folder: res.folder, at: Date.now() });
+      setFetching((f) => new Set(f).add(number));
+      void kickDownloads(qc);
+      toast(tr('Fetching the chapter to read it…'), 'info', { busy: true });
+      invalidateChapters();
+      const ended = await awaitJob(res.folder);
+      if (ended?.status === 'error') { toast(reasonText(ended) || tr('Fetch stopped. Try another source or wait.'), 'error'); return; }
+      invalidateChapters();
+      const here = window.location.pathname.includes('/series') && new URLSearchParams(window.location.search).get('id') === id;
+      const book = (await fetchAllBooks(id)).content.find((b) => b.number === number);
+      if (book && here) router.push(`/reader/?book=${book.id}`);
+      else if (!book) toast(tr('Fetched, but the chapter is not listed yet'), 'info');
+    } catch (e) {
+      toast(msgOf(e, tr('Could not start.')), 'error');
+    } finally {
+      setActing(false);
+    }
   };
+  const [coverPicker, setCoverPicker] = useState(false);
+  // Endorse one source's copy of a chapter (admin; bff lib/endorse.ts): it becomes the chapter's file, for everyone who has not picked
+  // another. `null` goes back to the main source's copy. The copy endorsed until now stays as a version. It took over from the row
+  // menu's old replace-and-compare (2026-11-18).
+  const endorse = async (number: number, sourceId: string | null) => {
+    try {
+      toast(tr('Endorsing…'), 'info', { busy: true, key: 'endorse' });
+      const r = await api<{ started: number; already: boolean }>(`/api/admin/series/${encodeURIComponent(id)}/endorse`, { method: 'PUT', json: { number, sourceId } });
+      void qc.invalidateQueries({ queryKey: ['kept', id] });
+      if (r.started) { toast(tr('The endorsed copy is downloading'), 'info', { key: 'endorse' }); invalidateChapters(); }
+      else toast(r.already ? tr('Endorsed') : tr('That copy could not be fetched right now'), r.already ? 'success' : 'error', { key: 'endorse' });
+    } catch (e) { toast(actionFailure(e, tr('Could not endorse this copy')), 'error', { key: 'endorse' }); }
+  };
+  // Every source with files on this series, for "select by source" and the cull button. Over ALL books, not the
+  // filtered ones: a group filter must not hide that a source is here.
+  const sourcesHere = useMemo(() => {
+    const n = new Map<string, number>();
+    for (const b of allBooks) if (b.sourceId) n.set(b.sourceId, (n.get(b.sourceId) ?? 0) + 1);
+    return [...n].map(([sid, count]) => ({ id: sid, count })).sort((a, b) => b.count - a.count);
+  }, [allBooks]);
+  const hasForeign = !!primarySource && foreignSources(allBooks, primarySource).length > 0;
+  const applyCull = async (plan: CullPlan) => {
+    setActing(true);
+    try {
+      if (plan.deleteIds.length) {
+        for (let i = 0; i < plan.deleteIds.length; i += 500) {
+          await api(`/api/admin/series/${id}/chapters/delete`, { method: 'POST', json: { bookIds: plan.deleteIds.slice(i, i + 500) } });
+        }
+      }
+      if (plan.swaps.length) {
+        await startJob(`/api/admin/series/${id}/chapters/refetch`, { picks: plan.swaps.map((x) => ({ bookId: x.bookId, source: x.copy.source, sourceId: copySourceId(x.copy) })) });
+      }
+      invalidateChapters();
+      setCulling(false);
+    } catch (e) {
+      toast(msgOf(e, tr('Could not remove those chapters')), 'error');
+      invalidateChapters();
+    }
+    setActing(false);
+  };
+
   // Hide (#240, bff lib/hiddenChapters.ts): the numbers leave every surface for everyone, and nothing is deleted. In the
   // route's chunks of 500, as Delete from server is.
   const hideChapters = async (numbers: number[]) => {
@@ -1661,8 +2157,17 @@ function SeriesInner() {
     qc.invalidateQueries({ queryKey: ['series-scanlators', id] });
     qc.invalidateQueries({ queryKey: ['series', id] });
     qc.invalidateQueries({ queryKey: ['home'] });
+    // What did not land (a failed chapter) stops spinning once the refreshed lists have been drawn.
+    setTimeout(() => setFetching((f) => (f.size ? new Set() : f)), 1500);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [jobDone]);
+  useEffect(() => {
+    const arrived = [...fetching].filter((n) => haveNumbers.has(n));
+    if (!arrived.length) return;
+    setFetching((f) => new Set([...f].filter((n) => !arrived.includes(n))));
+    setLanded((l) => new Set([...l, ...arrived]));
+    setTimeout(() => setLanded((l) => new Set([...l].filter((n) => !arrived.includes(n)))), 6000);
+  }, [fetching, haveNumbers]);
 
   const meta = series?.metadata;
   const summary = meta?.summary || series?.booksMetadata?.summary;
@@ -1798,7 +2303,7 @@ function SeriesInner() {
   };
   const moreGroups = seriesActionGroups({
     isAdmin, mayDownload: canDownload(user), mayUpload: isAdmin || user?.perms?.canUploadManually === true, booksCount: series?.booksCount ?? 0, mayArchive,
-    autoHero: !!series?.autoHero, hasFolder: !!series?.folder, offline: authStatus === 'offline', notes: notesCounts,
+    autoHero: !!series?.autoHero, hasFolder: !!series?.folder, hasForeign, offline: authStatus === 'offline', notes: notesCounts,
     hiddenChapters: series?.hiddenChapters ?? 0,
     busy: { checkNew: checking, archive: acting, newBanner: busyAdmin },
   });
@@ -1819,13 +2324,18 @@ function SeriesInner() {
       case 'cover': setCoverPicker(true); break;
       case 'newBanner': void newBanner(); break;
       case 'move': setMoving(true); break;
+      case 'panels': setReviewingPanels(true); break;
       case 'rename': setRenaming(true); break;
       case 'remove': setDeleting(true); break;
+      case 'cull': setCulling(true); break;
     }
   };
   // ⚠️ The sheet closes BEFORE its row's action runs (SeriesMoreSheet's onPick): Edit details, Rename folder, Remove's
   // typed-title confirmation and Find missing chapters are dialogs, and a dialog opened under a Sheet cannot be tapped.
   const [moreSheet, setMoreSheet] = useState(false);
+  // Panel detection's review sheet (components/PanelReview.tsx), from More.
+  const [reviewingPanels, setReviewingPanels] = useState(false);
+  useEffect(() => { setReviewingPanels(false); }, [id]);
   useEffect(() => { setMoreSheet(false); }, [id]);
   const more = useContextMenu(() => moreMenuItems(moreGroups, runAction), { label: title });
   const openMore = (el: HTMLElement) => {
@@ -1855,14 +2365,17 @@ function SeriesInner() {
           under it says what the label does not: the chapter's own name and how far into it the reader is, or which
           chapter "Start reading" and "Read again" open. */}
       <div ref={ctaRef}>
-        <ContinueButton label={ctaText.label} disabled={!resumeBook} onOpen={openReader} />
+        {reading.kind === 'caughtup' && reading.book
+          ? <FollowButton seriesId={id} favorite={series?.yomi?.favorite} waitingFor={Math.floor(reading.book.number) + 1} />
+          : <ContinueButton label={ctaText.label} disabled={!resumeBook} onOpen={openReader} />}
       </div>
       {ctaText.caption && <p data-continue-caption className="-mt-1 truncate text-center text-xs text-fog-500">{ctaText.caption}</p>}
       {readLine && <ReadProgress read={readCount.read} total={readCount.total} text={readLine} />}
-      {outlook && <p data-series-outlook className="-mt-1 text-start text-[11px] leading-snug text-fog-500">{outlook}</p>}
-      {/* Four keys, or three where there is nothing to save offline. Equal widths, whatever their number. */}
+      {outlook && <p data-series-outlook className="-mt-1 text-start text-xs leading-snug text-fog-500">{outlook}</p>}
+      {/* Four keys -- Follow, Offline, List, More -- or three where there is nothing to save offline. Equal widths, whatever
+          their number. Follow (components/Follow.tsx, 2026-12-02) is what Favourite and Subscribe were, as one key. */}
       <div data-series-keys className="mt-0.5 grid auto-cols-fr grid-flow-col gap-1.5">
-        <FavouriteKey on={fav} pops={favPops} onToggle={toggleFav} />
+        <FollowKey seriesId={id} favorite={series?.yomi?.favorite} />
         {/* "Save all offline", not "Download all": this copies to THIS DEVICE; the server side is Fetch (☁). Never on
             Uchiyomi Desktop, where this device IS the server (lib/desktop.ts). The key's word is "Offline", its name the
             whole action. */}
@@ -1879,7 +2392,10 @@ function SeriesInner() {
   );
 
   const span = series && books && !mostlyVolumes ? numberingSpan(books.content, series.booksCount) : null;
+  const libraryName = libraries?.find((l) => l.id === series?.libraryId)?.name;
   const metaBits: ReactNode[] = [
+    // Which library this series is in, at a glance; it opens the Library filtered to that one.
+    libraryName ? <Link href={`/library/?lib=${encodeURIComponent(series!.libraryId)}`} data-series-library className="pointer-events-auto relative rounded-md bg-white/10 px-2 py-0.5 text-2xs font-semibold uppercase tracking-wide text-fog-100 hover:bg-white/20 rtl:tracking-normal">{libraryName}</Link> : null,
     // v0.100.0 (#338): each name on the author line opens the Library showing that person's series. Only the author's: the
     // publisher shown in its place when there is none names no one the Library could list.
     meta?.author ? <AuthorLinks line={meta.author} />
@@ -1917,82 +2433,46 @@ function SeriesInner() {
   );
 
   const Summary = summary && (
-    <p className={`max-w-3xl text-sm leading-relaxed text-fog-300 ${showSummary ? '' : 'line-clamp-3 lg:line-clamp-4'}`} onClick={() => setShowSummary((s) => !s)}>
+    <p className={`max-w-3xl text-sm leading-relaxed text-fog-300 ${showSummary ? '' : 'line-clamp-3 lg:line-clamp-4'}`} role="button" tabIndex={0} aria-expanded={showSummary}
+      onClick={() => setShowSummary((s) => !s)}
+      onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setShowSummary((s) => !s); } }}>
       {summary}
     </p>
   );
 
   // How many of the Filter sheet's two choices are off their default; the chip wears the number.
   const activeFilters = (group !== ALL_GROUPS ? 1 : 0) + (showGhosts ? 0 : 1);
-  const Chapters = (
-    <div ref={chaptersTop} className="scroll-mt-20">
-      {/* How the chapters are numbered, when that needs saying (#116): above the band, which it can hold. */}
-      <NumberingNotice seriesId={id} numbering={listing?.numbering} isAdmin={isAdmin} onReview={setNumberingSheet} />
-      {/* Chapters here in another language than the series' (v0.62.0): the admin's, who can fetch them again. */}
-      {isAdmin && <LanguageNotice notice={versionsData?.otherLanguage} busy={acting || !!started} onFetch={(ids) => void refetchMany(ids)} />}
-      {/* What the server is fetching for this series, whoever started it (v0.49.0): above the list it fills. */}
-      <SeriesServerDownloads seriesId={id} folder={series?.folder} />
-      {/* The heading on its own line and ONE row of four short, text-only chips under it. Measured at
-          390 px: with icons and the two long chips this was five chips on two rows plus two sentences;
-          the four fit one row in English, and `flex-wrap` (never nowrap) is the safety valve for German
-          -- a nowrap row past the viewport is the 1-pixel horizontal scroll the layout check flags. */}
-      <div className="mb-2 flex flex-col gap-2 lg:flex-row lg:items-center lg:justify-between">
-        <h2 className="font-display text-lg font-semibold">{tr('Chapters')}</h2>
-        {/* Keys, not chips (UI refresh, noPills.test.ts): these act on the list rather than filter it -- even Filter
-            opens a sheet -- and they sat in a row of capsules right under the squared four keys. */}
-        <div data-chapter-toolbar className="flex flex-wrap items-center gap-1.5">
-          <button onClick={markAllRead} className="btn-key">{tr('Mark all read')}</button>
-          <button onClick={flipOrder} className="btn-key">{asc ? tr('Oldest') : tr('Newest')}</button>
-          {/* The group filter and the ghost switch live in a sheet; the count of active choices is a tiny
-              badge on the chip, not ` · {n}` text, which is what pushed the row past 358 px. Rendered only
-              when there is something to filter by. */}
-          {(groupNames.length > 0 || ghosts.length > 0 || deletedGhosts.length > 0) && (
-            <button onClick={() => setFilterOpen(true)} aria-haspopup="dialog" className={`btn-key relative ${activeFilters > 0 ? 'btn-key-accent' : ''}`}>
-              {tr('Filter')}
-              {activeFilters > 0 && (
-                <span data-testid="filter-count" className="absolute -end-1.5 -top-1.5 grid h-4 min-w-4 place-items-center rounded-[4px] bg-accent px-[3px] text-[10px] font-bold leading-none text-black">{activeFilters}</span>
-              )}
-            </button>
-          )}
-          {/* A mode, not a filter: the library's chip, so the two select modes are one habit. */}
-          <button onClick={() => { setSelecting((v) => !v); clearPicks(); }} className={`btn-key whitespace-nowrap ${selecting ? 'btn-key-accent' : ''}`}>
-            {selecting ? tr('Done') : tr('Select')}
-          </button>
-          {/* #214: the rows in columns, or one list the page's width so a long title is read whole. From lg up, where the
-              columns are; the Library's own Layout control, so the two read as one habit (lib/chapterView.ts). */}
-          <div className="ms-auto hidden lg:block" data-chapter-view={view}>
-            <Segmented square label={tr('Layout')} value={view} onChange={(v) => { setView(v); setChapterView(v); }}
-              options={[
-                { value: 'columns', label: tr('Columns'), icon: <IcGrid aria-hidden width={15} height={15} /> },
-                { value: 'list', label: tr('List'), icon: <IcRows aria-hidden width={15} height={15} /> },
-              ]} />
-          </div>
-        </div>
-      </div>
-      {group !== ALL_GROUPS && (
-        <p className="mb-2 text-xs text-fog-500">
-          {tr('{n} of {m} chapters match', { n: filteredBooks.length + filteredGhosts.length, m: rowBooks.length + visibleGhosts.length })}
-        </p>
-      )}
-      {pages > 1 && <ChapterPager page={shownPage} pages={pages} rows={rows} asc={asc} onPage={(p) => goPage(p, false)} />}
-      <div className={chapterRowsClass(view)} data-chapter-rows={view}>
-        {pageRows.map((r) => {
+  // One row of either list (the chapters, and the not-yet-downloaded group): a chapter, a ghost, a run of ghosts, or the "Show all" fold.
+  const listReady = !!books && listingSettled;
+  const renderRow = (r: Row) => {
           if (r.kind === 'book') {
             const b = r.book;
+            const all = b.pruned ? [] : copiesFor(b);
+            // Under a group filter the copies are that group's; a listed copy is offered only to someone who may download.
+            const copies = all.length > 1 ? copiesForGroup(all, group).filter((c) => c.held || canDownload(user)) : [];
+            const accordion = copies.length > 1;
+            const open = accordion && openCopies.has(b.id);
             return (
               <ChapterRow key={b.id} book={b} compact={compact} lit={litCh === b.number} downloaded={downloaded.has(b.id)} sourceNames={sourceNames} primarySource={primarySource}
-                onReader={() => router.push(`/reader/?book=${b.id}`)} onToggleDownload={() => toggleDownload(b.id)}
+                group={endorsedOrigin(b, versionsOf.get(b.number)).group}
+                thumbKey={`${b.sourceId ?? ''}~${all.find((c) => c.reading)?.sourceId ?? ''}`}
+                expanded={accordion ? open : undefined}
+                onToggleCopies={accordion ? () => setOpenCopies((prev) => { const next = new Set(prev); if (next.has(b.id)) next.delete(b.id); else next.add(b.id); return next; }) : undefined}
+                below={accordion ? <CopyRows copies={copies} fetching={fetchingCopy?.startsWith(`${b.id}|`) ? fetchingCopy.slice(b.id.length + 1) : null} onRead={(c) => void readCopy(b, c)} onReadNewTab={(c) => void readCopy(b, c, { newTab: true })} menuFor={(c) => copyMenu(b, c)} /> : undefined}
+                onReader={() => router.push(`/reader/?book=${b.id}`)}
+                onToggleDownload={() => toggleDownload(b.id)}
                 onMark={(mode) => markChapter(b, mode)}
+                starred={stars.has(b.id)} onStar={() => void toggleStar(b.id)}
+                fresh={landed.has(b.number)}
                 onEdit={isAdmin ? () => setEditChapter(b) : undefined}
                 onCopyPath={isAdmin && b.path ? () => void copyPath(b.path!, toast) : undefined}
                 onHide={isAdmin && b.numberEnd == null ? () => setHiding([b.number]) : undefined}
                 onRefetch={isAdmin && b.owned ? () => setConfirming({ what: 'refetch', books: [b] }) : undefined}
                 onDelete={isAdmin && b.owned && !b.pruned ? () => setConfirming({ what: 'delete', books: [b] }) : undefined}
                 onBlock={isAdmin && b.owned && b.numberEnd == null ? () => setBlocking({ books: [b], ghosts: [] }) : undefined}
-                selectable={selecting} selected={pickedBooks.has(b.id)} onToggle={() => togglePickBook(b.id)}
-                versions={versionsOf.get(b.number)?.length}
+                selectable={selecting} selected={pickedBooks.has(b.id)} onToggle={(shift) => pickRow(`b:${b.id}`, shift)}
+                versions={accordion ? copies.length : versionsOf.get(b.number)?.length}
                 onVersions={versionsOf.has(b.number) ? () => setChapterSheet({ number: b.number, book: b }) : undefined}
-                onReplaceFrom={isAdmin && b.owned !== false && versionsOf.get(b.number)?.some((c) => !c.onDisk) ? () => setComparing(b) : undefined}
                 talk={talkOn ? talkOf.get(b.id) : null} onTalk={talkOn ? () => setTalkFor(b.id) : undefined} />
             );
           }
@@ -2000,13 +2480,14 @@ function SeriesInner() {
             return (
               <GhostRow key={`g:${r.ghost.bookId ?? r.ghost.number}`} ghost={r.ghost} compact={compact} sourceNames={sourceNames} primarySource={primarySource}
                 wholeHere={haveWholes.has(Math.floor(r.ghost.number))}
-                selectable={selecting} selected={pickedGhosts.has(ghostKey(r.ghost))} onToggle={() => togglePickGhost(r.ghost)}
+                selectable={selecting} selected={pickedGhosts.has(ghostKey(r.ghost))} onToggle={(shift) => pickRow(`g:${ghostKey(r.ghost)}`, shift)}
                 onOpen={() => setChapterSheet({ number: r.ghost.number, ghost: r.ghost })}
                 // Same audience and same exclusion as the bar's Fetch (`fetchable`): a row only blocked
                 // groups released cannot be fetched while the block stands, so it gets no button.
                 onFetch={canDownload(user) && r.ghost.why !== 'blocked'
-                  ? () => r.ghost.bookId ? fetchDeleted(r.ghost.bookId) : fetchOne(r.ghost.number)
+                  ? async () => { await (r.ghost.bookId ? fetchDeleted(r.ghost.bookId) : fetchOne(r.ghost.number)); }
                   : undefined}
+                fetching={fetching.has(r.ghost.number)}
                 onMark={(completed) => markGhost(r.ghost, completed)}
                 onHide={isAdmin && r.ghost.numberEnd == null ? () => setHiding([r.ghost.number]) : undefined}
                 onBlock={isAdmin && r.ghost.numberEnd == null ? () => setBlocking(blockGhosts([r.ghost])) : undefined} />
@@ -2035,16 +2516,16 @@ function SeriesInner() {
                 {/* The two chips travel together: when the sentence leaves no room they wrap as one pair to
                     the end of the next line, not one chip after the sentence and one orphaned below. */}
                 <span className="ms-auto flex shrink-0 gap-1.5">
-                  <button type="button" onClick={() => toggleRun(r.from, keys)} aria-expanded={r.open} className={`chip shrink-0 px-2.5 py-1 text-[11px] ${r.open ? 'chip-active' : ''}`}>
+                  <button type="button" onClick={() => toggleRun(r.from, keys)} aria-expanded={r.open} className={`chip shrink-0 px-2.5 py-1 text-xs ${r.open ? 'chip-active' : ''}`}>
                     {r.open ? tr('Hide') : tr('Show')}
                   </button>
                   {!archiving && canDownload(user) && numbers.length > 0 && (
-                    <button type="button" onClick={() => fetchMany(numbers)} disabled={acting} className="chip shrink-0 px-2.5 py-1 text-[11px] disabled:opacity-50">
+                    <button type="button" onClick={() => fetchMany(numbers)} disabled={acting} className="chip shrink-0 px-2.5 py-1 text-xs disabled:opacity-50">
                       <IcCloudDownload width={14} height={14} />{tr('Fetch all {n}', { n: numbers.length })}
                     </button>
                   )}
                   {!archiving && mayArchive && numbers.length > 0 && (
-                    <button type="button" onClick={archiveSlowly} disabled={acting} data-archive-slowly className="btn-key h-7 shrink-0 px-2.5 text-[11px]">
+                    <button type="button" onClick={archiveSlowly} disabled={acting} data-archive-slowly className="btn-key h-7 shrink-0 px-2.5 text-xs pointer-coarse:h-10">
                       <IcHourglass width={14} height={14} />{tr('Archive slowly')}
                     </button>
                   )}
@@ -2057,10 +2538,165 @@ function SeriesInner() {
               <button type="button" onClick={() => setShowAll(true)} className="chip text-xs">{tr('Show all {n}', { n: r.hidden + GHOST_CAP })}</button>
             </div>
           );
-        })}
-        {!books && Array.from({ length: 8 }).map((_, i) => <div key={i} className="skeleton my-3 h-6 rounded" />)}
+  };
+  // Open when there is nothing else to show (a series with no chapter yet), while choosing chapters, or when asked.
+  const ghostsShown = ghostsOpen || rows.length === 0 || selecting;
+  // Folded while the list is long, not while choosing chapters (Select all must mean all of them) and not once opened.
+  const foldList = !listOpen && !selecting && pageRows.length > FOLD_AFTER;
+  const shownRows = foldList ? pageRows.slice(0, FOLD_SHOW) : pageRows;
+  const ReadFold = canFoldRead && (
+    <div data-read-fold className="my-2 flex justify-center">
+      <button type="button" onClick={() => setReadOpen((o) => !o)} aria-expanded={readOpen} className="chip text-xs">
+        {readOpen ? tr('Hide read chapters') : tr('Show {n} read chapters', { n: readBooks })}
+      </button>
+    </div>
+  );
+  const Chapters = (
+    <div ref={chaptersTop} className="scroll-mt-20">
+      {/* How the chapters are numbered, when that needs saying (#116): above the band, which it can hold. */}
+      <NumberingNotice seriesId={id} numbering={listing?.numbering} isAdmin={isAdmin} onReview={setNumberingSheet} />
+      {/* Chapters here in another language than the series' (v0.62.0): the admin's, who can fetch them again. */}
+      {isAdmin && <LanguageNotice notice={versionsData?.otherLanguage} busy={acting || !!started} onFetch={(ids) => void refetchMany(ids)} />}
+      {/* What the server is fetching for this series, whoever started it (v0.49.0): above the list it fills. */}
+      <SeriesServerDownloads seriesId={id} folder={series?.folder} />
+      {/* The heading on its own line and ONE row of four short, text-only chips under it. Measured at
+          390 px: with icons and the two long chips this was five chips on two rows plus two sentences;
+          the four fit one row in English, and `flex-wrap` (never nowrap) is the safety valve for German
+          -- a nowrap row past the viewport is the 1-pixel horizontal scroll the layout check flags. */}
+      <div className="mb-2 flex flex-col gap-2 lg:flex-row lg:items-center lg:justify-between">
+        {/* Fork: Chapters and Volumes are two views of the same chapters, so they are tabs beside the heading rather than a
+            button in the toolbar. Without volumes the heading is plain. */}
+        {volumesOffered ? (
+          <div role="tablist" aria-label={tr('Chapter views')} data-chapter-tabs className="flex items-end gap-5">
+            {([['chapters', tr('Chapters'), false], ['volumes', tr('Volumes'), true]] as const).map(([key, label, vol]) => (
+              <button key={key} type="button" role="tab" aria-selected={byVolume === vol} tabIndex={byVolume === vol ? 0 : -1}
+                {...(vol ? { 'data-by-volume': true } : { 'data-by-chapters': true })}
+                onClick={() => { if (byVolume !== vol) { setByVolume(vol); setVolumeView(id, vol); } }}
+                onKeyDown={(e) => { if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); setByVolume(!vol); setVolumeView(id, !vol); } }}
+                className={`border-b-2 pb-1 font-display text-lg font-semibold transition-colors ${byVolume === vol ? 'border-accent text-fog-50' : 'border-transparent text-fog-500 hover:text-fog-200'}`}>
+                {label}
+              </button>
+            ))}
+          </div>
+        ) : <h2 className="font-display text-lg font-semibold">{tr('Chapters')}</h2>}
+        {/* Keys, not chips (UI refresh, noPills.test.ts): these act on the list rather than filter it -- even Filter
+            opens a sheet -- and they sat in a row of capsules right under the squared four keys. */}
+        <div data-chapter-toolbar className="flex flex-wrap items-center gap-1.5">
+          <button onClick={markAllRead} className="btn-key">{tr('Mark all read')}</button>
+          <button onClick={flipOrder} className="btn-key">{asc ? tr('Oldest') : tr('Newest')}</button>
+          {isAdmin && <button onClick={() => setNamesFor(null)} data-fetch-names className="btn-key">{tr('Fetch names')}</button>}
+          {/* Hide what is finished: this device's choice, kept (lib/hideRead.ts). Only offered once something is read. */}
+          {(hideRead || readCount.read > 0) && (
+            <button onClick={() => { const next = !hideRead; setHideRead(next); setHideReadOn(next); }} aria-pressed={hideRead} data-hide-read
+              className={`btn-key whitespace-nowrap ${hideRead ? 'btn-key-accent' : ''}`}>
+              {hideRead ? tr('Show read') : tr('Hide read')}
+            </button>
+          )}
+          {/* Jump to a chapter by its number: the list narrows as it is typed (lib/chapterNumberFilter.ts); × or Escape clears it. */}
+          <span className="relative inline-flex items-center">
+            <input value={chNum} onChange={(e) => setChNum(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape' && chNum) { e.stopPropagation(); setChNum(''); } }}
+              inputMode="decimal" placeholder={tr('Ch. #')} aria-label={tr('Chapter number')} data-chapter-number-filter
+              className={`field w-24 py-1.5 pe-6 text-xs ${numMatch ? 'border-accent/60' : ''}`} />
+            {chNum && (
+              <button type="button" onClick={() => setChNum('')} aria-label={tr('Clear')} className="absolute end-1.5 text-fog-500 hover:text-fog-100">×</button>
+            )}
+          </span>
+          {/* Which source's copies this account reads, always in view, changed or undone from its menu (components/KeptVersions.tsx). */}
+          <ReadFromPicker id={id} names={copyNames} />
+          {/* The group filter, on the bar itself (mangadot's way): every group that released a chapter here or on a source, its
+              endorsed copy or one kept beside it. The Filter sheet still holds the same choice. */}
+          {groupNames.length > 1 && (
+            <select value={group} onChange={(e) => setGroup(e.target.value)} aria-label={tr('Group')} data-group-filter
+              className={`field w-auto max-w-[12rem] py-1.5 text-xs ${group !== ALL_GROUPS ? 'border-accent/60 text-accent' : ''}`}>
+              <option value={ALL_GROUPS}>{tr('All groups')}</option>
+              {[...groupNames].sort((a, b) => a.localeCompare(b)).map((g) => <option key={g} value={g}>{g}</option>)}
+            </select>
+          )}
+          {/* The group filter and the ghost switch live in a sheet; the count of active choices is a tiny
+              badge on the chip, not ` · {n}` text, which is what pushed the row past 358 px. Rendered only
+              when there is something to filter by. */}
+          {(groupNames.length > 0 || ghosts.length > 0 || deletedGhosts.length > 0) && (
+            <button onClick={() => setFilterOpen(true)} aria-haspopup="dialog" className={`btn-key relative ${activeFilters > 0 ? 'btn-key-accent' : ''}`}>
+              {tr('Filter')}
+              {activeFilters > 0 && (
+                <span data-testid="filter-count" className="absolute -end-1.5 -top-1.5 grid h-4 min-w-4 place-items-center rounded-[4px] bg-accent px-[3px] text-[10px] font-bold leading-none text-black">{activeFilters}</span>
+              )}
+            </button>
+          )}
+          {/* A mode, not a filter: the library's chip, so the two select modes are one habit. */}
+          <button onClick={() => { setSelecting((v) => !v); clearPicks(); }} className={`btn-key whitespace-nowrap ${selecting ? 'btn-key-accent' : ''}`}>
+            {selecting ? tr('Done') : tr('Select')}
+          </button>
+          {/* #214: the rows in columns, or one list the page's width so a long title is read whole. From lg up, where the
+              columns are; the Library's own Layout control, so the two read as one habit (lib/chapterView.ts). */}
+          <div className="ms-auto hidden lg:block" data-chapter-view={view}>
+            <Segmented square label={tr('Layout')} value={view} onChange={(v) => { setView(v); setChapterView(v); }}
+              options={[
+                { value: 'columns', label: tr('Columns'), icon: <IcGrid aria-hidden width={15} height={15} /> },
+                { value: 'list', label: tr('List'), icon: <IcRows aria-hidden width={15} height={15} /> },
+              ]} />
+          </div>
+        </div>
       </div>
+      {(group !== ALL_GROUPS || numMatch) && (
+        <p role="status" className="mb-2 text-xs text-fog-500">
+          {tr('{n} of {m} chapters match', { n: filteredBooks.length + filteredGhosts.length, m: rowBooks.length + visibleGhosts.length })}
+        </p>
+      )}
+      {/* Everything read and "Hide read" on: a notice the size of the list it replaces, with the way back, rather than an empty list and
+          a footnote (2026-11-18). Otherwise the one-line count, as before. */}
+      {hideRead && readCount.read > 0 && rows.length === 0 && !numMatch && (
+        <div role="status" data-all-read-notice className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-2xl border border-ink-800 bg-ink-900/40 px-4 py-4">
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-medium text-fog-100">{readCount.read === 1 ? tr('You’ve read all 1 chapter') : tr('You’ve read all {n} chapters', { n: readCount.read })}</p>
+            <p className="mt-0.5 text-xs text-fog-500">{tr('Read chapters are hidden. Show them to see the whole list.')}</p>
+          </div>
+          <button type="button" className="btn-key" data-show-read onClick={() => { setHideRead(false); setHideReadOn(false); }}>{tr('Show read chapters')}</button>
+        </div>
+      )}
+      {hideRead && readCount.read > 0 && rows.length > 0 && (
+        <p role="status" data-hide-read-note className="mb-2 text-xs text-fog-500">{tr('{n} read chapters hidden', { n: readCount.read })}</p>
+      )}
+      {byVolume ? (
+        <VolumeList seriesId={id} books={books?.content ?? []} isAdmin={isAdmin}
+          onRead={(b) => router.push(`/reader/?book=${b.id}`)}
+          onMarkRead={async (list) => {
+            if (!list.length) return;
+            toast(markingText(list.length), 'info', { busy: true, key: 'mark-read' });
+            await setRead(list, true);
+            toast(tr('Marked {n} read', { n: list.length }), 'success', { key: 'mark-read' });
+          }} />
+      ) : (<>
+      {pages > 1 && <ChapterPager page={shownPage} pages={pages} rows={rows} asc={asc} onPage={(p) => goPage(p, false)} />}
+      {pages <= 1 && rows.length > JUMP_AFTER && <ChapterJump rows={rows} asc={asc} onOpen={() => setListOpen(true)} />}
+      {asc && ReadFold}
+      <div className={`${chapterRowsClass(view)}${pageRows.length > 120 ? ' chapter-rows-long' : ''}`} data-chapter-rows={view} style={colW && colW > CHAPTER_COL_MIN ? ({ '--chap-col': `${colW}px`, ...(colW > CHAPTER_COL_STRETCH ? { '--chap-max': `${Math.round(colW * 1.15)}px` } : {}) } as React.CSSProperties) : undefined}>
+        {listReady && !asc && nextPlaceholder}
+        {listReady && shownRows.map(renderRow)}
+        {listReady && asc && nextPlaceholder}
+        {!listReady && Array.from({ length: 8 }).map((_, i) => <div key={i} className="skeleton my-3 h-6 rounded" />)}
+      </div>
+      {listReady && foldList && (
+        <div data-list-fold className="relative -mt-20 flex justify-center bg-gradient-to-t from-ink-950 via-ink-950/90 to-transparent pb-3 pt-20">
+          <button type="button" onClick={() => setListOpen(true)} className="chip text-xs">{tr('Show {n} more', { n: pageRows.length - FOLD_SHOW })}</button>
+        </div>
+      )}
+      {listReady && listOpen && pageRows.length > FOLD_AFTER && (
+        <div className="my-2 flex justify-center">
+          <button type="button" onClick={() => { setListOpen(false); chaptersTop.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }); }} className="chip text-xs">{tr('Show fewer')}</button>
+        </div>
+      )}
       {pages > 1 && <ChapterPager page={shownPage} pages={pages} rows={rows} asc={asc} onPage={(p) => goPage(p, true)} />}
+      {!asc && ReadFold}
+      {listReady && ghostRows.length > 0 && (
+        <section data-ghost-group className="mt-5">
+          <button type="button" onClick={() => setGhostsOpen((o) => !o)} aria-expanded={ghostsShown} className="chip text-xs">
+            {ghostsShown && rows.length > 0 ? tr('Hide chapters not downloaded yet') : tr('Not downloaded yet · {n}', { n: filteredGhosts.length })}
+          </button>
+          {ghostsShown && <div className={`mt-2 ${chapterRowsClass(view)}${ghostRows.length > 120 ? ' chapter-rows-long' : ''}`} data-chapter-rows={view}>{ghostRows.map(renderRow)}</div>}
+        </section>
+      )}
+      </>)}
     </div>
   );
 
@@ -2084,7 +2720,7 @@ function SeriesInner() {
   // it reads "Remove 3 chapters" now, and with nothing ticked says how to use it and where the series' own Remove is.
   // UI refresh: keys, as the Library's select bar has been since v0.60.0 -- they act on the picked chapters.
   const Toolbar = selecting && (
-    <div ref={toolbarRef} className="fixed inset-x-0 bottom-[calc(5.75rem+env(safe-area-inset-bottom))] z-40 border-t border-ink-700 bg-ink-950/95 px-4 pb-3 pt-3 backdrop-blur-xl lg:bottom-0 lg:start-[var(--rail-w)] lg:pb-[max(0.75rem,env(safe-area-inset-bottom))]" data-selection-toolbar>
+    <div ref={toolbarRef} className="fixed inset-x-0 bottom-[calc(5.75rem+env(safe-area-inset-bottom))] z-40 max-h-[45dvh] overflow-y-auto overscroll-contain lg:max-h-none lg:overflow-visible border-t border-ink-700 bg-ink-950/95 px-4 pb-3 pt-3 backdrop-blur-xl lg:bottom-0 lg:start-[var(--rail-w)] lg:pb-[max(0.75rem,env(safe-area-inset-bottom))]" data-selection-toolbar data-lenis-prevent>
       <div className="mx-auto flex max-w-3xl flex-wrap items-center gap-2">
         <span className="me-auto text-sm font-medium text-fog-100">{acting ? '…' : selectedText(pickedCount)}</span>
         <button disabled={acting || filteredBooks.length + filteredGhosts.length === 0} onClick={selectAllChapters}
@@ -2093,8 +2729,10 @@ function SeriesInner() {
         <button disabled={acting || !pickedCount} onClick={() => bulkMark(false)} className="btn-key">{tr('Mark unread')}</button>
         {/* The two icons say which side each acts on: ⬇ this device, ☁ the server. */}
         {!isDesktop() && <button disabled={acting || !saveable.length} onClick={bulkSave} className="btn-key"><IcDownload width={14} height={14} />{tr('Save offline')}</button>}
+        {/* The fork's own two: a zip of the chosen chapters, and the stronger remove that also stops them being listed. */}
         {canDownload(user) && <button disabled={acting || !fetchable.length} onClick={bulkFetch} className="btn-key"><IcCloudDownload width={14} height={14} />{tr('Fetch')}</button>}
         {isAdmin && <button disabled={acting || !refetchable.length} onClick={() => setConfirming({ what: 'refetch', books: refetchable })} className="btn-key"><IcCloudDownload width={14} height={14} />{tr('Fetch again')}</button>}
+        {isAdmin && <button disabled={acting || !pickedCount} onClick={() => setNamesFor([...pickedBookList.map((b) => b.number), ...pickedGhostList.map((g) => g.number)])} data-fetch-names-selected className="btn-key">{tr('Fetch names')}</button>}
         {/* #240: hidden for everyone, nothing deleted -- beside the server keys, and never the red one, which deletes. */}
         {isAdmin && (
           <button disabled={acting || !hideable.length} onClick={() => setHiding(hideable)} data-hide-chapters className="btn-key">
@@ -2114,10 +2752,25 @@ function SeriesInner() {
         )}
         <button disabled={acting} onClick={leaveSelect} className="btn-key text-fog-400">{tr('Cancel')}</button>
       </div>
+      <div className="mx-auto mt-2 flex max-w-3xl flex-wrap items-center gap-1.5 text-xs" data-select-helpers>
+        <button type="button" disabled={acting} onClick={() => selectBooks(filteredBooks.map((b) => b.id), true)} className="btn-key">{tr('Select all')}</button>
+        <button type="button" disabled={acting || !pickedCount} onClick={clearPicks} className="btn-key">{tr('Select none')}</button>
+        {sourcesHere.length > 1 && (
+          <>
+            <span className="ms-1 text-fog-500">{tr('Select by source')}</span>
+            {sourcesHere.map((x) => (
+              <button key={x.id} type="button" disabled={acting} data-select-source={x.id}
+                onClick={() => selectBooks(filteredBooks.filter((b) => b.sourceId === x.id).map((b) => b.id), false)} className="btn-key max-w-48 truncate">
+                {sourceNames[x.id] ?? x.id} · {x.count}
+              </button>
+            ))}
+          </>
+        )}
+      </div>
       {/* Nothing to remove ticked: how to, and the whole series' Remove, which this bar is not. Reintroduce by dropping
           this line: "the bar says how to remove chapters, and where the series' own Remove is" in seriesPage.test.ts. */}
       {isAdmin && !deletable.length && (
-        <p className="mx-auto mt-2 flex max-w-3xl flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-fog-500" data-remove-hint>
+        <p className="mx-auto mt-2 flex max-w-3xl flex-wrap items-center gap-x-3 gap-y-1 text-xs text-fog-500" data-remove-hint>
           <span>{tr('Tick chapters to remove them')}</span>
           <button type="button" onClick={() => { leaveSelect(); setDeleting(true); }} className="text-rose-300 underline underline-offset-2">
             {tr('Remove the whole series')}
@@ -2136,6 +2789,10 @@ function SeriesInner() {
   const artDim = useTransform(scrollY, [0, 420], [1, 0.35]);
   // Its art starts at the top of the window: the desktop top bar is see-through over it (lib/overArt.ts).
   useArtUnderChrome();
+
+  // 2026-12-02: a series that will not load -- removed, merged away, or in a library this account no longer sees -- says so,
+  // with the way back, instead of a page of skeletons that never fill. Offline is the offline copy's business, not this.
+  if (seriesFailed && !series && authStatus !== 'offline') return <SeriesGone onBack={back} />;
 
   // Room under the last rows while the bar is up: on a phone that is the bar (three rows of chips at
   // 390 px) plus the nav it now sits on, so pb-24 left the last two chapters unreachable. SelectBarRoom, at the end.
@@ -2191,7 +2848,10 @@ function SeriesInner() {
             </div>
           )}
           {/* Hidden under 1024 px by CSS, and `logo={wide}` so a phone does not download the logo it never shows. */}
-          <HeroTitle series={series ?? { id, name: title, metadata: {} }} title={title} logo={wide} />
+          <div className="flex items-center gap-3">
+            <HeroTitle series={series ?? { id, name: title, metadata: {} }} title={title} logo={wide} />
+            {/* An admin's Check for new chapters is More's alone (2026-12-02): it was here as well, on a computer only. */}
+          </div>
           <div className="mt-2">{Meta}</div>
           {/* The block is pointer-events-none over the banner; the chips take their taps back. */}
           {editions && <EditionChips editions={editions} onAdd={addLanguage} className="pointer-events-auto mt-3" />}
@@ -2222,7 +2882,8 @@ function SeriesInner() {
           {editions && <EditionChips editions={editions} onAdd={addLanguage} className="mt-3 lg:hidden" />}
           {/* The supply line, phone form. The desktop form is the first row of the right column (the title block over the
               banner is `pointer-events-none`, so a button cannot live there). */}
-          <div className="mt-3 lg:hidden"><SupplyLine parts={supplyPhone} loaded={supplyLoaded} wide={false} onOpen={() => setSourcesOpen(true)} /></div>
+          <div className="mt-3 lg:hidden pointer-coarse:[&>button]:min-h-10"><SupplyLine parts={supplyPhone} loaded={supplyLoaded} wide={false} onOpen={() => setSourcesOpen(true)} /></div>
+          <ColorToggle id={id} className="mt-3 lg:hidden" />
         </div>
 
         {/* info + chapters */}
@@ -2231,6 +2892,7 @@ function SeriesInner() {
               no wider than its two tiles need. */}
           {series && <div className="hidden lg:block"><RatingsPanel anilist={series.yomi?.anilist} rating={rating} onRate={rate} className="max-w-[440px]" /></div>}
           <div className="hidden lg:block"><SupplyLine parts={supplyWide} loaded={supplyLoaded} wide onOpen={() => setSourcesOpen(true)} /></div>
+          <ColorToggle id={id} className="hidden lg:block" />
           {Genres}
           {series && <OtherTitles seriesId={id} shown={title} />}
           {Summary}
@@ -2239,6 +2901,15 @@ function SeriesInner() {
       </div>
 
       {/* The sheets. One at a time (see the state above); each closes itself before anything else opens. */}
+      {isAdmin && namesFor !== false && (
+        <ChapterNamesDialog seriesId={id} books={books?.content ?? []} ghosts={ghosts} scope={namesFor} onClose={() => setNamesFor(false)}
+          onApplied={(n) => {
+            toast(n === 1 ? tr('Saved 1 chapter name') : tr('Saved {n} chapter names', { n }), 'success');
+            qc.invalidateQueries({ queryKey: ['series-books', id] });
+            qc.invalidateQueries({ queryKey: ['series-listing', id] });
+            if (selecting) leaveSelect();
+          }} />
+      )}
       {sourcesOpen && (
         <SourcesSheet id={id} title={title} series={series} groups={groups} admin={adminGroups} error={groupsError} isLoading={groupsLoading} haveNumbers={liveNumbers}
           checkedAt={supplyChecked}
@@ -2258,6 +2929,11 @@ function SeriesInner() {
         <ChapterFilterSheet groupNames={groupNames} group={group} onGroup={setGroup} hasGhosts={ghosts.length > 0 || deletedGhosts.length > 0}
           showGhosts={showGhosts} onToggleGhosts={toggleGhosts} onClose={() => setFilterOpen(false)} />
       )}
+      {previewing && (
+        <PreviewReader source={previewing.source} sourceName={previewing.sourceName} sourceId={previewing.sourceId} title={title}
+          initialNumber={previewing.number} onClose={() => setPreviewing(null)} />
+      )}
+      {reviewingPanels && <PanelReview seriesId={id} title={title} rtl={series?.metadata?.readingDirection === 'RIGHT_TO_LEFT'} onClose={() => setReviewingPanels(false)} />}
       {chapterSheet && (
         <ChapterVersionsSheet number={chapterSheet.number} ghost={chapterSheet.ghost} book={chapterSheet.book}
           copies={versionsOf.get(chapterSheet.number) ?? []} sourceNames={sourceNames} isAdmin={isAdmin}
@@ -2278,8 +2954,33 @@ function SeriesInner() {
             // the copy stamped on it, when no followed source has one -- and a grey row is fetched by number.
             void (copy ? pickGhost(n, copy) : ghost?.bookId ? fetchDeleted(ghost.bookId) : fetchOne(n));
           }}
+          onFetchRead={(copy) => { const n = chapterSheet.number; setChapterSheet(null); void fetchAndRead(n, copy); }}
+          // An admin keeps another source's copy beside the endorsed one (bff lib/bookVersions.ts): fetched in the background, so the
+          // sheet stays open and the row says Kept once it has landed.
+          onKeep={isAdmin && chapterSheet.book ? async (copy) => {
+            try {
+              toast(tr('Keeping this copy…'), 'info', { busy: true, key: 'keep-copy' });
+              const r = await api<{ result: string }>(`/api/admin/series/${encodeURIComponent(id)}/versions/keep`, { method: 'POST', json: { number: chapterSheet.number, sourceId: copy.source } });
+              void qc.invalidateQueries({ queryKey: ['kept', id] });
+              toast(r.result === 'kept' || r.result === 'already' ? tr('Copy kept') : tr('Could not keep this copy'), r.result === 'kept' || r.result === 'already' ? 'success' : 'error', { key: 'keep-copy' });
+            } catch (e) { toast(actionFailure(e, tr('Could not keep this copy')), 'error'); }
+          } : undefined}
+          keptSources={new Set((keptData?.held?.[String(chapterSheet.number)] ?? []).map((v) => v.sourceId))}
           // ⚠️ The sheet closes FIRST, then the confirm opens: a Modal under a Sheet cannot be tapped.
-          onReplace={(copy) => { const b = chapterSheet.book!; setChapterSheet(null); setReplacing({ book: b, copy }); }}
+          onReplace={(copy) => { const n = chapterSheet.number; setChapterSheet(null); void endorse(n, copy.source); }}
+          // Delete the server's file for this chapter: the same confirm as the row menu's, opened after the sheet closes.
+          onDelete={chapterSheet.book && isAdmin && chapterSheet.book.owned && !chapterSheet.book.pruned
+            ? () => { const b = chapterSheet.book!; setChapterSheet(null); setConfirming({ what: 'delete', books: [b] }); } : undefined}
+          // Read a version: the file on the server in the real reader, any other copy previewed from its source (read-only).
+          canRead={(copy) => (copy.onDisk && !!chapterSheet.book && !chapterSheet.book.pruned) || (!copy.onDisk && !!copy.source && !!series?.sources?.some((x) => x.sourceId === copy.source))}
+          onRead={(copy) => {
+            const { number: n, book } = chapterSheet;
+            if (copy.onDisk && book) { router.push(`/reader/?book=${book.id}`); return; }
+            const src = series?.sources?.find((x) => x.sourceId === copy.source);
+            if (!src) return;
+            setChapterSheet(null);
+            setPreviewing({ source: src.sourceId, sourceName: copy.sourceName || src.name, sourceId: src.sourceSeriesId, number: n });
+          }}
           // Sheet for sheet, never stacked: the versions sheet closes and the plan opens.
           // Not while a change waits for review (a remap, an undo): the notice above the list offers that plan, and
           // confirming posting order here would overwrite it with a plan built on the wrong numbers. Nor on a series
@@ -2366,8 +3067,10 @@ function SeriesInner() {
       {Toolbar}
       {/* After the select bar, which takes the same place and hides this one. */}
       <ContinueBar shown={barShown}>
-        <ContinueButton compact label={ctaText.label} disabled={!resumeBook} onOpen={openReader} />
-        <FavouriteKey compact on={fav} pops={favPops} onToggle={toggleFav} />
+        {reading.kind === 'caughtup' && reading.book
+          ? <FollowButton compact seriesId={id} favorite={series?.yomi?.favorite} waitingFor={Math.floor(reading.book.number) + 1} />
+          : <ContinueButton compact label={ctaText.label} disabled={!resumeBook} onOpen={openReader} />}
+        <FollowKey compact seriesId={id} favorite={series?.yomi?.favorite} />
         <MoreKey compact onOpen={openMore} open={moreSheet} menu={false} />
       </ContinueBar>
       {more.element}
@@ -2400,6 +3103,12 @@ function SeriesInner() {
           onClose={() => setConfirming(null)}
         />
       )}
+      {culling && primarySource && (
+        <CullSourcesDialog books={allBooks} primary={primarySource} sourceNames={sourceNames} busy={acting}
+          mainCopy={(n) => versionsOf.get(n)?.find((c) => c.source === primarySource)}
+          onApply={applyCull} onClose={() => setCulling(false)} />
+      )}
+      
       {confirming?.what === 'refetch' && (
         <ConfirmDialog
           title={confirming.books.length === 1 ? tr('Fetch 1 chapter again?') : tr('Fetch {n} chapters again?', { n: confirming.books.length })}
@@ -2445,29 +3154,9 @@ function SeriesInner() {
             onPage={(n) => router.push(`/reader/?book=${talkFor}&page=${n}`)} onClose={() => setTalkFor(null)} overBottomNav />
         );
       })()}
-      {comparing && (
-        <CompareCopiesDialog seriesId={id} book={comparing} copies={versionsOf.get(comparing.number) ?? []} sourceNames={sourceNames}
-          // The compare closes FIRST, then the confirm opens: the same Modal-over-Modal rule as the versions sheet.
-          onReplace={(copy) => { const b = comparing; setComparing(null); setReplacing({ book: b, copy }); }}
-          onClose={() => setComparing(null)} />
-      )}
-      {replacing && (
-        <ConfirmDialog
-          title={tr('Replace with this version?')}
-          danger
-          busy={acting}
-          confirmLabel={tr('Replace')}
-          // A tombstone has no file to set aside -- the cleanup already deleted it -- and a sentence that
-          // says one is set aside on a row that reads "Deleted from the server" contradicts the row.
-          body={<p>{replacing.book.pruned
-            ? tr('The chapter was deleted from the server; this copy is downloaded onto the same row and everyone’s progress stays.')
-            : tr('The current file is set aside and this copy is downloaded onto the same row. Everyone’s progress stays; the page count may differ.')}</p>}
-          onConfirm={replaceWith}
-          onClose={() => setReplacing(null)}
-        />
-      )}
 
       {/* v0.61.0: what AniList relates this series to -- sequels, prequels, side stories -- just above More like this. */}
+      <LightNovels seriesId={id} />
       <RelatedRail seriesId={id} />
       {(similar?.content?.length ?? 0) > 0 && (
         <section className="mt-10">
@@ -2475,6 +3164,8 @@ function SeriesInner() {
           <ScrollRail label={tr('More like this')} className={CARD_RAIL}>{similar!.content.map((s) => <SeriesCard key={s.id} series={s} />)}</ScrollRail>
         </section>
       )}
+      {/* Fork: More like this, narrowed by the genres and tags a person picks (components/FindSimilar.tsx). */}
+      <FindSimilar seriesId={id} />
       {/* Room under the last rows for the phone's bar (ContinueBar), which can be up whenever the button has scrolled
           away; the select bar's own room takes over while Select is on. */}
       {!Toolbar && <div aria-hidden className="h-16 lg:hidden" />}
@@ -2490,6 +3181,19 @@ function SeriesInner() {
  * the last chapter half under the bar just as it is reached for. The fixed room stays until the bar is measured.
  * Its own component, so a bar that re-wraps re-renders this and not the page.
  */
+/** The page of a series that is no longer there for this reader (2026-12-02). */
+function SeriesGone({ onBack }: { onBack: () => void }) {
+  return (
+    <div role="status" data-series-gone className="flex min-h-screen-d flex-col items-center justify-center gap-3 px-6 text-center">
+      <p className="font-display text-xl font-semibold text-fog-100">{tr('No longer in your library')}</p>
+      <p className="max-w-sm text-sm text-fog-400">{tr('This series was removed or moved somewhere you can’t see. Its reading history is kept.')}</p>
+      <button type="button" onClick={onBack} className="btn-key mt-2">
+        <IcChevronLeft width={16} height={16} aria-hidden className="rtl:-scale-x-100" />{tr('Back')}
+      </button>
+    </div>
+  );
+}
+
 function SelectBarRoom() {
   const { toolbarHeight } = useLayers();
   return toolbarHeight
@@ -2497,10 +3201,16 @@ function SelectBarRoom() {
     : <div aria-hidden className="h-40 lg:h-24" />;
 }
 
+/** Keyed by the series: going from one series to another remounts the page, so none of its state (selection, filters, open sheets, in-flight answers) is the previous series'. */
+function KeyedSeries() {
+  const id = useSearchParams().get('id') || '';
+  return <SeriesInner key={id} />;
+}
+
 export default function SeriesPage() {
   return (
     <Suspense fallback={<div className="min-h-screen-d" />}>
-      <SeriesInner />
+      <KeyedSeries />
     </Suspense>
   );
 }

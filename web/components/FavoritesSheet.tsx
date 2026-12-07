@@ -75,7 +75,7 @@ export function FavoritesSheet({ onClose }: { onClose: () => void }) {
     setShown(items.filter((x) => x.id !== s.id));
     try {
       await api(`/api/favorites/${encodeURIComponent(s.id)}`, { method: 'DELETE' });
-      toast(tr('Removed from favourites'), 'success');
+      toast(tr('Unfollowed'), 'success');
     } catch {
       setShown(null);
       toast(tr('Could not save'), 'error');
@@ -84,7 +84,7 @@ export function FavoritesSheet({ onClose }: { onClose: () => void }) {
   };
 
   return (
-    <Sheet title={tr('Your favorites')} onClose={onClose} overBottomNav
+    <Sheet title={tr('Following')} onClose={onClose} overBottomNav
       footer={
         // `pb-2`: the sheet's nav clearance is 4 px short of the nav's measured height (as Customize Home's footer).
         <div className="flex items-center justify-end gap-3 pb-2">
@@ -128,7 +128,7 @@ function FavoriteRow({ series, first, last, onMove, onRemove, dragProps }: {
         className="btn-key w-8 px-0" data-favorite-down>
         <IcChevronRight width={14} height={14} className="rotate-90" aria-hidden />
       </button>
-      <button type="button" onClick={onRemove} aria-label={tr('Remove from favourites')} aria-describedby={id}
+      <button type="button" onClick={onRemove} aria-label={tr('Unfollow')} aria-describedby={id}
         className="btn-key w-8 px-0" data-favorite-remove>
         <IcX width={14} height={14} aria-hidden />
       </button>

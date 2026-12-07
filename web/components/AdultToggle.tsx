@@ -5,7 +5,7 @@ import { api } from '@/lib/api';
 import { adultShown, setAdultShown, onAdultChange } from '@/lib/adult';
 import { t as tr } from '@/lib/i18n';
 
-export interface LibraryRow { id: string; name: string; adult?: boolean }
+export interface LibraryRow { id: string; name: string; adult?: boolean; defaultVisible?: boolean; private?: boolean }
 
 /** The library list, shared by the toggle and by whatever renders library tabs. */
 export function useLibraries() {
@@ -13,6 +13,7 @@ export function useLibraries() {
     queryKey: ['libraries'],
     queryFn: () => api<LibraryRow[]>('/api/libraries'),
     staleTime: 5 * 60 * 1000,
+    refetchOnMount: 'always',
   });
 }
 
@@ -128,10 +129,10 @@ export function AdultBannerShown() {
   if (!hiding) return null;
   if (!(libs ?? []).some((l) => l.adult) && !filter) return null;
   return (
-    <div data-adult-banner className="flex items-center justify-center gap-2 bg-ink-800 px-4 py-1.5 text-[11px] text-fog-300 lg:ps-[calc(var(--rail-w)+1rem)]">
+    <div data-adult-banner className="flex items-center justify-center gap-2 bg-ink-800 px-4 py-1.5 text-xs text-fog-300 lg:ps-[calc(var(--rail-w)+1rem)]">
       <span className="min-w-0">{tr('18+ titles are showing.')}</span>
       <button type="button" onClick={() => { setAdultShown(false); qc.invalidateQueries(); }}
-        className="btn-key h-6 shrink-0 px-2 text-[11px]" data-adult-off>{tr('Hide 18+')}</button>
+        className="btn-key h-6 shrink-0 px-2 text-xs" data-adult-off>{tr('Hide 18+')}</button>
     </div>
   );
 }

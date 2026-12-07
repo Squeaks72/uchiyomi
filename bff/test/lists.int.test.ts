@@ -250,7 +250,8 @@ test('GET /api/collections without a scope is what it always was', { skip }, asy
   assert.ok(rows.every((r) => !r.name.includes('Smart hidden') && !r.name.includes('Someone else')), JSON.stringify(rows.map((r) => r.name)));
   const raw = rows.find((r) => r.id === picks.id);
   assert.equal(Number(raw.item_count), 1, 'the stored count, an 18+ title in it included, as before');
-  assert.deepEqual(Object.keys(raw).sort(), ['accent', 'id', 'item_count', 'name', 'sort_order']);
+  // Plus the fork's `description` (the owner's note on the list, collections.description), added to every list shape.
+  assert.deepEqual(Object.keys(raw).sort(), ['accent', 'description', 'id', 'item_count', 'name', 'sort_order']);
 });
 
 test("a list's card gets its first covers: the viewer's own view, in the list's order, four at most", { skip }, async () => {

@@ -15,6 +15,7 @@
 // Kind names (Home Assistant, ntfy, Discord, and "Webhook", the name of the thing on every service that
 // offers one) are proper nouns and are not translated.
 import { useState } from 'react';
+import { useAuth } from '@/lib/auth';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, ApiError } from '@/lib/api';
 import { relativeTime } from '@/lib/format';
@@ -24,10 +25,11 @@ import { useToast } from '@/components/Toast';
 import { ConfirmDialog, Modal, msgOf } from '@/components/ConfirmDialog';
 import { Switch } from '@/components/Switch';
 import { IcPlus } from '@/components/icons';
-import { RowGroup, SaveState, Segmented, useAutosave, useRowPad } from '@/components/settings';
+import { TargetsQuietHours } from '@/components/TargetsQuietHours';
+import { LinkRow, RowGroup, SaveState, Segmented, useAutosave, useRowPad } from '@/components/settings';
 
-type Kind = 'webhook' | 'home_assistant' | 'ntfy' | 'discord';
-type NotifyEvent = 'new_chapters' | 'health';
+type Kind = 'webhook' | 'home_assistant' | 'ntfy' | 'discord' | 'email';
+type NotifyEvent = 'new_chapters' | 'health' | 'volume_complete';
 
 /** What GET /api/admin/notify-targets answers per target. Nothing in it can be used to post to the target. */
 interface NotifyTarget {
@@ -50,8 +52,8 @@ interface NotifyTarget {
   lastResult: 'ok' | 'error' | null;
 }
 
-const KIND_LABEL: Record<Kind, string> = { webhook: 'Webhook', home_assistant: 'Home Assistant', ntfy: 'ntfy', discord: 'Discord' };
-const KINDS: Kind[] = ['webhook', 'home_assistant', 'ntfy', 'discord'];
+const KIND_LABEL: Record<Kind, string> = { webhook: 'Webhook', home_assistant: 'Home Assistant', ntfy: 'ntfy', discord: 'Discord', email: 'Email' };
+const KINDS: Kind[] = ['webhook', 'home_assistant', 'ntfy', 'discord', 'email'];
 /** The server switches a target off after this many failed deliveries in a row (lib/notify AUTO_DISABLE_AFTER). */
 const AUTO_OFF = 10;
 const HA_SERVICE = /^[a-z0-9_]+\.[a-z0-9_]+$/;
@@ -86,25 +88,32 @@ function reasonText(code: string | null | undefined): string {
   }
 }
 
-export function NotificationsSection() {
+/**
+ * The notification targets (2026-11-18): `mine` is Profile -> Notifications -- the person's own targets (`/api/me/notify-targets`), never
+ * an email account. Without it, Admin -> Settings: the email provider and the server-wide targets only; a person's own targets live in
+ * their profile.
+ */
+export function NotificationsSection({ mine = false }: { mine?: boolean } = {}) {
   const qc = useQueryClient();
+  const base = mine ? '/api/me/notify-targets' : '/api/admin/notify-targets';
+  const key = mine ? 'my-notify-targets' : 'admin-notify-targets';
   const { data } = useQuery({
-    queryKey: ['admin-notify-targets'],
-    queryFn: () => api<{ targets: NotifyTarget[] }>('/api/admin/notify-targets'),
+    queryKey: [key],
+    queryFn: () => api<{ targets: NotifyTarget[] }>(base),
   });
-  const refresh = () => qc.invalidateQueries({ queryKey: ['admin-notify-targets'] });
+  const refresh = () => qc.invalidateQueries({ queryKey: [key] });
   // `null` closed, `'new'` the add dialog, a target the edit dialog for it.
   const [editing, setEditing] = useState<NotifyTarget | 'new' | null>(null);
   const [deleting, setDeleting] = useState<NotifyTarget | null>(null);
   const [busy, setBusy] = useState(false);
   const toast = useToast();
-  const targets = data?.targets ?? [];
+  const targets = (data?.targets ?? []).filter((t) => mine || !t.userId);
 
   const remove = async () => {
     if (!deleting) return;
     setBusy(true);
     try {
-      await api(`/api/admin/notify-targets/${deleting.id}`, { method: 'DELETE' });
+      await api(`${base}/${deleting.id}`, { method: 'DELETE' });
       toast(tr('Deleted {name}', { name: deleting.name }), 'success');
       setDeleting(null);
       void refresh();
@@ -114,9 +123,21 @@ export function NotificationsSection() {
 
   return (
     <>
+      {/* The admin's own alerts -- health problems on their phone, new chapters -- are switched in Profile → Notifications,
+          per account; this page holds the server's. A link each way (2026-12-02), so neither half is hunted for. */}
+      {!mine && (
+        <RowGroup id="my-alerts-link" title={tr('Your own alerts')}>
+          <LinkRow href="/profile/?tab=notifications&section=health-alerts" label={tr('Health alerts on your devices')}
+            help={tr('Which server problems reach your phone, and your own new-chapter alerts, are set per account in Profile → Notifications.')} />
+        </RowGroup>
+      )}
+      {!mine && <ReaderEmailRow />}
+      {!mine && <TargetsQuietHours />}
       {/* One group of targets (v0.86.0) under the category's own title, Add above its end, and the note about them under it. */}
-      <RowGroup id="notify-targets"
-        description={tr('Send new chapters and server problems somewhere besides this browser: a webhook, Home Assistant, ntfy or Discord. One message per library update, not one per chapter.')}
+      <RowGroup id={mine ? 'my-notify-targets' : 'notify-targets'} title={mine ? tr('Other places to tell you') : tr('Server-wide targets')}
+        description={mine
+          ? tr('Send your new chapters and whole volumes somewhere else too: a webhook, Home Assistant, ntfy or Discord. One message per library update.')
+          : tr('Targets for the whole server, such as a channel for server problems. Each person sets up their own targets in Profile → Notifications.')}
         action={(
           <button type="button" onClick={() => setEditing('new')} className="btn-key">
             <IcPlus width={14} height={14} />{tr('Add')}
@@ -125,15 +146,15 @@ export function NotificationsSection() {
         {!data ? (
           <p className="px-4 py-3 text-sm text-fog-500">{tr('Loading…')}</p>
         ) : targets.length ? (
-          targets.map((t) => <TargetRow key={t.id} t={t} onEdit={() => setEditing(t)} onDelete={() => setDeleting(t)} refresh={refresh} />)
+          targets.map((t) => <TargetRow key={t.id} t={t} base={base} onEdit={() => setEditing(t)} onDelete={() => setDeleting(t)} refresh={refresh} />)
         ) : (
-          <p className="max-w-prose px-4 py-3 text-[11px] leading-relaxed text-fog-500">
-            {tr('Nothing is set up yet. Add a target to hear about new chapters on your phone, in Home Assistant or in a Discord channel.')}
+          <p className="max-w-prose px-4 py-3 text-xs leading-relaxed text-fog-500">
+            {mine ? tr('Nothing here yet. Add one to hear about your new chapters in Home Assistant, ntfy or a Discord channel.') : tr('No server-wide targets.')}
           </p>
         )}
       </RowGroup>
       {editing && (
-        <TargetDialog target={editing === 'new' ? null : editing}
+        <TargetDialog target={editing === 'new' ? null : editing} base={base} mine={mine}
           onClose={() => setEditing(null)}
           onSaved={() => { setEditing(null); void refresh(); }} />
       )}
@@ -159,8 +180,8 @@ export function NotificationsSection() {
  * `Row`: the actions sit on a line of their own under the text, so at 390 px three buttons and a switch do
  * not squeeze the name to one word per line.
  */
-function TargetRow({ t, onEdit, onDelete, refresh }: {
-  t: NotifyTarget; onEdit: () => void; onDelete: () => void; refresh: () => Promise<unknown>;
+function TargetRow({ t, base, onEdit, onDelete, refresh }: {
+  t: NotifyTarget; base: string; onEdit: () => void; onDelete: () => void; refresh: () => Promise<unknown>;
 }) {
   const toast = useToast();
   const pad = useRowPad();
@@ -173,7 +194,7 @@ function TargetRow({ t, onEdit, onDelete, refresh }: {
   const flip = async (next: boolean) => {
     setLocal(next);
     const ok = await run(async () => {
-      await api(`/api/admin/notify-targets/${t.id}`, { method: 'PATCH', json: { enabled: next } });
+      await api(`${base}/${t.id}`, { method: 'PATCH', json: { enabled: next } });
       await refresh();
     });
     if (!ok) setLocal(t.enabled);
@@ -182,7 +203,7 @@ function TargetRow({ t, onEdit, onDelete, refresh }: {
   const test = async () => {
     setTesting(true);
     try {
-      const r = await api<{ ok: boolean; status: number | null; reason: string }>(`/api/admin/notify-targets/${t.id}/test`, { method: 'POST' });
+      const r = await api<{ ok: boolean; status: number | null; reason: string }>(`${base}/${t.id}/test`, { method: 'POST' });
       toast(r.ok ? tr('Test sent to {name}', { name: t.name }) : reasonText(r.reason), r.ok ? 'success' : 'error');
     } catch (e) {
       toast(e instanceof ApiError && e.status === 429 ? tr('Five tests a minute at most — try again shortly') : msgOf(e, tr('Could not send the test')), 'error');
@@ -202,6 +223,7 @@ function TargetRow({ t, onEdit, onDelete, refresh }: {
   const what = [
     t.events.includes('new_chapters') ? tr('New chapters') : null,
     t.events.includes('health') ? tr('Server problems') : null,
+    t.events.includes('volume_complete') ? tr('Whole volumes') : null,
   ].filter(Boolean).join(' · ');
 
   return (
@@ -209,13 +231,13 @@ function TargetRow({ t, onEdit, onDelete, refresh }: {
       <div className="flex flex-wrap items-start gap-x-4 gap-y-2">
         <div className="min-w-0 flex-1 basis-40">
           <p className="truncate text-sm text-fog-100">{t.name}</p>
-          <p className="truncate text-[11px] text-fog-500">
+          <p className="truncate text-xs text-fog-500">
             <span className="text-fog-300">{KIND_LABEL[t.kind]}</span> · <bdi dir="ltr">{t.target}</bdi>
           </p>
-          <p className="text-[11px] leading-relaxed text-fog-500">
+          <p className="text-xs leading-relaxed text-fog-500">
             {what}{t.userName ? <> · {tr('Only {name}’s favourites', { name: t.userName })}</> : null}
           </p>
-          <p className="text-[11px] leading-relaxed text-fog-500">{last}</p>
+          <p className="text-xs leading-relaxed text-fog-500">{last}</p>
         </div>
         <div className="ms-auto flex items-center gap-2">
           <Switch on={local} onChange={(next) => { void flip(next); }} label={tr('Send to {name}', { name: t.name })} />
@@ -241,7 +263,8 @@ function TargetRow({ t, onEdit, onDelete, refresh }: {
  * one exception is the Home Assistant service name: it is not a secret, the server returns it, and it is
  * shown so it can be corrected.
  */
-function TargetDialog({ target, onClose, onSaved }: { target: NotifyTarget | null; onClose: () => void; onSaved: () => void }) {
+function TargetDialog({ target, base, mine, onClose, onSaved }: { target: NotifyTarget | null; base: string; mine: boolean; onClose: () => void; onSaved: () => void }) {
+  const { isAdmin } = useAuth();
   const toast = useToast();
   const editing = !!target;
   const [kind, setKind] = useState<Kind>(target?.kind ?? 'webhook');
@@ -251,7 +274,11 @@ function TargetDialog({ target, onClose, onSaved }: { target: NotifyTarget | nul
   const [removeToken, setRemoveToken] = useState(false);
   const [topic, setTopic] = useState('');
   const [service, setService] = useState(target?.service ?? '');
-  const [events, setEvents] = useState<NotifyEvent[]>(target?.events ?? ['new_chapters', 'health']);
+  // Fork: an email target's account, sender and recipients. Write-only like every credential: blank on edit = keep.
+  const [username, setUsername] = useState('');
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
+  const [events, setEvents] = useState<NotifyEvent[]>(target?.events ?? (mine ? ['new_chapters'] : ['health']));
   const [template, setTemplate] = useState(target?.template ?? '');
   const [userId, setUserId] = useState(target?.userId ?? '');
   const [includeAdult, setIncludeAdult] = useState(target?.includeAdult ?? false);
@@ -261,6 +288,7 @@ function TargetDialog({ target, onClose, onSaved }: { target: NotifyTarget | nul
   const { data: users } = useQuery({
     queryKey: ['admin-users'],
     queryFn: () => api<{ content: Array<{ id: string; username: string; display_name?: string | null }> }>('/api/admin/users'),
+    enabled: !mine,
   });
 
   const toggle = (e: NotifyEvent, on: boolean) => setEvents((cur) => (on ? [...new Set([...cur, e])] : cur.filter((x) => x !== e)));
@@ -275,10 +303,14 @@ function TargetDialog({ target, onClose, onSaved }: { target: NotifyTarget | nul
   const typedOrigin = (() => {
     const raw = url.trim() || (kind === 'ntfy' ? 'https://ntfy.sh' : '');
     if (!raw) return null;
-    try { return new URL(raw).origin; } catch { return null; }
+    try {
+      const u = new URL(raw);
+      // An smtp: address has an opaque origin; the server compares scheme, host and port (kinds.ts smtpEndpoint).
+      return kind === 'email' ? `${u.protocol}//${u.hostname.toLowerCase()}:${u.port || (u.protocol === 'smtps:' ? '465' : '587')}` : u.origin;
+    } catch { return null; }
   })();
   // What the server sends back is the masked form: scheme and host, then "/…" when a path was kept.
-  const storedOrigin = target?.target ? target.target.replace(/\/….*$/, '') : null;
+  const storedOrigin = target?.target ? target.target.replace(/\/….*$/, '').replace(/ → .*$/, '') : null;
   const moved = editing && !!url.trim() && !!typedOrigin && !!storedOrigin && typedOrigin !== storedOrigin;
   // What a NEW target cannot be saved without; an edit may leave every credential blank (kept as stored) --
   // unless the address moved to another host, which needs its token, and an ntfy topic, typed again.
@@ -289,6 +321,7 @@ function TargetDialog({ target, onClose, onSaved }: { target: NotifyTarget | nul
       (kind !== 'ntfy' && !url.trim())
       || (kind === 'home_assistant' && (!token.trim() || !service.trim()))
       || (kind === 'ntfy' && !topic.trim())
+      || (kind === 'email' && !to.trim())
     ));
 
   const save = async () => {
@@ -299,11 +332,16 @@ function TargetDialog({ target, onClose, onSaved }: { target: NotifyTarget | nul
     if (token.trim()) creds.token = token.trim();
     else if (removeToken) creds.token = null;
     if (topic.trim()) creds.topic = topic.trim();
+    if (kind === 'email') {
+      if (username.trim()) creds.username = username.trim();
+      if (from.trim()) creds.from = from.trim();
+      if (to.trim()) creds.to = to.trim();
+    }
     if (kind === 'home_assistant' && service.trim() && service.trim() !== (target?.service ?? '')) creds.service = service.trim();
-    const common = { name: name.trim(), events, template: template.trim() || null, userId: userId || null, includeAdult };
+    const common = { name: name.trim(), events, template: template.trim() || null, includeAdult };
     try {
-      if (target) await api(`/api/admin/notify-targets/${target.id}`, { method: 'PATCH', json: { ...common, ...creds } });
-      else await api('/api/admin/notify-targets', { json: { kind, ...common, ...creds } });
+      if (target) await api(`${base}/${target.id}`, { method: 'PATCH', json: { ...common, ...creds } });
+      else await api(base, { json: { kind, ...common, ...creds } });
       toast(editing ? tr('Saved') : tr('Added {name} — send it a test from its row', { name: name.trim() }), 'success');
       onSaved();
     } catch (e) {
@@ -319,7 +357,7 @@ function TargetDialog({ target, onClose, onSaved }: { target: NotifyTarget | nul
       <div className="space-y-3 text-sm">
         {!editing && (
           <Segmented label={tr('Kind')} value={kind} onChange={(k) => { setKind(k); setError(''); }}
-            options={KINDS.map((k) => ({ value: k, label: KIND_LABEL[k] }))} />
+            options={KINDS.filter((k) => !mine || k !== 'email').map((k) => ({ value: k, label: KIND_LABEL[k] }))} />
         )}
         <Field label={tr('Name')}>
           <input value={name} onChange={(e) => setName(e.target.value)} maxLength={80} autoComplete="off"
@@ -376,6 +414,26 @@ function TargetDialog({ target, onClose, onSaved }: { target: NotifyTarget | nul
           </Field>
         )}
 
+        {kind === 'email' && (
+          <>
+            <Field label={tr('Mail server')} help={keepHint ?? tr('smtps://smtp.gmail.com:465 for Gmail; smtp://host:587 for a server that uses STARTTLS. The connection is always encrypted.')}>
+              <input value={url} onChange={(e) => setUrl(e.target.value)} autoComplete="off" autoCapitalize="none"
+                placeholder="smtps://smtp.gmail.com:465" className="field" dir="ltr" />
+            </Field>
+            <Field label={tr('User name')} help={keepHint ?? tr('Usually your email address.')}>
+              <input value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="off" autoCapitalize="none" className="field" dir="ltr" />
+            </Field>
+            <TokenField label={tr('Password')} help={tr('For Gmail, an app password (Google Account → Security → App passwords), not your own password.')} value={token} onChange={setToken}
+              editing={editing} hasToken={!!target?.hasToken} retype={moved} />
+            <Field label={tr('From (optional)')} help={keepHint ?? tr('Leave blank to send from the user name.')}>
+              <input value={from} onChange={(e) => setFrom(e.target.value)} type="email" autoComplete="off" autoCapitalize="none" className="field" dir="ltr" />
+            </Field>
+            <Field label={tr('Send to')} help={keepHint ?? tr('Up to five addresses, separated by commas.')}>
+              <input value={to} onChange={(e) => setTo(e.target.value)} type="text" inputMode="email" autoComplete="off" autoCapitalize="none" className="field" dir="ltr" />
+            </Field>
+          </>
+        )}
+
         <fieldset>
           <legend className="mb-1 text-xs font-semibold text-fog-400">{tr('Send')}</legend>
           {/* items-start: these labels run to two lines at 390 px, and a centred box would float between them. */}
@@ -383,21 +441,18 @@ function TargetDialog({ target, onClose, onSaved }: { target: NotifyTarget | nul
             <input type="checkbox" checked={events.includes('new_chapters')} onChange={(e) => toggle('new_chapters', e.target.checked)} className="mt-0.5 shrink-0 accent-accent" />
             {tr('New chapters — one message after each library update')}
           </label>
-          <label className="mt-1 flex items-start gap-2 text-xs text-fog-300">
+          {(!mine || isAdmin) && <label className="mt-1 flex items-start gap-2 text-xs text-fog-300">
             <input type="checkbox" checked={events.includes('health')} onChange={(e) => toggle('health', e.target.checked)} className="mt-0.5 shrink-0 accent-accent" />
-            {tr('Server problems — a source refusing this server, the Cloudflare solver, extensions')}
+            {tr('Server problems — a source refusing this server, the Cloudflare helper, extensions')}
+          </label>}
+          <label className="mt-1 flex items-start gap-2 text-xs text-fog-300">
+            <input type="checkbox" checked={events.includes('volume_complete')} onChange={(e) => toggle('volume_complete', e.target.checked)} className="mt-0.5 shrink-0 accent-accent" />
+            {tr('Whole volumes — when every chapter of a volume or arc is here, for series someone waits on by volume')}
           </label>
-          {!events.length && <p className="mt-1 text-[11px] text-rose-300">{tr('Pick at least one.')}</p>}
+          {!events.length && <p className="mt-1 text-xs text-rose-300">{tr('Pick at least one.')}</p>}
         </fieldset>
 
-        <Field label={tr('Who it is for')} help={tr('A person’s target hears only about their own favourites. Server problems reach it only if they are an admin.')}>
-          <select value={userId} onChange={(e) => setUserId(e.target.value)} className="field">
-            <option value="">{tr('The whole server')}</option>
-            {(users?.content ?? []).map((u) => (
-              <option key={u.id} value={u.id}>{tr('Only {name}’s favourites', { name: u.display_name || u.username })}</option>
-            ))}
-          </select>
-        </Field>
+        {/* "Who it is for" is gone (2026-11-18): a person's targets are their own, in Profile -> Notifications. */}
 
         {/* The 18+ opt-in, off by default, like an OPDS link's and an API token's: the web app's Show 18+ is a
             per-browser session cookie the server never sees, so a target carries its own choice. It only ever
@@ -406,7 +461,7 @@ function TargetDialog({ target, onClose, onSaved }: { target: NotifyTarget | nul
           <input type="checkbox" checked={includeAdult} onChange={(e) => setIncludeAdult(e.target.checked)} className="mt-0.5 shrink-0 accent-accent" />
           <span>
             {tr('Include 18+ series')}
-            <span className="mt-0.5 block max-w-prose text-[11px] leading-relaxed text-fog-500">
+            <span className="mt-0.5 block max-w-prose text-xs leading-relaxed text-fog-500">
               {tr('Titles from libraries rated 18+ are left out unless this is on. A person’s target never names a series outside their own libraries or above their age limit.')}
             </span>
           </span>
@@ -414,7 +469,7 @@ function TargetDialog({ target, onClose, onSaved }: { target: NotifyTarget | nul
 
         {events.includes('new_chapters') && (
           <Field label={tr('Message')}
-            help={<>{tr('{count} chapters added · {series} the series’ title, or “3 series” · {list} up to ten titles')}</>}>
+            help={<>{tr('You can use {count} for the number of chapters added, {series} for the series title (or “3 series”) and {list} for up to ten titles.')}</>}>
             <input value={template} onChange={(e) => setTemplate(e.target.value)} maxLength={500} autoComplete="off"
               placeholder={DEFAULT_TEMPLATE} className="field" dir="auto" />
             {/* A span, not a <p>: this sits inside the field's <label>, which may hold phrasing content only. */}
@@ -424,7 +479,7 @@ function TargetDialog({ target, onClose, onSaved }: { target: NotifyTarget | nul
           </Field>
         )}
 
-        <p className="max-w-prose text-[11px] leading-relaxed text-fog-500">
+        <p className="max-w-prose text-xs leading-relaxed text-fog-500">
           {tr('Addresses and tokens are stored encrypted and never shown again; to change one, type it again, and a new address needs its token typed again too. Addresses on your own network work. Redirects are never followed.')}
         </p>
         {error && <p role="alert" className="text-xs text-rose-300">{error}</p>}
@@ -444,7 +499,7 @@ function Field({ label, help, children }: { label: string; help?: React.ReactNod
     <label className="block">
       <span className="mb-1 block text-xs font-semibold text-fog-400">{label}</span>
       {children}
-      {help && <span className="mt-1 block max-w-prose text-[11px] leading-relaxed text-fog-500">{help}</span>}
+      {help && <span className="mt-1 block max-w-prose text-xs leading-relaxed text-fog-500">{help}</span>}
     </label>
   );
 }
@@ -474,5 +529,39 @@ function TokenField({ label, help, value, onChange, editing, hasToken, retype, r
         </label>
       )}
     </div>
+  );
+}
+
+/**
+ * Readers' own email (2026-11-18, bff routes/readerEmail.ts): which email target sends to the addresses readers confirm in their profile.
+ * Its own recipients are not used for this; only its account.
+ */
+function ReaderEmailRow() {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const { data } = useQuery({ queryKey: ['admin-reader-email'], queryFn: () => api<{ targetId: string | null; targets: { id: string; name: string; enabled: boolean }[]; readers: number }>('/api/admin/reader-email') });
+  if (!data) return null;
+  const pick = async (targetId: string | null) => {
+    try {
+      await api('/api/admin/reader-email', { method: 'PUT', json: { targetId } });
+      void qc.invalidateQueries({ queryKey: ['admin-reader-email'] });
+      toast(tr('Saved'), 'success');
+    } catch (e) { toast(msgOf(e, tr('Could not save')), 'error'); }
+  };
+  return (
+    <RowGroup id="reader-email" title={tr('Email provider')}
+      description={tr('The email account that sends everyone’s mail. Each person gives and confirms their own address in Profile → Notifications.')}>
+      <div className="px-4 py-3">
+        {data.targets.length === 0 ? (
+          <p className="text-xs text-fog-500">{tr('Add an Email target below with your mail account; then choose it here.')}</p>
+        ) : (
+          <select value={data.targetId ?? ''} onChange={(e) => void pick(e.target.value || null)} className="field max-w-sm" aria-label={tr('Email provider')} data-reader-email-target>
+            <option value="">{tr('None — no one can get email')}</option>
+            {data.targets.map((t) => <option key={t.id} value={t.id}>{t.name}{t.enabled ? '' : ` (${tr('off')})`}</option>)}
+          </select>
+        )}
+        {data.targetId && <p className="mt-1 text-xs text-fog-500">{data.readers === 1 ? tr('1 reader has a confirmed address.') : tr('{n} readers have a confirmed address.', { n: data.readers })}</p>}
+      </div>
+    </RowGroup>
   );
 }

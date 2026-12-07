@@ -134,7 +134,9 @@ test("'Downloads' names the server's view only: the reader's way to this device'
   for (const f of ['app/reader/page.tsx', 'components/ProfileSettings.tsx', 'app/library/page.tsx', 'app/downloads/page.tsx', 'components/BottomNav.tsx', 'components/TopNav.tsx']) {
     if (/tr\('Downloads'\)/.test(code(read(f)))) users.push(f);
   }
-  assert.deepEqual(users, ['app/library/page.tsx'], 'a second meaning of Downloads');
+  // 2026-12-02: not even the Library's switch -- it says "Server downloads", the name it has everywhere else.
+  assert.deepEqual(users, [], 'a second meaning of Downloads');
+  assert.match(code(read('app/library/page.tsx')), /\['downloads', tr\('Server downloads'\)\]/, 'the Library\'s view switch does not say Server downloads');
 });
 
 test('a Server tasks card is named by runName, leads to its series, and for an admin to what the repair did', () => {
@@ -219,7 +221,7 @@ test('the desktop header fits at 1024 px: round buttons keep their 40 px, and th
   assert.match(header, /className="flex min-w-0 max-w-xl flex-1 @container /, 'the search is not a size container');
   assert.match(header, /<span data-search-label className="hidden min-w-0 flex-1 truncate text-sm text-fog-500 @\[4\.5rem\]:block">/,
     'the search label shows a sliver when the search is squeezed');
-  assert.match(header, /<kbd data-search-kbd className="hidden [^"]*\bxl:@\[12rem\]:block">/, 'the ⌘K hint shows in a squeezed search');
+  assert.match(header, /<kbd data-search-kbd className="hidden [^"]*\bxl:@\[12rem\]:block"(?: aria-hidden)?>/, 'the ⌘K hint shows in a squeezed search');
   assert.match(header, /aria-label=\{tr\('Search…'\)\}/, 'with its label hidden the search has no accessible name');
   // Below xl: 12 px gaps and no ⌘K hint. The logo is the sidebar's now.
   assert.match(header, /<div className="shell flex items-center gap-3 py-3 xl:gap-6">/, 'the header keeps its 24 px gaps at lg');

@@ -314,8 +314,8 @@ test('an add whose download the scan never indexes ends as an error that says so
   try {
     const r = await addSeriesFromSource({ source: SRC_DL, sourceId: 'Refused Add', chapterCount: 2, userId: admin, wait: true });
     assert.equal(r.ok, true, JSON.stringify(r));
-    const c = await settled('Zzz SR DL/Refused Add');
-    assert.ok(existsSync(join(DL, 'Zzz SR DL/Refused Add', 'Chapter 2.cbz')), 'the chapters never downloaded; the test proves nothing');
+    const c = await settled('Refused Add');
+    assert.ok(existsSync(join(DL, 'Refused Add', 'Chapter 2.cbz')), 'the chapters never downloaded; the test proves nothing');
     assert.equal(c?.status, 'error', JSON.stringify(c));
     assert.match(c?.reason ?? '', /Chapters 1, 2 are on disk, but the library scan could not add them/);
   } finally {
@@ -341,7 +341,7 @@ test('Admin → Health → Downloads missing from the library lists them, with t
   const item = (folder: string) => c.items.find((i: any) => i.title === `Downloads / ${folder}`);
   assert.match(item('Zsr/Refused')?.detail ?? '', /1 chapter not in the library \(Chapter 1\.cbz\): the library refused it: refused for the test/, JSON.stringify(c.items));
   assert.equal(item('Zsr/Refused')?.seriesId, 's_sr_refused', 'the item does not lead to its series');
-  assert.match(item('Zzz SR DL/Refused Add')?.detail ?? '', /2 chapters not in the library/);
+  assert.match(item('Refused Add')?.detail ?? '', /2 chapters not in the library/);
   assert.match(item('(the folder itself)')?.detail ?? '', /straight in the downloads folder: only a folder can be a series/);
   assert.equal(item('Zsr/Late'), undefined, 'a chapter newer than the last scan was called missing');
   assert.match(c.note ?? '', /1 landed after the last scan began/);

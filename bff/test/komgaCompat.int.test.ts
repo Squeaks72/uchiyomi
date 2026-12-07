@@ -513,7 +513,9 @@ test('the Komga-compatible API: credentials, the session cookie, and what a view
       const books = await post('/api/v1/books/list?page=0&sort=metadata.title%2Casc', { condition: { allOf: [...guard.allOf, { anyOf: [{ libraryId: { operator: 'is', value: LIB } }] }] } });
       assert.equal(books.statusCode, 200, books.body);
       assert.deepEqual(Object.keys(books.json()).sort(), PAGE_KEYS);
-      assert.equal(books.json().totalElements, 3, 'the shelf\'s three chapters, as GET /api/v1/books counts them');
+      // Four: the rated title on the ordinary shelf is listed while 18+ is hidden -- a series in the library is judged by
+      // its library's rating alone (lib/visibility.ts browsable(), fork 2026-10-22; adultFilter.int.test.ts).
+      assert.equal(books.json().totalElements, 4, 'the shelf\'s four chapters, as GET /api/v1/books counts them');
       assert.equal((await post('/api/v1/books/list', { condition: { libraryId: { operator: 'is', value: 'lib_nothing' } } })).json().totalElements, 0);
       assert.equal((await post('/api/v1/books/list', { condition: { readStatus: { operator: 'is', value: 'READ' } } })).statusCode, 400);
     });
@@ -577,17 +579,59 @@ test('the Komga-compatible API: credentials, the session cookie, and what a view
       assert.deepEqual((await get('/api/v1/publishers', key(tok.read))).json(), []);
       assert.deepEqual((await get('/api/v1/authors', key(tok.read))).json(), [{ name: 'Someone', role: 'writer' }]);
       // (/api/v1/books left this list in v0.61.2: it lists the chapters now, the next test.)
-      for (const url of ['/api/v1/collections?unpaged=true', '/api/v1/collections/c1/series?page=0', '/api/v1/readlists?search=&page=0']) {
+      // Collections are the token owner's Lists since 2026-12-02 (the next test); with none, an empty page still parses.
+      for (const url of ['/api/v1/collections?unpaged=true', '/api/v1/readlists?search=&page=0']) {
         const r = await get(url, key(tok.read));
         assert.equal(r.statusCode, 200, url);
         assert.deepEqual(Object.keys(r.json()).sort(), PAGE_KEYS, url);
         assert.equal(r.json().empty, true);
       }
+      assert.equal((await get('/api/v1/collections/c1/series?page=0', key(tok.read))).statusCode, 404, 'no such list');
       assert.equal((await get('/api/v1/readlists/r1/read-progress/tachiyomi', key(tok.read))).statusCode, 404);
       const me = await get('/api/v2/users/me', key(tok.read));
       assert.equal(me.statusCode, 200);
       assert.deepEqual({ id: me.json().id, email: me.json().email, roles: me.json().roles, all: me.json().sharedAllLibraries }, { id: reader, email: READER, roles: ['USER'], all: true });
       assert.equal(me.headers['cache-control'], 'no-store');
+    });
+
+    await t.test("collections are the owner's Lists, naming only what the token may see; another member's private list is not one", async () => {
+      // 2026-12-02. Reintroduce the empty page: the list is not listed. Reintroduce raw collection_items ids: the 18+ series
+      // and the removed one are named to a token that may not see them.
+      const mine = (await q<{ id: string }>(`INSERT INTO collections (user_id, name) VALUES ($1, 'Kc Shelf') RETURNING id`, [reader]))[0].id;
+      const theirs = (await q<{ id: string }>(`INSERT INTO collections (user_id, name) VALUES ($1, 'Kc Private') RETURNING id`, [other]))[0].id;
+      try {
+        await q(`INSERT INTO collection_items (collection_id, series_id, position) VALUES ($1,$2,0), ($1,$3,1), ($1,$4,2)`, [mine, S_MAIN, S_ADULT, S_HIDDEN]);
+        await q(`INSERT INTO collection_items (collection_id, series_id, position) VALUES ($1,$2,0)`, [theirs, S_MAIN]);
+        const list = (await get('/api/v1/collections?unpaged=true', key(tok.read))).json();
+        assert.deepEqual(list.content.map((c: any) => [c.name, c.seriesIds]), [['Kc Shelf', [S_MAIN]]]);
+        const adult = (await get('/api/v1/collections?unpaged=true', key(tok.adult))).json();
+        assert.deepEqual(adult.content[0].seriesIds, [S_MAIN, S_ADULT], 'a token minted with show_adult sees the 18+ one too');
+        const series = await get(`/api/v1/collections/${mine}/series?page=0`, key(tok.read));
+        assert.equal(series.statusCode, 200);
+        assert.deepEqual(series.json().content.map((x: any) => x.id), [S_MAIN]);
+        assert.equal((await get(`/api/v1/collections/${theirs}/series`, key(tok.read))).statusCode, 404);
+      } finally {
+        await q('DELETE FROM collections WHERE id = ANY($1)', [[mine, theirs]]);
+      }
+    });
+
+    await t.test('a chapter PATCH moves its progress forward under the external rules, never back', async () => {
+      // 2026-12-02: Komga's per-book read-progress, for clients other than Mihon's tracker.
+      const patch = (id: string, tk: string, payload: unknown) => app.inject({ method: 'PATCH', url: `/api/v1/books/${id}/read-progress`, headers: key(tk), payload, remoteAddress: remoteAddress() });
+      assert.equal((await patch(B2, tok.read, { page: 1 })).statusCode, 403, 'a read-only token may not write');
+      assert.equal((await patch(B2, tok.write, {})).statusCode, 400);
+      assert.equal((await patch(B2, tok.write, { page: 'one' })).statusCode, 400);
+      assert.equal((await patch(BX, tok.capped, { page: 1 })).statusCode, 404, 'a chapter the token may not open');
+      await q('DELETE FROM read_progress WHERE user_id = $1 AND book_id = $2', [other, B2]);
+      assert.equal((await patch(B2, tok.other, { page: 1 })).statusCode, 204);
+      let row = (await q<{ page: number; completed: boolean }>('SELECT page, completed FROM read_progress WHERE user_id = $1 AND book_id = $2', [other, B2]))[0];
+      assert.deepEqual([row.page, row.completed], [1, false]);
+      assert.equal((await patch(B2, tok.other, { completed: true })).statusCode, 204);
+      row = (await q<{ page: number; completed: boolean }>('SELECT page, completed FROM read_progress WHERE user_id = $1 AND book_id = $2', [other, B2]))[0];
+      assert.deepEqual([row.page, row.completed], [2, true]);
+      assert.equal((await patch(B2, tok.other, { page: 1, completed: false })).statusCode, 204);
+      row = (await q<{ page: number; completed: boolean }>('SELECT page, completed FROM read_progress WHERE user_id = $1 AND book_id = $2', [other, B2]))[0];
+      assert.deepEqual([row.page, row.completed], [2, true], 'never marked unread, never moved back');
     });
 
     await t.test('the books list is every chapter the token may see, as Komga answers it (#204)', async () => {
@@ -601,14 +645,16 @@ test('the Komga-compatible API: credentials, the session cookie, and what a view
       // The extension's own call for its "Books" type, and the widget's (no query at all).
       const plain = await list('/api/v1/books?search=&page=0&size=2');
       assert.deepEqual(Object.keys(plain).sort(), PAGE_KEYS, 'the page shape every Komga client reads');
-      assert.equal(plain.totalElements, 3, 'the shelf\'s three chapters, the read-and-pruned one included, and no 18+ one');
+      // The rated title on the ordinary shelf counts: a series in the library is judged by its library's rating alone
+      // (lib/visibility.ts browsable(), fork 2026-10-22), so only the 18+ library's chapter is left out.
+      assert.equal(plain.totalElements, 4, 'the shelf\'s four chapters, the read-and-pruned one included, and none from the 18+ library');
       assert.deepEqual(plain.content.map((b: any) => b.id), [B1, B2], 'by series, then number, two to a page');
       assert.equal(plain.last, false);
-      assert.deepEqual((await list('/api/v1/books?page=1&size=2')).content.map((b: any) => b.id), [B3]);
-      assert.equal((await list('/api/v1/books')).totalElements, 3, 'no query at all: the count Homepage shows');
+      assert.deepEqual((await list('/api/v1/books?page=1&size=2')).content.map((b: any) => b.id), [B3, BR]);
+      assert.equal((await list('/api/v1/books')).totalElements, 4, 'no query at all: the count Homepage shows');
       // As the chapter list reads its filters: READY leaves the tombstone out.
-      assert.equal((await list('/api/v1/books?media_status=READY')).totalElements, 2);
-      // The same 18+ rule as the series list: a show_adult token lists the grown-up shelf and the rated title too.
+      assert.equal((await list('/api/v1/books?media_status=READY')).totalElements, 3);
+      // The same 18+ rule as the series list: a show_adult token lists the grown-up shelf too.
       const adult = await list('/api/v1/books?size=10', tok.adult);
       assert.equal(adult.totalElements, 5);
       assert.deepEqual(adult.content.map((b: any) => b.id), [BX, B1, B2, B3, BR], 'by series title: Grown, Main, Rated');

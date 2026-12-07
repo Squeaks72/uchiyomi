@@ -31,7 +31,9 @@
 //   those entries any more, so they would sit there, crowding out a reader's cached re-reads, until a bump.
 // v12: drop legacy implicit caches before private libraries become available. Private responses only
 // belong in the explicit, owner-bound offline store, never the URL-keyed runtime caches.
-const VERSION = 'v12';
+// v13 (2026-11-18): the icons were recoloured from purple to the azure default on 2026-11-16 without a bump, so every device
+// that had the app kept the purple favicon.png cache-first -- the icon a tab fell back to whenever the page's links were reset.
+const VERSION = 'v13';
 const SHELL = `yomi-shell-${VERSION}`;
 const STATIC = `yomi-static-${VERSION}`;
 const IMG = `yomi-img-${VERSION}`;
@@ -50,15 +52,20 @@ const API_MAX = 300;
  * The three documents an offline launch needs, plus their RSC payloads, fetched while the network is still
  * there. All six are static files in the export.
  *
- * ⚠️ `skipWaiting()` is called unconditionally and NOT awaited on the precache. A precache is an
- * optimisation; letting a single failed request block activation would leave the old worker in place and
- * make the app worse than having no precache at all.
+ * Every fetch is best effort: a failed request must not fail the install, which would leave the old worker in
+ * place and make the app worse than having no precache at all.
+ *
+ * ⚠️ NO `skipWaiting()` here any more (2026-12-02). It used to be called unconditionally at install, and the page
+ * reloaded itself on `controllerchange` -- so every new worker reloaded every open tab, losing a reader's place and
+ * anything half typed. A new worker now waits; the page shows "Update ready" with a Reload key and sends
+ * `yomi-skip-waiting` (below) only when that is tapped, or at a cold start before anything was touched
+ * (components/UpdateReady.tsx). With no tab open the browser activates it by itself, as for any worker. The app's
+ * FIRST worker never waits (there is nothing to replace), so a fresh install is controlled at once as before.
  */
 const OFFLINE_DOCS = ['/', '/downloads/', '/reader/'];
 const OFFLINE_PAYLOADS = ['/index.txt', '/downloads/index.txt', '/reader/index.txt'];
 
 self.addEventListener('install', (e) => {
-  self.skipWaiting();
   e.waitUntil(
     (async () => {
       try {
@@ -156,6 +163,8 @@ function resetAccount(owner) {
 }
 
 self.addEventListener('message', (e) => {
+  // The page's "Update ready -> Reload" (components/UpdateReady.tsx): only now does a waiting worker take over.
+  if (e.data?.type === 'yomi-skip-waiting') { self.skipWaiting(); return; }
   if (e.data?.type === 'yomi-signout') e.waitUntil(resetAccount(null));
   if (e.data?.type === 'yomi-user') {
     const owner = e.data.userId || null;

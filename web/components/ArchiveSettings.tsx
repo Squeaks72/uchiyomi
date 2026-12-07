@@ -68,7 +68,7 @@ export function SlowArchiveRow({ data, save }: { data: any; save: Save }) {
         </RowBlock>
         <div className="py-3 last:pb-0">
           <Disclosure label={tr('How the slow archive works')}>
-            <ul className="max-w-prose list-disc space-y-1 ps-4 text-[11px] leading-relaxed text-fog-500">
+            <ul className="max-w-prose list-disc space-y-1 ps-4 text-xs leading-relaxed text-fog-500">
               <li>{tr('One chapter at a time per source, with a random pause between pages and a random break between chapters, now and then a long one. Several sites are archived side by side.')}</li>
               <li>{tr('It stands aside for the scheduled check, the library repair, the source check and anyone else downloading from the same site.')}</li>
               <li>{tr('A site that refuses is left alone for an hour, then three, then twelve, then a day at a time. The series stays queued.')}</li>

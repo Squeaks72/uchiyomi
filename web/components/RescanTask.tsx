@@ -99,7 +99,7 @@ function Emptied({ plan, offers = false }: { plan: RescanPlanView; offers?: bool
   return (
     <div className="min-w-0" data-rescan-emptied>
       <p className="text-[12px] font-medium text-fog-200">{tr('Series with nothing left')}</p>
-      <p className="mt-0.5 text-[11px] leading-relaxed text-fog-500">
+      <p className="mt-0.5 text-xs leading-relaxed text-fog-500">
         {offers ? tr('Nothing is hidden or removed. Open one to remove it, or merge it below into the series its files went to.')
           : tr('Nothing is hidden or removed. Open one to remove it.')}
       </p>
@@ -111,11 +111,11 @@ function Emptied({ plan, offers = false }: { plan: RescanPlanView; offers?: bool
                 className="min-w-0 truncate text-fog-100 underline-offset-2 hover:text-accent hover:underline">{e.title}</Link>
               <span className="shrink-0 text-fog-500">{bookCountText(e.chapters)}</span>
             </span>
-            {e.into && <span className="block truncate text-[11px] text-fog-500" data-rescan-into>{intoLine(e.into.title)}</span>}
+            {e.into && <span className="block truncate text-xs text-fog-500" data-rescan-into>{intoLine(e.into.title)}</span>}
           </li>
         ))}
       </ul>
-      {more > 0 && <p className="mt-1 text-[11px] text-fog-500">{more === 1 ? tr('and 1 more') : tr('and {n} more', { n: more })}</p>}
+      {more > 0 && <p className="mt-1 text-xs text-fog-500">{more === 1 ? tr('and 1 more') : tr('and {n} more', { n: more })}</p>}
     </div>
   );
 }
@@ -148,7 +148,7 @@ function Preview({ plan, onClose, onApplied }: { plan: RescanPlanView; onClose: 
   };
   return (
     <section className={BOX} data-rescan-panel="preview" aria-label={tr('Rescan everything')}>
-      <p className="text-[11px] text-fog-500">{tr('Preview')} · {relativeTime(new Date(plan.at).toISOString())}</p>
+      <p className="text-xs text-fog-500">{tr('Preview')} · {relativeTime(new Date(plan.at).toISOString())}</p>
       {/* A folder left alone comes first: its chapters are not in any count below, and a line at the end is the line off
           the edge of a phone. */}
       {plan.unmounted.map((u) => (
@@ -158,7 +158,7 @@ function Preview({ plan, onClose, onApplied }: { plan: RescanPlanView; onClose: 
       {plan.unchecked > 0 && <p className="text-[12px] text-fog-400">{uncheckedLine(plan.unchecked)}</p>}
       {(plan.follow ?? 0) > 0 && <p className="text-[12px] leading-snug text-fog-300" data-rescan-follow>{followLine(plan.follow!)}</p>}
       {plan.gone > 0 && (
-        <p className="text-[11px] leading-relaxed text-fog-500">
+        <p className="text-xs leading-relaxed text-fog-500">
           {tr('Apply marks them “File no longer on disk”. Nothing is erased and no file is touched: everyone’s reading history stays, and a file that comes back is picked up again by the next scan.')}
         </p>
       )}
@@ -168,7 +168,7 @@ function Preview({ plan, onClose, onApplied }: { plan: RescanPlanView; onClose: 
         <div className="min-w-0 border-t border-ink-800/70 pt-3">
         <fieldset className="min-w-0" data-rescan-merges>
           <legend className="text-[12px] font-medium text-fog-200">{tr('Merge into the series their files went to (optional)')}</legend>
-          <p className="mt-0.5 text-[11px] leading-relaxed text-fog-500">
+          <p className="mt-0.5 text-xs leading-relaxed text-fog-500">
             {tr('Every chapter file of these series is now in one other series. Tick one to merge it there: everyone’s reading history, bookmarks, favourites and ratings go with it, and its chapters follow their files. Nothing on disk is touched.')}
           </p>
           {merges.length > 1 && (
@@ -185,14 +185,14 @@ function Preview({ plan, onClose, onApplied }: { plan: RescanPlanView; onClose: 
                     className="mt-0.5 h-4 w-4 shrink-0 accent-[rgb(var(--accent))]" data-rescan-merge={m.seriesId} />
                   <span className="min-w-0 flex-1">
                     <span className="block text-[13px] text-fog-100 [overflow-wrap:anywhere]">{mergeLabel(m)}</span>
-                    <span className="block text-[11px] leading-snug text-fog-500">{bookCountText(m.chapters)}</span>
+                    <span className="block text-xs leading-snug text-fog-500">{bookCountText(m.chapters)}</span>
                   </span>
                 </label>
               </li>
             ))}
           </ul>
           {(plan.mergesTotal ?? merges.length) > merges.length && (
-            <p className="mt-1 text-[11px] text-fog-500">
+            <p className="mt-1 text-xs text-fog-500">
               {(plan.mergesTotal! - merges.length) === 1 ? tr('and 1 more') : tr('and {n} more', { n: plan.mergesTotal! - merges.length })}
             </p>
           )}
@@ -213,7 +213,7 @@ function Preview({ plan, onClose, onApplied }: { plan: RescanPlanView; onClose: 
           </ul>
           {/* The list is capped (200, routes/rescan.ts) and names only what this viewer may list; the count is whole. */}
           {plan.moved > plan.movedList.length && (
-            <p className="mt-1 text-[11px] text-fog-500" data-rescan-moved-more>
+            <p className="mt-1 text-xs text-fog-500" data-rescan-moved-more>
               {(plan.moved - plan.movedList.length) === 1 ? tr('and 1 more') : tr('and {n} more', { n: plan.moved - plan.movedList.length })}
             </p>
           )}
@@ -225,10 +225,10 @@ function Preview({ plan, onClose, onApplied }: { plan: RescanPlanView; onClose: 
         <div className="min-w-0 border-t border-ink-800/70 pt-3">
         <fieldset className="min-w-0" data-rescan-numbers>
           <legend className="text-[12px] font-medium text-fog-200">{tr('Number chapters again by the new file-name rules (optional)')}</legend>
-          <p className="mt-0.5 text-[11px] leading-relaxed text-fog-500">
+          <p className="mt-0.5 text-xs leading-relaxed text-fog-500">
             {tr('Chapters added before v0.55.2 keep the first number in their file name, so “Vol 2 Ch 5” is chapter 2. Tick a series to number its files by the new rules instead. Trackers are told nothing now; the next chapter a reader finishes there sends its new number.')}
           </p>
-          <p className="mt-0.5 text-[11px] leading-relaxed text-fog-600">{tr('Series numbered by posting order, or in the middle of a renumber, are not listed.')}</p>
+          <p className="mt-0.5 text-xs leading-relaxed text-fog-500">{tr('Series numbered by posting order, or in the middle of a renumber, are not listed.')}</p>
           {numbers.length > 1 && (
             <div className="mt-2 flex flex-wrap gap-2">
               <button type="button" className="btn-key" onClick={() => setTicked(new Set(numbers.map((n) => n.seriesId)))}>{tr('Select all')}</button>
@@ -246,11 +246,11 @@ function Preview({ plan, onClose, onApplied }: { plan: RescanPlanView; onClose: 
                       to the left of an Arabic page, away from its checkbox. */}
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-[13px] text-fog-100"><bdi>{n.title}</bdi></span>
-                    <span className="block text-[11px] leading-snug text-fog-500">{numbersLine(n)}</span>
+                    <span className="block text-xs leading-snug text-fog-500">{numbersLine(n)}</span>
                     {/* One box per example: a file name broken across two lines is reordered line by line, and in
                         Arabic half a name landed before the other example. */}
                     {n.examples.length > 0 && (
-                      <span className="block text-[11px] leading-snug text-fog-600">
+                      <span className="block text-xs leading-snug text-fog-500">
                         {n.examples.map((e) => <span key={e.file} className="me-3 inline-block max-w-full">{exampleLine(e)}</span>)}
                       </span>
                     )}
@@ -260,7 +260,7 @@ function Preview({ plan, onClose, onApplied }: { plan: RescanPlanView; onClose: 
             ))}
           </ul>
           {(plan.numbersTotal ?? numbers.length) > numbers.length && (
-            <p className="mt-1 text-[11px] text-fog-500">
+            <p className="mt-1 text-xs text-fog-500">
               {(plan.numbersTotal! - numbers.length) === 1 ? tr('and 1 more') : tr('and {n} more', { n: plan.numbersTotal! - numbers.length })}
             </p>
           )}
@@ -273,7 +273,7 @@ function Preview({ plan, onClose, onApplied }: { plan: RescanPlanView; onClose: 
         </p>
       )}
       <div className="flex flex-wrap items-center justify-end gap-2 border-t border-ink-800/70 pt-3">
-        {refusal && <p role="status" className="me-auto min-w-0 flex-1 basis-48 text-[11px] leading-snug text-amber-300" data-rescan-refusal>{refusal}</p>}
+        {refusal && <p role="status" className="me-auto min-w-0 flex-1 basis-48 text-xs leading-snug text-amber-300" data-rescan-refusal>{refusal}</p>}
         <button type="button" className="btn-key" onClick={onClose}>{tr('Close')}</button>
         <button type="button" className="btn-key btn-key-primary" onClick={apply} disabled={busy || nothing || plan.stale} data-rescan-apply>
           {tr('Apply')}

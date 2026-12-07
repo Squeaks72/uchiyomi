@@ -12,6 +12,7 @@
 import { q } from './db';
 import type { PageFailure } from './downloader';
 import { hiddenNumbersActive } from './noticeChapters';
+import { beyondOfficial } from './officialCount';
 
 export interface ChapterFailure {
   seriesId: string;
@@ -83,6 +84,10 @@ export async function refileFailures(
   return (await run(REFILE_FAILURES_SQL, [seriesIds ? [...seriesIds] : null])).length;
 }
 
+const newFailureHooks: Array<() => void> = [];
+/** Called when a chapter fails for the first time (a new chapter_failures row). */
+export function onNewChapterFailure(fn: () => void): void { newFailureHooks.push(fn); }
+
 export async function noteChapterFailure(f: ChapterFailure): Promise<void> {
   const e: any = f.err;
   const status = statusOf(e);
@@ -90,6 +95,8 @@ export async function noteChapterFailure(f: ChapterFailure): Promise<void> {
   const blame = e?.blockStatus ? `${e.blockStatus} (cooldown)` : `${status} (no cooldown)`;
   console.warn(`[updater] "${f.title}" ch ${f.number} via ${f.sourceId}: ${pages}${blame}: ${reasonOf(e)}`);
   if (e?.diskFull) return; // not the chapter's fault, and not the source's
+  // Past the end of a finished work that is held whole: a site's placeholder, not a chapter to fetch (lib/officialCount.ts).
+  if (await beyondOfficial(f.seriesId, f.number)) return;
   // `at` is the latest attempt; `first_at` (v0.49.0) the first failure, kept on every later one -- the Health
   // page's "failing since" -- and filled from `at` for a row written before the column (or by a rollback).
   // Never for a number an admin hid while it was being fetched (#240): nothing tries it again, so the row would sit on
@@ -103,7 +110,14 @@ export async function noteChapterFailure(f: ChapterFailure): Promise<void> {
      ON CONFLICT (series_id, number) DO UPDATE SET
        source_id = EXCLUDED.source_id, status = EXCLUDED.status, reason = EXCLUDED.reason,
        attempts = chapter_failures.attempts + 1, first_at = COALESCE(chapter_failures.first_at, chapter_failures.at),
-       at = now()`,
+       at = now()
+     RETURNING (xmax = 0) AS fresh`,
     [f.seriesId, f.number, f.sourceId, status, reasonOf(e)],
-  ).catch(() => {}); // best effort, like logAudit: a ledger must never be the thing that fails a download
+  ).then((rows) => {
+    // 2026-12-02: a chapter failing for the first time is news on Health's "Chapters that would not download" now, not at
+    // the next six-hourly report. The ask coalesces (lib/healthSummary.ts: one refresh per 30 s however many fail); a
+    // retry of a row already there changes nothing the card says by its findings, and asks nothing. A hook, not an import:
+    // this module sits under the downloader, far below the Health report (lib/healthSummary.ts registers it).
+    if ((rows as Array<{ fresh?: boolean }>).some((r) => r.fresh)) for (const fn of newFailureHooks) { try { fn(); } catch { /* never a download's */ } }
+  }).catch(() => {}); // best effort, like logAudit: a ledger must never be the thing that fails a download
 }

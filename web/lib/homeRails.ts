@@ -15,7 +15,9 @@
 // Pure, so the rules are unit-tested (test/homeRails.test.ts) rather than looked for in a browser.
 import { keys } from './i18n';
 
-const LABELS = keys('Keep reading', 'For you', 'Because you read…', 'New episodes', 'Your favorites', 'Your lists',
+// 2026-12-02: `newEpisodes` is the followed series' new chapters now and says so; `favorites` is "Following" (Follow merged
+// Favourite and Subscribe). The keys stay: they are stored.
+const LABELS = keys('Keep reading', 'For you', 'Because you read…', 'New in series you follow', 'Following', 'Your lists',
   'Pick back up', 'Recently added', 'Most popular in your library', 'Hidden gems', 'Top 10 in your library');
 
 /** Every rail Home can draw, in the owner's order. `label` is a keys() entry: rendered as tr(label). */
@@ -104,4 +106,21 @@ export function railsSetting<K extends string>(slots: ReadonlyArray<RailSlot<K>>
   const plain = slots.length === defaults.length && slots.every((s, i) => s.key === defaults[i] && !s.hidden);
   if (plain) return null;
   return { order: slots.map((s) => s.key), hidden: slots.filter((s) => s.hidden).map((s) => s.key) };
+}
+
+// How many cards Keep reading draws (`settings.keepReadingLimit` on the account). The server answers with up to 60
+// part-read series, newest first; a row that long is a scroll nobody finishes, so Home shows the first few and the reader
+// chooses how many. 0 means every one the server sends. Anything else stored (a number from a newer client, a string, a
+// negative) falls back to the default rather than to "all", so a bad value never brings the long row back.
+export const KEEP_READING_DEFAULT = 8;
+export const KEEP_READING_CHOICES = [4, 6, 8, 12, 20, 0] as const;
+
+/** The reader's Keep reading size: one of KEEP_READING_CHOICES, KEEP_READING_DEFAULT when unset or unreadable. */
+export function keepReadingLimit(saved: unknown): number {
+  return typeof saved === 'number' && (KEEP_READING_CHOICES as ReadonlyArray<number>).includes(saved) ? saved : KEEP_READING_DEFAULT;
+}
+
+/** The cards Keep reading draws: the first `limit` of them, or all when `limit` is 0. */
+export function keepReadingCards<T>(cards: ReadonlyArray<T>, limit: number): T[] {
+  return limit > 0 ? cards.slice(0, limit) : [...cards];
 }

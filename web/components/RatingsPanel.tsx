@@ -87,7 +87,7 @@ function AniListTileView({ tile }: { tile: AniListTile }) {
   const body = (
     <>
       <span className="flex items-center justify-between gap-2">
-        <span className="text-[11px] font-medium tracking-wide text-fog-400">AniList</span>
+        <span className="text-xs font-medium tracking-wide text-fog-400">AniList</span>
         {tile.url && <IcExternal size={14} className="shrink-0 text-fog-500 transition-colors group-hover:text-accent" />}
       </span>
       <span className="mt-1.5 block">
@@ -98,7 +98,7 @@ function AniListTileView({ tile }: { tile: AniListTile }) {
       </span>
       <Meter value={tile.score} />
       {!!tile.popularity && (
-        <span className="mt-2 flex min-w-0 items-center gap-1.5 text-[11px] text-fog-400">
+        <span className="mt-2 flex min-w-0 items-center gap-1.5 text-xs text-fog-400">
           <IcUsers width={14} height={14} aria-hidden className="shrink-0" />
           <span className="min-w-0 truncate">{readersText(tile.popularity)}</span>
         </span>
@@ -141,11 +141,11 @@ function RatingTile({ value, onRate, alone }: { value: number | null; onRate: (t
   return (
     <div data-your-rating={value ?? 0} className={`${TILE} ${alone ? 'flex-row items-center justify-between gap-3' : 'flex-col justify-between gap-1'}`}>
       <span className="min-w-0">
-        <span id={id} className="block text-[11px] font-medium tracking-wide text-fog-400">{tr('Your rating')}</span>
-        {alone && <span className="mt-1 block text-[11px] text-fog-500">{caption}</span>}
+        <span id={id} className="block text-xs font-medium tracking-wide text-fog-400">{tr('Your rating')}</span>
+        {alone && <span className="mt-1 block text-xs text-fog-500">{caption}</span>}
       </span>
       <StarRow value={value} onRate={onRate} size={alone ? 24 : 22} labelledBy={id} />
-      {!alone && <span className="block text-[11px] text-fog-500">{caption}</span>}
+      {!alone && <span className="block text-xs text-fog-500">{caption}</span>}
     </div>
   );
 }
@@ -187,7 +187,7 @@ function StarRow({ value, onRate, size, labelledBy }: { value: number | null; on
             onFocus={(e) => { if (keyboardFocus(e.currentTarget)) setPreview(n); }}
             onBlur={() => setPreview(null)}
             onKeyDown={(e) => move(e, n)}
-            className={`grid h-9 w-7 place-items-center rounded-md outline-none transition-colors focus-visible:ring-2 focus-visible:ring-accent/60 ${tone}`}>
+            className={`grid h-9 w-7 pointer-coarse:h-10 pointer-coarse:w-9 place-items-center rounded-md outline-none transition-colors focus-visible:ring-2 focus-visible:ring-accent/60 ${tone}`}>
             <IcStar width={size} height={size} fill={on ? 'currentColor' : 'none'} aria-hidden />
           </button>
         );

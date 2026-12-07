@@ -49,9 +49,16 @@
   --color-fog-100: #ececf2;
   --color-fog-200: #d5d5df;
   --color-fog-300: #b9b9c6;
-  --color-fog-400: #9292a3;
-  --color-fog-500: #6f6f81;
-  --color-fog-600: #53535f;
+  /* 2026-12-02 legibility pass: 500 and 600 were #8a8a9c and #868698 -- two names for one grey, and under 4.5:1 on the
+     Graphite and Midnight cards. The three faint shades now step evenly (about 14 levels apart) and every one of them
+     is at least 4.5:1 on the page and the card surfaces (ink-950..800) of all three tones, and on OLED ink-700:
+       fog-400 #acacbc  OLED 950 9.38 / 700 7.72 · Graphite 800 6.98 · Midnight 800 7.49
+       fog-500 #9e9eb0  OLED 950 7.97 / 700 6.56 · Graphite 800 5.93 · Midnight 800 6.36
+       fog-600 #9090a2  OLED 950 6.70 / 700 5.51 · Graphite 800 4.98 · Midnight 800 5.35
+     web/test/contrast.test.ts and web/test/tokens.test.ts hold these floors. */
+  --color-fog-400: #acacbc;
+  --color-fog-500: #9e9eb0;
+  --color-fog-600: #9090a2;
 
   /* ⚠️ `rgb(var(--accent))`, NOT the bare `var(--accent)` triplet. v3 wrote `rgb(var(--accent) /
      <alpha-value>)` and substituted the channel itself; v4 has no `<alpha-value>` and applies opacity
@@ -70,11 +77,12 @@
   --radius-4xl: 2rem;
 
   /* The two small sizes the app reaches for most (UI refresh), as tokens rather than the hundreds of text-[11px] /
-     text-[10px] it writes by hand. For new and redesigned code; the arbitrary sizes elsewhere are left alone, and
-     several tests read them. */
-  --text-2xs: 0.6875rem;
+     text-[10px] it writes by hand. 2026-12-02: 12 px is the floor for text (Tim: no text under 12 px), so 2xs is
+     12 px with a 16 px line, and 3xs -- kept as a name so nothing that uses it breaks -- is the same 12 px with a
+     tighter 14 px line for badges and tags. Do not lower either; new code should not reach for anything smaller. */
+  --text-2xs: 0.75rem;
   --text-2xs--line-height: 1rem;
-  --text-3xs: 0.625rem;
+  --text-3xs: 0.75rem;
   --text-3xs--line-height: 0.875rem;
 
   /* Reads --tile when a card sets one, so a cover's own colour lifts off the page on hover, and falls back
@@ -130,7 +138,7 @@
 }
 
 :root {
-  --accent: 124 92 255; /* electric violet #7c5cff — themeable from Settings */
+  --accent: 74 163 255; /* bright azure, #4aa3ff (default since 2026-11; was violet #7c5cff) — passes 5:1 on ink-700 unlifted; themeable from Settings (lib/theme.ts readableAccent) */
   --vh: 1vh;
 
   /* The page gutter, owned in ONE place.
@@ -158,6 +166,18 @@
     -webkit-text-size-adjust: 100%;
     background: #000;
   }
+  /* One visible keyboard focus ring for everything focusable. Fields keep their border-colour change as well;
+     the ring is what a keyboard user actually sees. Only :focus-visible, so a mouse click draws nothing. */
+  :focus-visible {
+    outline: 2px solid rgb(var(--accent));
+    outline-offset: 2px;
+  }
+  /* The skip link: off-screen until a keyboard user tabs to it. */
+  .skip-link {
+    position: fixed; top: 0.5rem; inset-inline-start: 0.5rem; z-index: 200;
+    transform: translateY(-300%);
+  }
+  .skip-link:focus { transform: none; }
   body {
     @apply bg-ink-950 text-fog-50 font-sans antialiased;
     overscroll-behavior-y: none;
@@ -238,7 +258,7 @@
        enough to read as a filled-in value rather than a prompt. Reintroduce by deleting the placeholder
        utility: nothing fails, the empty fields just look full. */
     @apply w-full max-w-md rounded-xl border border-ink-700 bg-ink-850 px-3 py-2.5
-           text-sm text-fog-100 placeholder:text-fog-500 outline-hidden focus:border-accent;
+           text-sm text-fog-100 placeholder:text-fog-500 outline-hidden focus:border-accent focus-visible:outline-accent focus-visible:outline-offset-0;
   }
 
   /* A horizontal scrim running from the START edge, for text laid over art.
@@ -358,6 +378,12 @@
   .hide-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
 }
 
+/* Below-the-fold home rails are not laid out or painted until they near the viewport (scroll jank: a long page of
+   rails otherwise restyles/paints every card on each hover and image landing). `auto` in contain-intrinsic-size
+   remembers the real height once seen, so the scrollbar does not jump. Paint containment clips at the section box,
+   which the rail's own overflow already did. */
+.rail-section { content-visibility: auto; contain-intrinsic-size: auto 340px; }
+
 /* aurora the home hero with a soft accent bloom */
 .aurora {
   background:
@@ -366,13 +392,32 @@
 }
 
 /* ============ cinematic FX ============ */
+/* The still backdrop (components/CinematicFX.tsx): the mesh's glow and the vignette's edges, painted once BEHIND the content.
+   Fixed, no animation, no filter, no blend, no transparency over anything that moves -- the compositor keeps it as one texture. */
+.fx-backdrop {
+  position: fixed; inset: 0; z-index: 0; pointer-events: none;
+  background:
+    radial-gradient(125% 100% at 50% 0%, transparent 52%, rgba(0,0,0,0.5) 100%),
+    radial-gradient(30% 34% at 22% 30%, rgb(var(--accent) / 0.11), transparent 70%),
+    radial-gradient(32% 40% at 78% 20%, rgba(34, 211, 238, 0.055), transparent 70%),
+    radial-gradient(42% 44% at 60% 88%, rgb(var(--accent) / 0.08), transparent 70%);
+}
 .fx-grain {
   position: fixed; inset: 0; z-index: 2; pointer-events: none;
-  opacity: 0.05; mix-blend-mode: overlay;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  opacity: 0.02;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n' color-interpolation-filters='sRGB'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch' result='t'/%3E%3CfeColorMatrix in='t' type='matrix' values='1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0'/%3E%3CfeComponentTransfer%3E%3CfeFuncR type='discrete' tableValues='0 1'/%3E%3CfeFuncG type='discrete' tableValues='0 1'/%3E%3CfeFuncB type='discrete' tableValues='0 1'/%3E%3CfeFuncA type='table' tableValues='1 0 1'/%3E%3C/feComponentTransfer%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
   background-size: 180px 180px;
   transition: opacity 0.3s ease-out;
 }
+/* ⚠️ The grain is ORDINARY alpha now (it was `mix-blend-mode: overlay` at 0.05 until v0.109). An overlay blend makes the GPU
+   redraw everything under the layer into a surface of its own and blend the two, on every frame ANYTHING under it moves: a
+   page transition, a hover, a dialog, a scroll -- and the mesh drifts under it all the time. Measured on a 200-series library at
+   1440 (headless Chrome, CPU 4x): that one layer was the difference between 54.8 fps (8 % of frames over 33 ms) and 60 (0 %) on
+   the home -> library transition, and between 48 and 60 on a fast scroll. Its whole footprint on screen is tiny -- against a
+   frozen frame without it the page differs by RMS 1.0 level of 255 (never more than 5) -- so it is replaced by grain of the same
+   strength that costs nothing: white and black specks, alpha = how far the noise sits from mid-grey, so it adds no net tint.
+   Measured against the overlay version at rest: mean brightness within 0.9 of a level (the overlay lifted the dark page by 0.4,
+   this by 0.3), RMS 1.2-1.3 between two different speckle patterns. web/test/perf/README.md has the table. */
 /* The grain steps aside while the page moves (v0.67.3, the owner's call: "pause it while scrolling"). Its overlay blend has
    the GPU redraw everything under it into a layer of its own and blend the two, on every frame the content moves: on a
    fast scroll it was the whole difference between 39-55 fps and a steady 60, on Home and the Library alike. Lenis marks
@@ -385,9 +430,12 @@ html.lenis-scrolling .fx-grain { display: none; }
   position: fixed; inset: 0; z-index: 2; pointer-events: none;
   background: radial-gradient(125% 100% at 50% 0%, transparent 52%, rgba(0,0,0,0.5) 100%);
 }
+/* No `filter: blur(90px) saturate(1.25)` any more (v0.110): the blur re-filtered a 2,000 px layer on every frame it drifted, which a
+   Firefox on a 1080p work PC could not keep up with (turning the mesh off was the whole difference). The radial gradients already fade
+   to transparent, so the blur changed almost nothing: against the filtered mesh the page differs by RMS 0.7 of 255, at most 5 levels. */
 .fx-mesh {
   position: fixed; inset: -25%; z-index: 0; pointer-events: none;
-  filter: blur(90px) saturate(1.25); opacity: 0.55;
+  opacity: 0.55;
   background:
     radial-gradient(38% 40% at 18% 28%, rgb(var(--accent) / 0.20), transparent 70%),
     radial-gradient(40% 48% at 82% 18%, rgba(34, 211, 238, 0.10), transparent 70%),
@@ -427,6 +475,14 @@ html.lenis-scrolling .fx-grain { display: none; }
   -webkit-mask-composite: xor; mask-composite: exclude; pointer-events: none;
 }
 
+/* Windows High Contrast / forced colours: the palette is replaced by the user's, so anything drawn only with a
+   background or a shadow needs a real border, and the focus ring must use the system highlight. */
+@media (forced-colors: active) {
+  :focus-visible { outline: 2px solid Highlight; }
+  .btn-accent, .btn-key, .btn-ghost, .chip, .field { border: 1px solid ButtonText; }
+  .chip-active, .btn-key-primary, .btn-key-accent { border-color: Highlight; }
+  .skeleton::after { display: none; }
+}
 /* The phone hero cover's slow drift (components/PhoneHeroCover.tsx, v0.67.0's design): closer and back, 24 s each way.
    CSS, not framer keyframes: a page loaded directly mounts inside the page transition's AnimatePresence, whose
    initial={false} has framer start every motion component in it at its last keyframe and play nothing -- the drift never
@@ -560,9 +616,24 @@ html.reduce-effects .frame-flicker { animation: none; }
    scrolled at 32 fps in headless Firefox, and at 59.5 with only these rings gone. Every element wearing one
    keeps its own plain border underneath, so nothing loses its edge -- only the accent glint on it. */
 html.reduce-effects .grad-border::before { display: none; }
+/* NO MOTION (2026-12-02). The effects removal left CSS transitions on ~every button, hover and sheet, and keyframe
+   animations on spinners, skeleton shimmers and pulses. All of it stops here: a hover or a state change is simply the
+   new state, at once. Spinners and loading pulses stay drawn, standing still -- a ring with its accent arc, a pulsing
+   "Loading chapter…" -- so a wait still reads as a wait. Notice and hero clocks are JavaScript (lib/notices.ts), so
+   nothing listens for animationend/transitionend. !important because components set animations inline (badge and
+   frame sheens, the hero progress bar); framer-motion is stopped separately in app/providers.tsx. */
+html.reduce-effects *,
+html.reduce-effects *::before,
+html.reduce-effects *::after { transition: none !important; animation: none !important; }
 /* The reading button's cover-coloured glow (v0.60.0) goes back to the plain accent shadow every `.btn-accent` wears. */
 html.reduce-effects .cta-glow,
 html.reduce-effects .cta-glow:hover { box-shadow: 0 8px 30px -10px rgb(var(--accent) / 0.7); }
+
+/* A long chapter list is one page: rows off the screen are skipped (content-visibility) until they scroll near, so 1,000 chapters
+   cost what the visible 20 do. The sizes are a row's height (touch / mouse) until it has been drawn once: a Jump to lands on the row
+   only if the rows above it were guessed about right. */
+.chapter-rows-long > * { content-visibility: auto; contain-intrinsic-size: auto 78px; }
+@media (pointer: fine) { .chapter-rows-long > * { contain-intrinsic-size: auto 50px; } }
 
 /* Lenis momentum scroll */
 html.lenis, html.lenis body { height: auto; }
@@ -720,3 +791,38 @@ html.lenis, html.lenis body { height: auto; }
 :root[data-host-navigation] [data-shell-modal] { padding-bottom: max(1rem, env(safe-area-inset-bottom)); }
 :root[data-host-navigation] [data-shell-sheet] > div { padding-bottom: max(1rem, env(safe-area-inset-bottom)); }
 :root[data-host-navigation] [data-notices] { inset-inline-start: 0; bottom: var(--notice-bottom-lg); }
+
+/* ── Phones and tablets (a finger is the primary pointer) ─────────────────────────────────────────────────────────
+   Unlayered on purpose: it must beat the Tailwind utilities (`text-sm`, `h-8`, `h-7`) that every field and key sets
+   for itself. Desktop and mouse laptops (`pointer: fine`) are untouched.
+   - Fields are 16 px. Below that iOS Safari zooms the page when one is focused and never zooms back out.
+   - Keys and chips are at least 40 / 36 px tall. They were 32 / 28, and the dense rows (Admin, the sources sheet,
+     the series chapter bar) were a game of aim. `.btn-key` and `.chip` keep their own bodies (noPills.test.ts pins
+     them); only the floor is raised here.
+   - While a dialog or sheet is open the page behind it does not scroll under a dragging thumb. */
+@media (pointer: coarse) {
+  input:not([type='checkbox'], [type='radio'], [type='range'], [type='file'], [type='color'], [type='hidden']),
+  select,
+  textarea { font-size: 16px; }
+  :is(.btn-key) { min-height: 2.5rem; }
+  :is(.chip) { min-height: 2.25rem; }
+  html:has([role='dialog'][aria-modal='true']) { overflow: hidden; }
+  [role='dialog'][aria-modal='true'] { overscroll-behavior: contain; }
+}
+
+/* 18+ cover blur (lib/blurPref.ts). Plain CSS, not Tailwind: `blur-0` is not a Tailwind v4 utility (v4 calls it `blur-none`), so
+   the old `group-hover:blur-0` never made a rule and the blur never lifted; and v4's `group-hover:` only fires under
+   `@media (hover: hover)`, which a finger never matches. Here the blur lifts while the card (`.group`) is pointed at, focused,
+   or pressed: a mouse over it, Tab onto it, or a finger resting on it (:active; the press-and-hold that opens the card menu keeps
+   it sharp while the menu decides). The touchstart listener in blurPref.ts is what makes iOS Safari honour :active at all. */
+.adult-blur {
+  filter: blur(24px);
+  transform: scale(1.1);
+  transition: filter 300ms ease, transform 300ms ease;
+}
+.group:hover .adult-blur,
+.group:focus-within .adult-blur,
+.group:active .adult-blur {
+  filter: none;
+  transform: none;
+}

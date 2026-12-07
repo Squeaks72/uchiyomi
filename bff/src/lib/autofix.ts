@@ -39,12 +39,14 @@
  *   The record is a row of repair_runs, kind `autofix` -- no new table -- with the summary and the log as said codes
  *   (lib/said.ts `autofix.*`), which the web words: never English from the server.
  */
+import { fileState } from './extraCopies';
 import { randomUUID } from 'node:crypto';
 import type { FastifyRequest } from 'fastify';
 import { q, one } from './db';
 import { runtime } from './runtime';
 import { logAudit } from './audit';
-import { say, saidOf, type Part, type Said } from './said';
+import { notifyAdmins } from './push';
+import { say, saidOf, own, type Part, type Said } from './said';
 import { SYSTEM_CTX, visibleToAll, type ViewCtx } from './visibility';
 import { beginRun, endRun, stopRequested, type RunCard } from './downloadJobs';
 import { repairState, repairForAutofix, REPAIR_STEPS, type AutofixDrive, type RepairCurrent, type RepairResult, type RepairStep } from './repair';
@@ -73,7 +75,7 @@ import { switchMainSource } from './mainSource';
 import { carries, standingOf, standingRows, standingsOf, EXTENSION_OFF, EXTENSION_OFF_BY, type StandingRow } from './sourceStanding';
 import { currentFailures } from './sourceEvidence';
 import {
-  runHealthChecks, sourceTrouble, frozenSeries, duplicateSeries, savedTwiceGroups, impossibleLimit, gapsAnswered, plausibleNumbers,
+  runHealthChecks, recheckCheck, sourceTrouble, frozenSeries, duplicateSeries, savedTwiceGroups, impossibleLimit, gapsAnswered, plausibleNumbers,
   type HealthCheck, type HealthItem, type HealthReport, type StoredGaps,
 } from './health';
 import { gapsOf, splitAtFloor } from './fill';
@@ -99,22 +101,24 @@ export const PHASES = ['preflight', 'scan', 'solver', 'sources', 'duplicates', '
 export type AutofixPhase = (typeof PHASES)[number];
 
 /**
- * The repair steps a run drives itself: `count` (the files phase), `solver` (its own phase) and the three chapters()
- * runs. Every `repairForAutofix(..., { only })` below names steps from this list.
+ * The repair steps a run drives itself: `count` (the files phase), `solver` (its own phase) and the chapters() run --
+ * failures, short and gaps, and (the fork's own fix, before upstream's v0.60.1) the opt-in group upgrades, borrowed
+ * names and reading directions, so a Fix everything pressed by hand does them too. Every `repairForAutofix(..., { only })`
+ * below names steps from this list, and only those: a step driven here and also listed in AFTER_NIGHTLY_AUTOFIX ran
+ * twice a night.
  */
-export const AUTOFIX_REPAIR_STEPS: readonly RepairStep[] = ['count', 'solver', 'failures', 'short', 'gaps'];
+export const AUTOFIX_REPAIR_STEPS: readonly RepairStep[] = ['count', 'solver', 'failures', 'short', 'gaps', 'groups', 'names', 'directions'];
 /**
- * ...and the rest -- the opt-in group upgrades and borrowed names, and learning reading directions -- which a NIGHTLY
- * Fix everything runs after it as a plain repair (server.ts). The plain nightly runs all eight; an install whose nightly
- * was Fix everything never ran these three at all (v0.60.1, found in Squeaks72's fork). Reintroduce by dropping the
- * follow-up from server.ts's repair tick: "a nightly Fix everything runs the repair steps it does not drive itself" in
- * autofix.int.test.ts fails.
+ * ...and the rest -- since v0.73.0 the missing details -- which a NIGHTLY Fix everything runs after it as a plain
+ * repair (server.ts). An install whose nightly was Fix everything once never ran the steps a run did not drive
+ * (v0.60.1). Reintroduce by dropping the follow-up from server.ts's repair tick: "a nightly Fix everything runs the
+ * repair steps it does not drive itself" in autofix.int.test.ts fails.
  */
 export const AFTER_NIGHTLY_AUTOFIX: readonly RepairStep[] = REPAIR_STEPS.filter((s) => !AUTOFIX_REPAIR_STEPS.includes(s));
 
 export type DoneKind = 'replaced' | 'retired' | 'tested' | 'unblocked' | 'linked' | 'merged' | 'renumbered' | 'fetched' | 'refetched'
   | 'shortFixed' | 'shortConfirmed' | 'failuresCleared' | 'installed' | 'uninstalled' | 'deletedTwice' | 'deletedOdd' | 'scanned'
-  | 'resumedRenumber' | 'solverReset' | 'engineConnected';
+  | 'resumedRenumber' | 'solverReset' | 'engineConnected' | 'groupsUpgraded' | 'named' | 'directions';
 export type NeedsYouAction = { kind: 'open'; href: string } | { kind: 'health'; check: string } | { kind: 'settings'; key: string };
 export type AutofixStatus = 'running' | 'done' | 'stopped' | 'failed' | 'interrupted';
 
@@ -377,7 +381,7 @@ function drive(a: Run): AutofixDrive {
       a.repairCur = cur;
       const words: Partial<Record<RepairStep, Part>> = {
         count: say('autofix.now.scanning'), failures: say('autofix.now.failures'), short: say('autofix.now.short'), gaps: say('autofix.now.gaps'),
-        solver: say('autofix.now.solver'),
+        solver: say('autofix.now.solver'), groups: say('autofix.now.groups'), names: say('autofix.now.names'), directions: say('autofix.now.directions'),
       };
       const p = step ? words[step] : null;
       a.current = p ? { said: saidOf(p) } : a.current;
@@ -442,6 +446,16 @@ async function runAll(a: Run, from?: FastifyRequest): Promise<void> {
       },
       req: from,
     }).catch(() => {});
+    // The nightly has nobody watching it: a run that ends with something only a person can fix says so, by count alone
+    // (a push body can land on a lock screen, and a series name could be 18+).
+    if (a.origin === 'nightly' && summary?.needsYou.length) {
+      const n = summary.needsYou.length;
+      void notifyAdmins(
+        n === 1 ? 'Fix everything left 1 card for you' : `Fix everything left ${n} cards for you`,
+        'The nightly run is done. Open Health to see what needs a decision.',
+        '/admin/?tab=Health', 'autofix',
+      ).catch(() => {});
+    }
     if (active === a) active = null;
     runtime.autofixing = false;
     scheduleHealthSummaryRefresh();
@@ -1015,9 +1029,13 @@ async function chapters(a: Run): Promise<void> {
   // fetched or hunted through it (repair.ts AutofixDrive.resting). Reintroduce by driving without it: "a 429 failure is
   // not retried by the run" in autofix.int.test.ts finds its row reset and the site asked.
   const rest = await restingSources();
-  const r: RepairResult = await held(() => repairForAutofix(a.log, { only: ['failures', 'short', 'gaps'], userId: a.by },
+  const r: RepairResult = await held(() => repairForAutofix(a.log,
+    { only: ['failures', 'short', 'gaps', 'groups', 'names', 'directions'], userId: a.by },
     { ...drive(a), resting: (id) => rest.has(id) }));
   a.repairCur = null;
+  did(a, 'groupsUpgraded', r.groups.replaced);
+  did(a, 'named', r.names.named);
+  did(a, 'directions', r.directions.learned);
   did(a, 'failuresCleared', r.failures.reset);
   did(a, 'refetched', r.failures.retried?.added ?? 0);
   did(a, 'shortFixed', r.short.replaced);
@@ -1350,12 +1368,31 @@ async function settle(a: Run, inst: Installed, missed: string[] = []): Promise<v
  * delete's own guards hold (libraryAdmin.ts deleteChapterFiles: the download folder only, never a bookmarked chapter).
  * Then the chapters with an impossible number, the same way. What is skipped is Needs you.
  */
+/**
+ * True only when every one of these rows is a live, whole chapter whose file is on the disk NOW. The database columns alone
+ * (pages, missing_pages, pruned_at) can be stale -- an unmounted or failed disk, a cleanup in flight -- and deleting the later
+ * copy on that word could remove the only real file, so the file itself is looked at (the same fileState the held-twice path uses).
+ */
+async function wholeOnDisk(ids: string[]): Promise<boolean> {
+  if (!ids.length) return false;
+  const rows = await q<{ id: string; root: string | null; file: string; pages: number; missing: number[] | null; pruned: boolean }>(
+    'SELECT id, root, file, pages, missing_pages AS missing, pruned_at IS NOT NULL AS pruned FROM lib_books WHERE id = ANY($1::text[])', [ids]).catch(() => []);
+  if (rows.length !== ids.length) return false;
+  for (const r of rows) {
+    if (r.pruned || r.pages <= 0 || (r.missing?.length ?? 0) > 0 || !r.root) return false;
+    const st = await fileState({ id: r.id, seriesId: '', root: r.root, file: r.file, number: 0, partial: false, pages: r.pages });
+    if (st.kind !== 'present' || st.size <= 0) return false;
+  }
+  return true;
+}
+
 async function files(a: Run): Promise<void> {
   await held(async () => {
     now(a, say('autofix.now.files'));
     for (const series of await savedTwiceGroups().catch(() => [])) {
       if (halted(a)) return;
       const ids: string[] = [];
+      const earlierIds: string[] = [];
       for (const g of series.groups) {
         const facts = new Map((await q<{ id: string; pages: number; missing: number[] | null; root: string | null; pruned: boolean }>(
           'SELECT id, pages, missing_pages AS missing, root, pruned_at IS NOT NULL AS pruned FROM lib_books WHERE id = ANY($1::text[])',
@@ -1369,7 +1406,9 @@ async function files(a: Run): Promise<void> {
         // Reintroduce by dropping it: "a later copy is deleted only when the kept copy is complete" in autofix.int.test.ts
         // deletes the longer later copy.
         if (kept < gone) continue;
+        if (!(await wholeOnDisk(g.earlier.map((b) => b.id)))) continue;
         ids.push(...g.later.map((b) => b.id));
+        earlierIds.push(...g.earlier.map((b) => b.id));
       }
       if (!ids.length) continue;
       now(a, say('autofix.now.files'), { title: series.title, seriesIds: [series.seriesId] });
@@ -1378,6 +1417,9 @@ async function files(a: Run): Promise<void> {
         ? claimWriterFolders([row.folder], folderBusy, () => runsInside(series.seriesId) > 0) : null;
       if (!claim) continue;
       try {
+        // The folder is ours now: look once more, so a cleanup that ran between the first look and the claim cannot have
+        // taken the copy this delete depends on.
+        if (!(await wholeOnDisk([...new Set(earlierIds)]))) continue;
         const r = await deleteChapterFiles(series.seriesId, ids, { userId: a.by, via: 'autofix', runId: a.id });
         if ('applied' in r && r.applied) {
           did(a, 'deletedTwice', r.applied, say('autofix.item.deleted', { title: series.title, n: r.applied, seriesIds: [series.seriesId] }));
@@ -1385,8 +1427,8 @@ async function files(a: Run): Promise<void> {
       } finally { claim.release(); }
     }
     // Impossible numbers: the Health check's own findings (an ignored one is left), every such chapter of each series.
-    const report = await runHealthChecks().catch(() => null);
-    const odd = report?.checks.find((c) => c.id === 'outliers')?.items.filter((i) => !i.info && i.seriesId) ?? [];
+    const oddCheck = await recheckCheck('outliers').catch(() => null);
+    const odd = oddCheck?.items.filter((i) => !i.info && i.seriesId) ?? [];
     for (const it of odd) {
       if (halted(a)) return;
       const have = await haveNumbers(it.seriesId!).catch(() => [] as number[]);
@@ -1430,7 +1472,7 @@ async function recheckReport(a: Run): Promise<HealthReport> {
 const DONE_ORDER: DoneKind[] = [
   'replaced', 'installed', 'merged', 'fetched', 'refetched', 'shortFixed', 'renumbered', 'deletedTwice', 'deletedOdd', 'linked',
   'retired', 'unblocked', 'failuresCleared', 'shortConfirmed', 'resumedRenumber', 'engineConnected', 'solverReset', 'uninstalled',
-  'tested', 'scanned',
+  'groupsUpgraded', 'named', 'directions', 'tested', 'scanned',
 ];
 
 /** A list of names as the done lines carry it: the first three, and how many more. */
@@ -1457,6 +1499,16 @@ function doneLines(a: Run): AutofixSummary['done'] {
   }
   return out;
 }
+
+/** The checks `summarise` reads by name; an amber one outside this set is said by the fallback at its end. */
+export const SUMMARISED = new Set([
+  'solver', 'extension-engine', 'folders-twice', 'extension-cap', 'library-scan', 'downloads-missing', 'files', 'covers', 'details',
+  'disk', 'trackers', 'frozen-series', 'sources', 'duplicates', 'numbering', 'outliers', 'saved-twice', 'short-chapters',
+  'chapter-failures', 'chapter-gaps',
+]);
+
+/** The amber cards `summarise` has no line of its own for. */
+export const strayChecks = (checks: readonly HealthCheck[]): HealthCheck[] => checks.filter((c) => c.status !== 'ok' && !SUMMARISED.has(c.id));
 
 /** A finding row: an item that is not `info`. */
 const findings = (c: HealthCheck | undefined): HealthItem[] => (c && c.status !== 'ok' ? c.items.filter((i) => !i.info) : []);
@@ -1631,6 +1683,11 @@ function summarise(a: Run, report: HealthReport): AutofixSummary {
   if (trackers) need('trackers', say('autofix.needs.trackers', { n: counted('trackers', trackers) }));
 
   if (leftover) clear(say('autofix.clears.nextRun', { n: leftover }));
+
+  // Any amber card this function has no line for -- one added later -- is a person's, said with the card's own summary,
+  // so the end never reads "All green" over it. Reintroduce by dropping this loop: "an amber card nobody names is
+  // Needs you" in autofixStray.test.ts finds none.
+  for (const c of strayChecks(report.checks)) need(c.id, c.summarySaid?.[0] ? own(c.summarySaid[0], c.summary) : say('autofix.needs.other', { title: c.title }));
 
   const green = clears.length === 0;
   // Run again is worth it while a run has something left to change; a cooldown, the sweep or Needs you alone is not that.

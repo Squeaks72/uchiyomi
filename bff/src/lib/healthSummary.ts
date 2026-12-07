@@ -1,6 +1,9 @@
-import { createHash } from 'node:crypto';
 import { q, one } from './db';
-import { runHealthChecks, type HealthReport, type HealthStatus } from './health';
+import { alertIfWorse } from './healthAlerts';
+import { onNewChapterFailure } from './chapterFailures';
+import { applySnoozes, checkFingerprint, countOf, latestHistory, STALE_MS, loadSnoozes, recordHistory, reportFingerprint } from './healthHistory';
+import { runHealthChecks, type HealthCheck, type HealthItem, type HealthReport, type HealthStatus } from './health';
+import { ALL_ROWS, withAll } from './healthKit';
 import { runtime } from './runtime';
 import type { Said } from './said';
 
@@ -27,12 +30,22 @@ export interface HealthSummary {
    */
   headline: string | null;
   /**
-   * Which checks found something, and how badly: the banner comes back when THIS changes, not when a count
-   * inside a check moves -- "4 chapters" instead of "3" is the same problem, still dismissed. Empty when clean.
+   * Which checks found something, how badly, and WHICH findings (2026-12-02, lib/healthHistory.ts reportFingerprint): the
+   * banner comes back when THIS changes -- a check turning worse, or a new finding inside a check that was already amber
+   * (a new failing source, a new frozen series) -- not when a count inside the same findings moves: "4 chapters" instead
+   * of "3" of one source is the same problem, still dismissed. Snoozed checks and findings are left out. Empty when clean.
    */
   key: string;
+  /** The same as `key`, by the name the Health page's contract gives it. */
+  fingerprint: string;
+  /** The same as `at`, by the name GET /api/admin/health gives it. */
+  generatedAt: string;
+  /** The report is more than 7 hours old: set when the summary is READ (readHealthSummary), never stored. */
+  stale?: boolean;
   /** Worst first: the first is the headline's. `summarySaid` (v0.49.1) is `summary` as codes (lib/said.ts). */
-  checks: Array<{ id: string; title: string; status: HealthStatus; summary: string; summarySaid?: Said[] }>;
+  checks: Array<{ id: string; title: string; status: HealthStatus; summary: string; summarySaid?: Said[]; fingerprint: string; count: number }>;
+  /** When the first snooze behind this summary ends (ISO): read after that, the summary is made again (readHealthSummary). */
+  snoozeEnds?: string;
 }
 
 const rank: Record<HealthStatus, number> = { problem: 0, warn: 1, ok: 2 };
@@ -40,28 +53,87 @@ const rank: Record<HealthStatus, number> = { problem: 0, warn: 1, ok: 2 };
 export function summarise(report: HealthReport): HealthSummary {
   const found = report.checks.filter((c) => c.status !== 'ok').sort((a, b) => rank[a.status] - rank[b.status]);
   const worst: HealthStatus = found[0]?.status ?? 'ok';
-  const key = found.length
-    ? createHash('sha1').update(found.map((c) => `${c.id}:${c.status}`).sort().join('|')).digest('hex').slice(0, 16)
-    : '';
+  const key = reportFingerprint(report.checks);
   return {
     at: report.generatedAt,
+    generatedAt: report.generatedAt,
     worst,
     count: found.length,
     headline: found[0] ? `${found[0].title}: ${found[0].summary}` : null,
     key,
-    checks: found.map((c) => ({ id: c.id, title: c.title, status: c.status, summary: c.summary, ...(c.summarySaid ? { summarySaid: c.summarySaid } : {}) })),
+    fingerprint: key,
+    checks: found.map((c) => ({
+      id: c.id, title: c.title, status: c.status, summary: c.summary, ...(c.summarySaid ? { summarySaid: c.summarySaid } : {}),
+      fingerprint: checkFingerprint(c),
+      count: countOf(c),
+    })),
   };
 }
 
+/** The summary of a report as its snoozes leave it, with when the first of them ends. */
+async function summaryWithSnoozes(report: HealthReport): Promise<{ s: HealthSummary; effective: HealthReport }> {
+  const snoozes = await loadSnoozes();
+  const effective = applySnoozes(report, snoozes);
+  const s = summarise(effective);
+  if (snoozes.firstEnd !== null) s.snoozeEnds = new Date(snoozes.firstEnd).toISOString();
+  return { s, effective };
+}
+
 export async function storeHealthSummary(report: HealthReport): Promise<HealthSummary> {
-  const s = summarise(report);
+  const { s, effective } = await summaryWithSnoozes(report);
+  // The whole report beside its summary (2026-11-18): Admin -> Health and the overview read the last run instead of running the
+  // checks on every visit. Without the By series grouping, which is derived from the checks on request (groupBySeries).
+  // Each check's full list (healthKit ALL_ROWS, a symbol JSON leaves out) is stored beside it as `allRows`, so the By series
+  // view grouped from the stored report still has every series past a card's cut, and Select all / Remove still act on
+  // all of them. Reintroduce the plain stringify: "a series removed from the library leaves the view" in
+  // healthBySeries.int.test.ts counts only the series on the cards' first pages.
+  // Stored as the checks said it, snoozes NOT applied: they are applied on every read, so one that ends needs no new run.
+  const { bySeries: _drop, ...whole } = report;
+  const checks = whole.checks.map((c) => (c[ALL_ROWS] && c[ALL_ROWS] !== c.items ? { ...c, [STORED_ALL]: c[ALL_ROWS] } : c));
+  await q('UPDATE server_settings SET health_summary = $1::jsonb, health_report = $2::jsonb WHERE id = 1', [JSON.stringify(s), JSON.stringify({ ...whole, checks })]);
+  // 2026-12-02: what this report said goes into health_history, and what got worse since the last one is told to the admins
+  // (lib/healthAlerts.ts). The previous rows are read first: they are what "worse" is measured against.
+  const before = await latestHistory();
+  await recordHistory(effective);
+  await alertIfWorse(before, effective).catch((e) => console.warn(`[health] worse alert: ${(e as Error)?.message || e}`));
+  return s;
+}
+
+/**
+ * The header's summary again from the stored report, with the snoozes in force now: after a snooze is set or ended, and
+ * when a snooze behind the stored summary has run out. Never runs the checks. Null when nothing is stored.
+ */
+export async function restoreHealthSummary(): Promise<HealthSummary | null> {
+  const report = await readHealthReport();
+  if (!report) return null;
+  const { s } = await summaryWithSnoozes(report);
   await q('UPDATE server_settings SET health_summary = $1::jsonb WHERE id = 1', [JSON.stringify(s)]);
   return s;
 }
 
+/** Where a stored check keeps its full list (ALL_ROWS); taken off again on read, so it never goes on the wire. */
+const STORED_ALL = 'allRows';
+
+/** The last stored Health report, or null when the checks have never run (or ran on a server older than this). */
+export async function readHealthReport(): Promise<HealthReport | null> {
+  const row = await one<{ health_report: HealthReport | null }>('SELECT health_report FROM server_settings WHERE id = 1').catch(() => null);
+  const report = row?.health_report?.checks ? row.health_report : null;
+  if (!report) return null;
+  report.checks = report.checks.map((stored) => {
+    const { [STORED_ALL]: all, ...c } = stored as HealthCheck & { [STORED_ALL]?: HealthItem[] };
+    return Array.isArray(all) ? withAll(c as HealthCheck, all) : (c as HealthCheck);
+  });
+  return report;
+}
+
 export async function readHealthSummary(): Promise<HealthSummary | null> {
   const row = await one<{ health_summary: HealthSummary | null }>('SELECT health_summary FROM server_settings WHERE id = 1');
-  return row?.health_summary ?? null;
+  let s = row?.health_summary ?? null;
+  // A snooze behind it has ended: what it hid counts again, from now, not from the next run.
+  if (s?.snoozeEnds && Date.parse(s.snoozeEnds) <= Date.now()) s = (await restoreHealthSummary().catch(() => null)) ?? s;
+  if (!s) return null;
+  // A summary stored before these fields: `generatedAt` is its `at`. `stale` is about now, so it is never stored.
+  return { ...s, generatedAt: s.generatedAt ?? s.at, stale: Date.now() - Date.parse(s.at) > STALE_MS };
 }
 
 /** Run the checks and store what they found: the server's own schedule. */
@@ -117,6 +189,10 @@ function arm(wait: number): void {
   }, wait);
   queued.unref?.();
 }
+
+// A chapter that fails for the first time asks for a refresh (lib/chapterFailures.ts), so it shows on Health within the
+// coalescing window instead of at the next six-hourly report.
+onNewChapterFailure(() => scheduleHealthSummaryRefresh());
 
 /**
  * A job whose end is ONE refresh (refreshHealthSummaryNow) and whose steps must not each ask for one: while

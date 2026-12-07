@@ -14,7 +14,11 @@ export interface Limit { key: string; value: number; unit: 'count' | 'ms' | 'byt
 
 const num = (v: unknown, fallback: number): number => (Number.isFinite(Number(v)) ? Number(v) : fallback);
 
-export function limitsReport(e: { SUWAYOMI_PAGE_CONCURRENCY: number; SOURCE_LATEST_TIMEOUT_MS: number; SOURCE_TEST_TIMEOUT_MS: number; BACKUP_KEEP: number; CACHE_MAX_BYTES: number },
+/**
+ * BACKUP_KEEP is not listed (2026-12-02): Maintenance → Backups to keep is the number a run keeps once it is saved, and the
+ * variable only stands in until then -- shown here read-only, it disagreed with the setting that wins.
+ */
+export function limitsReport(e: { SUWAYOMI_PAGE_CONCURRENCY: number; SOURCE_LATEST_TIMEOUT_MS: number; SOURCE_TEST_TIMEOUT_MS: number; CACHE_MAX_BYTES: number },
   scanEnv: string | undefined = process.env.SCAN_CONCURRENCY, solver: number = SOLVER_CONCURRENCY): { limits: Limit[]; note: string } {
   return {
     limits: [
@@ -22,7 +26,6 @@ export function limitsReport(e: { SUWAYOMI_PAGE_CONCURRENCY: number; SOURCE_LATE
       { key: 'SOURCE_LATEST_TIMEOUT_MS', value: num(e.SOURCE_LATEST_TIMEOUT_MS, 8000), unit: 'ms' },
       { key: 'SOURCE_TEST_TIMEOUT_MS', value: num(e.SOURCE_TEST_TIMEOUT_MS, 45000), unit: 'ms' },
       { key: 'SCAN_CONCURRENCY', value: Math.max(1, num(scanEnv || solver, solver)), unit: 'count' },
-      { key: 'BACKUP_KEEP', value: num(e.BACKUP_KEEP, 14), unit: 'files' },
       { key: 'CACHE_MAX_BYTES', value: num(e.CACHE_MAX_BYTES, 0), unit: 'bytes' },
     ],
     note: 'Set by environment variables; change them in the container settings and restart. Read-only here.',

@@ -326,7 +326,7 @@ export function ConsoleLayout({ index, conds, views, label, hero, art, footer, h
                       {/* Marked only beside the page: on a phone the list is a screen of its own, and nothing on it is open. */}
                       <span className={`truncate font-display text-base font-bold text-fog-50 @min-[52.5rem]/console:text-sm ${on ? '@min-[52.5rem]/console:text-accent' : ''}`}>{tr(c.label)}</span>
                     </span>
-                    {v.summary && <span className="mt-1 line-clamp-2 text-[11px] leading-snug text-fog-400">{v.summary}</span>}
+                    {v.summary && <span className="mt-1 line-clamp-2 text-xs leading-snug text-fog-400">{v.summary}</span>}
                   </motion.button>
                 );
               })}
@@ -350,7 +350,7 @@ export function ConsoleLayout({ index, conds, views, label, hero, art, footer, h
                         <span className="min-w-0 flex-1">
                           <span className={`block truncate text-sm font-medium ${on ? 'text-fog-50 @min-[52.5rem]/console:text-accent' : 'text-fog-100'}`}>{tr(c.label)}</span>
                           {/* One line beside the page, where the list is a rail; two on a phone, where it is the screen. */}
-                          {v.summary && <span className="line-clamp-2 block text-[11px] leading-snug text-fog-500 @min-[52.5rem]/console:line-clamp-1">{v.summary}</span>}
+                          {v.summary && <span className="line-clamp-2 block text-xs leading-snug text-fog-500 @min-[52.5rem]/console:line-clamp-1">{v.summary}</span>}
                         </span>
                         <IcChevronRight width={16} height={16} aria-hidden className="shrink-0 text-fog-500 transition group-hover:translate-x-0.5 group-hover:text-fog-200 rtl:-scale-x-100 rtl:group-hover:-translate-x-0.5 @min-[52.5rem]/console:hidden" />
                       </button>
@@ -507,7 +507,7 @@ function ConsoleSearch({ index, conds, drawn, onPage, onPick }: {
               onMouseDown={(ev) => ev.preventDefault()} onClick={() => pick(h)} onMouseMove={() => setActive(i)}
               className={`cursor-pointer rounded-xl px-3 py-2 ${i === active ? 'bg-ink-800/80' : ''}`}>
               <span className="block truncate text-sm text-fog-100">{tr(h.kind === 'page' ? h.c.label : h.e.label)}</span>
-              {where(h) && <span className="block truncate text-[11px] text-fog-500">{where(h)}</span>}
+              {where(h) && <span className="block truncate text-xs text-fog-500">{where(h)}</span>}
             </li>
           ))}
           {!results.length && <li className="px-3 py-2 text-sm text-fog-500">{tr('Nothing found')}</li>}

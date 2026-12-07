@@ -80,19 +80,19 @@ export function TitleLogoScanProgress({ enabled, status, loading = false, failed
           disabled={blocked} onClick={() => void onScan(false)}>{tr('Scan library')}</button>
         {!!status?.counts.missing && <button type="button" className="btn-key disabled:opacity-50" data-title-logo-action="retry"
           disabled={blocked} onClick={() => void onScan(true)}>{tr('Retry no matches')}</button>}
-        {(starting || running) && <span className="text-[11px] text-accent" role="status">{tr('Checking title artwork…')}</span>}
+        {(starting || running) && <span className="text-xs text-accent" role="status">{tr('Checking title artwork…')}</span>}
       </div>
-      <p className="mt-2 max-w-prose text-[11px] leading-relaxed text-fog-500">
+      <p className="mt-2 max-w-prose text-xs leading-relaxed text-fog-500">
         {enabled
           ? tr('Searches only titles with confirmed manga links and online lookups allowed. Your uploaded artwork and styled-title choices are kept.')
           : tr('Turn on automatic title logos to scan the library.')}
       </p>
-      {loading && <p className="mt-2 text-[11px] text-fog-500">{tr('Loading…')}</p>}
+      {loading && <p className="mt-2 text-xs text-fog-500">{tr('Loading…')}</p>}
       {failed && <div className="mt-2 flex flex-wrap items-center gap-2">
-        <p role="alert" className="text-[11px] text-rose-300">{tr('Could not load title artwork progress.')}</p>
+        <p role="alert" className="text-xs text-rose-300">{tr('Could not load title artwork progress.')}</p>
         <button type="button" className="btn-key" onClick={() => void onRefresh()}>{tr('Try again')}</button>
       </div>}
-      {startError && <p role="alert" className="mt-2 text-[11px] text-rose-300">{tr('Could not start the title artwork scan.')}</p>}
+      {startError && <p role="alert" className="mt-2 text-xs text-rose-300">{tr('Could not start the title artwork scan.')}</p>}
       {status && <>
         <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-3">
           <Stat name="checked" label={tr('Checked online')} count={status.checked} />
@@ -103,14 +103,14 @@ export function TitleLogoScanProgress({ enabled, status, loading = false, failed
           <Stat name="needsLink" label={tr('Needs a manga link')} count={status.counts.needsLink} />
         </dl>
         {(status.counts.libraryOptOut > 0 || status.counts.firstPage > 0) &&
-          <p className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-fog-500">
+          <p className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-fog-500">
             {status.counts.libraryOptOut > 0 && <span>{tr('Online lookups off')}: {status.counts.libraryOptOut}</span>}
             {status.counts.firstPage > 0 && <span>{tr('Own pages only')}: {status.counts.firstPage}</span>}
           </p>}
-        {status.counts.missing > 0 && <p className="mt-3 max-w-prose text-[11px] leading-relaxed text-fog-500">
+        {status.counts.missing > 0 && <p className="mt-3 max-w-prose text-xs leading-relaxed text-fog-500">
           {tr('No match means the search finished without suitable artwork. The styled title stays visible.')}
         </p>}
-        {enabled && retryAt !== null && <p className="mt-2 text-[11px] text-fog-500">
+        {enabled && retryAt !== null && <p className="mt-2 text-xs text-fog-500">
           {tr('Next attempt: {time}', { time: untilText(retryAt - Date.now()) })}
         </p>}
       </>}
@@ -120,7 +120,7 @@ export function TitleLogoScanProgress({ enabled, status, loading = false, failed
 
 function Stat({ name, label, count }: { name: string; label: string; count: number }) {
   return <div data-title-logo-count={name}>
-    <dt className="text-[11px] text-fog-500">{label}</dt>
+    <dt className="text-xs text-fog-500">{label}</dt>
     <dd className="mt-0.5 text-base font-semibold tabular-nums text-fog-200">{count}</dd>
   </div>;
 }

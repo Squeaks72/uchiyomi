@@ -164,6 +164,10 @@ export interface StoredPrefs {
   priority: string[];
   blocked: string[];
   patienceDays: number | null;
+  /** Per series: notify (push, the targets' digest) only about new chapters from a preferred group. Absent: all of them. */
+  notifyOnlyPreferred?: boolean;
+  /** Per series: notify only about chapters a source on this list delivered (source ids). Absent/empty: any source. */
+  notifySources?: string[];
 }
 
 /** One language edition of a work, as GET /api/series/:id lists them (v0.52.0, #72). */
@@ -289,6 +293,8 @@ export interface Series {
    * v0.61.0 (the reader's automatic mode reads it); admins only before, so an older server sends members nothing.
    */
   seriesType?: SeriesType;
+  /** 18+ as the server judges it: its library, or the series, is rated 18+. Cards blur its cover (lib/blurPref.ts). */
+  adult?: boolean;
   /** Admins only: what the evidence alone says the series is, and which evidence. null when nothing has said. */
   detectedType?: { type: Exclude<SeriesType, 'unknown'>; from: 'genre' | 'source' | 'anilist' | 'webtoon' | null } | null;
   /** Admins only: this series' own notice-chapter switch; null follows its type's. */
@@ -578,6 +584,11 @@ export interface PageInfo {
    * spread, `split` takes the detector's join apart. Sent whether or not ?spreads=1 was asked.
    */
   mark?: 'join' | 'split';
+  /**
+   * Panel view (bff lib/panelJob.ts): where this page's panels are -- boxes `[x, y, w, h]` as fractions of the page, left to right --
+   * and how large its lettering is as a share of the page's width. Sent only for a chapter panel detection has run on.
+   */
+  panels?: { boxes: number[][]; textH: number | null };
   fileName: string;
   mediaType: string;
   width?: number;
@@ -615,6 +626,8 @@ export type HealthAction =
   | 'find_sources'
   // v0.52.0 (#72): a duplicate pair in two languages, linked as editions of one work (POST /api/admin/series/:id/editions).
   | 'link_editions'
+  // v0.56.0: a frozen series removed from the library from Health (DELETE /api/admin/series/:id): hidden, files kept.
+  | 'remove_series'
   // v0.54.0: move every series whose main source is `sourceId` -- off or failing -- to a working source, in one Replace
   // run (POST /api/admin/sources/find in its replace mode); the source and the frozen-series rows offer it.
   | 'replace_source'
@@ -626,7 +639,10 @@ export type HealthAction =
   | 'refetch'
   // The same chapter saved twice, two files of one chapter in one series: Keep one of each for the row's series
   // (POST /api/admin/series/:id/chapters/keep-once), confirmed first.
-  | 'keep_one';
+  | 'keep_one'
+  // The second round of tools: accept a gap as how the series is (hide the missing numbers), switch a source back on, and for a
+  // member's tracker sign-in remind them to renew it, or disconnect it.
+  | 'accept_gap' | 'enable' | 'remind' | 'disconnect';
 
 /** One step of the nightly repair (`bff/src/lib/repair.ts`), as `POST /api/admin/tasks/repair/run` takes it. */
 export type RepairStep = 'solver' | 'count' | 'failures' | 'short' | 'gaps' | 'groups' | 'names' | 'directions' | 'details';
@@ -671,6 +687,8 @@ export interface HealthItem {
   /** v0.52.0, on a duplicates row: the language of each of `seriesIds`, for Link as editions' confirmation. */
   langs?: string[];
   /** Which chips this item offers. Absent or empty means the item is a statement, not a task. */
+  /** Chapters that would not download (that check's rows): the newest few, each with a Skip key (bff lib/health.ts). */
+  failed?: Array<{ seriesId: string; title: string; number: number; status: string; reason: string | null; attempts: number; waiting: boolean }>;
   actions?: HealthAction[];
   /** Already dealt with, and when -- a confirmed-short chapter, a gap nobody lists. */
   fixed?: { at: string; what: string };
@@ -701,6 +719,8 @@ export interface HealthItem {
    * source is `sourceId`. The key's words say the number when it is here.
    */
   findSeries?: number;
+  /** v0.56.0, beside 'find_sources' on a "Series that can no longer update" row: the run is over this row's series alone. */
+  findScope?: 'series';
 
   // ---- v0.53.0, Source health rows only (bff lib/health.ts): the card's group, and what the row's one line and its
   // one key are chosen by. components/SourceHealthBody.tsx reads them; lib/sourceHealth.ts words them.
@@ -772,7 +792,25 @@ export interface HealthCheck {
   items: HealthItem[];
   /** #115, 'sources' only: how long one Test may take, for the Test key's running clock. */
   testMs?: number;
+  // ---- 2026-12-02, Health history (bff health_history). Every one absent from an older server: the page then draws as before.
+  /** When this card's current not-ok streak began; null while ok. */
+  since?: string | null;
+  /** Its finding count against the last runs: worse, better, the same; null with no history yet. */
+  trend?: 'worse' | 'better' | 'same' | null;
+  /** Snoozed at card level until this time (POST /api/admin/health/:check/snooze); null or past = not snoozed. */
+  snoozedUntil?: string | null;
+  /** While snoozed whole the server reads the card `ok`; this is the status it had. */
+  snoozedStatus?: 'warn' | 'problem';
+  /** Tonight's repair will act on all of its findings: "will be fixed", not "needs you". */
+  nightlyFixes?: boolean;
+  /** Its findings are folded under another card (the engine down, say): that card is the one to look at. */
+  rootCause?: { check: string; text: string } | null;
+  /** Changes when the card's set of findings changes (a banner dismissal remembers it). */
+  fingerprint?: string;
 }
+
+/** GET /api/admin/health/history?days=30: one row per card per run. */
+export interface HealthHistoryRow { at: string; check: string; status: 'ok' | 'warn' | 'problem'; count: number }
 
 /**
  * v0.72.0, Health's By series view (GET /api/admin/health?view=series, bff lib/health.ts groupBySeries): one series and
@@ -789,6 +827,10 @@ export interface SeriesFindings {
 export interface HealthReport {
   generatedAt: string;
   checks: HealthCheck[];
+  /** 2026-12-02: the stored report is more than 7 h old (the summary job stopped). Absent from an older server. */
+  stale?: boolean;
+  /** Changes when any card's findings change. Absent from an older server. */
+  fingerprint?: string;
   /** Only with `?view=series`. */
   bySeries?: SeriesFindings[];
 }
@@ -832,3 +874,6 @@ export interface DownloadManifest {
 export function isWebtoon(dir?: string): boolean {
   return dir === 'WEBTOON' || dir === 'VERTICAL';
 }
+
+/** One of the reader's lists, as `/api/collections` returns it. */
+export interface CollectionRow { id: string; name: string; accent: string | null; item_count: number; sort_order?: number }

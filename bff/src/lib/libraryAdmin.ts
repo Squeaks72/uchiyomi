@@ -42,6 +42,7 @@ import { carries, standingsOf } from './sourceStanding';
 import { followGuard } from './seriesLang';
 import { followerLimit } from './followLimit';
 import { removeMergeDuplicates } from './extraCopies';
+import { pruneEmptyAncestors } from './emptyFolders';
 
 export interface SeriesRow {
   id: string;
@@ -247,6 +248,10 @@ export async function mergeSeries(
       [fromId, intoId],
     );
     await qq(`DELETE FROM favorites WHERE series_id = $1`, [fromId]);
+    // Subscriptions follow the merge the same way (series_subscriptions, 2026-11-18).
+    await qq(`INSERT INTO series_subscriptions (user_id, series_id, created_at) SELECT user_id, $2, created_at FROM series_subscriptions WHERE series_id = $1
+              ON CONFLICT (user_id, series_id) DO NOTHING`, [fromId, intoId]);
+    await qq(`DELETE FROM series_subscriptions WHERE series_id = $1`, [fromId]);
 
     const rates = await qq<{ user_id: string }>(
       `INSERT INTO ratings (user_id, series_id, stars, updated_at)
@@ -603,7 +608,13 @@ const BOOK_KEYED_USER_TABLES = ['read_progress', 'reading_events', 'bookmarks', 
 // v0.85.0: page_translations (lib/translate/pages.ts) cascades from lib_books; named for the same count. So, since v0.89.0,
 // does spread_marks (lib/spreadMarks.ts), a reader's own merges and splits of a chapter's pages.
 const BOOK_KEYED_TABLES = [...BOOK_KEYED_USER_TABLES, 'book_overrides', 'page_hashes', 'page_translations', 'chapter_comments', 'chapter_reactions', 'spread_marks',
-  'koreader_hashes','koreader_progress','opds_estimated_bookmarks'] as const;
+  'koreader_hashes','koreader_progress','opds_estimated_bookmarks',
+  // Registered 2026-12-02 (forgetSeries.int.test.ts's schema probe found them orphaned on every forget). Cascading:
+  // other sources' kept copies (lib_book_versions), a page's panels (page_panels), an account's pick of a chapter's copy
+  // (user_book_version). No FK, so before this they outlived the chapter: BookOrbit progress cursors
+  // (bookorbit_sync_state), a reader's "Remove from history" marks (history_hidden) and edge-mark findings
+  // (edge_marks, keyed by path but naming the chapter).
+  'lib_book_versions', 'page_panels', 'user_book_version', 'bookorbit_sync_state', 'history_hidden', 'edge_marks'] as const;
 /** Every table keyed on the series id. lib_books and lib_series themselves come last, on their own. */
 const SERIES_KEYED_TABLES = [
   'favorites', 'collection_items', 'ratings', 'series_colors', 'series_art', 'series_local_art', 'series_title_art', 'series_seen', 'series_trackers',
@@ -641,6 +652,12 @@ const SERIES_KEYED_TABLES = [
   'keep_reading_hidden',
   // Its English, romaji and native titles from AniList (lib/otherTitles.ts). Cascades too; named for the same count.
   'series_other_titles',
+  // Registered 2026-12-02 (forgetSeries.int.test.ts's schema probe). Cascading: chapter names borrowed from another
+  // source, endorsed copies, a light-novel link, the account subscriptions and "next chapter" watches, an account's
+  // source choice. No FK, so before this they outlived the series: the official chapter count, the volume list, the
+  // volumes already announced and the accounts waiting for whole volumes.
+  'series_borrowed_names', 'series_chapter_endorse', 'series_novel_links', 'series_subscriptions', 'chapter_watch',
+  'user_series_source', 'series_official', 'series_volumes', 'volume_announced', 'volume_watch',
 ] as const;
 
 export interface ForgetRefusal {
@@ -901,6 +918,10 @@ export async function forgetSeries(id: string): Promise<ForgetResult | ForgetRef
       const gone = await qq(`DELETE FROM ${t} WHERE series_id = ANY($1) RETURNING 1`, [ids]);
       count(t, gone.length);
     }
+    // A reader's request for this series is their record, not the series': it stays, unlinked (the FK would SET NULL
+    // anyway; done here so the audit counts it).
+    const unlinked = await qq('UPDATE series_requests SET series_id = NULL WHERE series_id = ANY($1) RETURNING 1', [ids]);
+    count('series_requests:unlinked', unlinked.length);
     // (5) The rows themselves. One statement for every id: `merged_into` is ON DELETE SET NULL, and an
     // absorbed row left standing for even one statement would be flipped live by its survivor's delete.
     const b = await qq('DELETE FROM lib_books WHERE series_id = ANY($1) RETURNING 1', [ids]);
@@ -1382,6 +1403,9 @@ export async function renameSeriesFolder(id: string, newFolder: string, visibili
     const code = (error as {code?:string}).code;
     return {ok:false,code:code==='privacy_destination_conflict'||code==='unsafe_files'?code:'file_operation_failed',reason:`Could not update the catalogue; folder moves were undone. ${(error as Error).message}`};
   }
+  // The move can leave the folder it came out of (a source folder, say) empty; tidy it now, not at the nightly sweep.
+  // Best-effort: the rename is done, and a leftover empty folder is only clutter.
+  if (dest.toLowerCase() !== row.folder.toLowerCase()) await pruneEmptyAncestors(roots, row.folder).catch(() => []);
   return { ok: true };
 }
 

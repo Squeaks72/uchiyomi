@@ -73,20 +73,20 @@ export function CoverTitleBatchProgress({ enabled, status, loading = false, fail
       <button type="button" className="btn-key h-auto min-h-8 max-w-full whitespace-normal py-1.5 disabled:opacity-50" data-cover-title-action="run" disabled={blocked} onClick={() => onRun(false)}>{tr('Run now')}</button>
       {!!run?.counts.failed && <button type="button" className="btn-key h-auto min-h-8 max-w-full whitespace-normal py-1.5 disabled:opacity-50" data-cover-title-action="retry" disabled={blocked} onClick={() => onRun(true)}>{tr('Retry failed titles')}</button>}
       {running && <button type="button" className="btn-key h-auto min-h-8 max-w-full whitespace-normal py-1.5 disabled:opacity-50" data-cover-title-action="stop" disabled={operation !== null || failed} onClick={onStop}>{tr('Stop this run')}</button>}
-      {(running || operation === 'run') && <span role="status" className="text-[11px] text-accent">{runLabel}</span>}
+      {(running || operation === 'run') && <span role="status" className="text-xs text-accent">{runLabel}</span>}
     </div>
-    {!enabled && <p className="text-[11px] leading-relaxed text-fog-500">{tr('With nightly runs off, Run now prepares previews only. Automatic applying needs both switches turned on.')}</p>}
-    {loading && <p className="text-[11px] text-fog-500">{tr('Loading…')}</p>}
-    {failed && <div className="flex flex-wrap items-center gap-2"><p role="alert" className="text-[11px] text-rose-300">{tr('Could not load cover title progress.')}</p>
+    {!enabled && <p className="text-xs leading-relaxed text-fog-500">{tr('With nightly runs off, Run now prepares previews only. Automatic applying needs both switches turned on.')}</p>}
+    {loading && <p className="text-xs text-fog-500">{tr('Loading…')}</p>}
+    {failed && <div className="flex flex-wrap items-center gap-2"><p role="alert" className="text-xs text-rose-300">{tr('Could not load cover title progress.')}</p>
       <button type="button" className="btn-key" onClick={onRefresh}>{tr('Try again')}</button></div>}
-    {problem && <p role="alert" className="text-[11px] text-rose-300">{problem === 'run' ? tr('Could not start cover title generation.') : tr('Could not stop cover title generation.')}</p>}
+    {problem && <p role="alert" className="text-xs text-rose-300">{problem === 'run' ? tr('Could not start cover title generation.') : tr('Could not stop cover title generation.')}</p>}
     {status && <>
-      <div className="space-y-1 text-[11px] leading-relaxed" data-cover-title-apply-state={applyState}>
+      <div className="space-y-1 text-xs leading-relaxed" data-cover-title-apply-state={applyState}>
         <p className={applyState === 'on' ? 'font-medium text-accent' : 'text-fog-300'}>{applyState === 'on' ? tr('Automatic applying is on')
           : applyState === 'waiting' ? tr('Automatic applying is waiting for title checks') : tr('Automatic applying is off')}</p>
         <p className="text-fog-500">{tr('Previews that do not pass the title and image checks stay for review.')}</p>
       </div>
-      <div className="space-y-1 break-words text-[11px] leading-relaxed text-fog-500" data-cover-title-schedule>
+      <div className="space-y-1 break-words text-xs leading-relaxed text-fog-500" data-cover-title-schedule>
         <p>{enabled ? tr('Every night at {time} ({zone}).', { time: String(status.schedule.hour).padStart(2, '0') + ':00', zone: status.schedule.timezone }) : tr('Nightly runs are off.')}</p>
         {enabled && Number.isFinite(next) && <p>{tr('Next nightly run: {time}', { time: untilText(next - Date.now()) })}</p>}
       </div>
@@ -95,7 +95,7 @@ export function CoverTitleBatchProgress({ enabled, status, loading = false, fail
           <span>{run.origin === 'nightly' ? tr('Nightly run') : tr('Manual run')} · {run.status === 'running' ? runLabel : run.status === 'completed' ? tr('Completed') : run.status === 'cancelled' ? tr('Cancelled') : tr('Failed')}</span>
           <span className="tabular-nums" data-cover-title-finished>{tr('Finished: {done} of {total}', { done: coverTitleBatchFinished(run), total: run.counts.total })}</span>
         </div>
-        <p className="text-[11px] text-fog-500">{tr('Last started: {time}', { time: relativeTime(run.startedAt) })}</p>
+        <p className="text-xs text-fog-500">{tr('Last started: {time}', { time: relativeTime(run.startedAt) })}</p>
         <dl className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-4">
           <Count name="pending" label={tr('Queued')} value={run.counts.pending} />
           <Count name="processing" label={tr('Creating')} value={run.counts.processing} />
@@ -110,46 +110,46 @@ export function CoverTitleBatchProgress({ enabled, status, loading = false, fail
       </div>}
       {run && status.online && <div className="space-y-2 border-t border-ink-800 pt-3" data-cover-title-online>
         <p className="text-xs font-semibold text-fog-200">{tr('Online artwork checks')}</p>
-        <p className="text-[11px] leading-relaxed text-fog-500">{tr('Online artwork is checked before cover extraction when a checked manga link and online lookups are available.')}</p>
+        <p className="text-xs leading-relaxed text-fog-500">{tr('Online artwork is checked before cover extraction when a checked manga link and online lookups are available.')}</p>
         <dl className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-3">
           <Diagnostic name="waitingOnline" label={tr('Waiting for online artwork')} value={status.online.waitingOnline} />
           <Diagnostic name="needsLink" label={tr('Needs a manga link')} value={status.online.needsLink} />
           <Diagnostic name="optedOut" label={tr('Online lookups off')} value={status.online.optedOut} />
         </dl>
-        {status.online.waitingOnline > 0 && <p className="text-[11px] leading-relaxed text-fog-500">{tr('Waiting titles stay queued until their online artwork search can finish.')}</p>}
-        {status.online.waitingOnline > 0 && Number.isFinite(nextOnline) && <p className="text-[11px] text-fog-500">{tr('Next attempt: {time}', { time: untilText(nextOnline - Date.now()) })}</p>}
-        <p className="text-[11px] leading-relaxed text-fog-500">{tr('Manga without a checked link or with online lookups off can still get cover previews.')}</p>
-        <p className="text-[11px] text-fog-500">{tr('These counts can overlap.')}</p>
+        {status.online.waitingOnline > 0 && <p className="text-xs leading-relaxed text-fog-500">{tr('Waiting titles stay queued until their online artwork search can finish.')}</p>}
+        {status.online.waitingOnline > 0 && Number.isFinite(nextOnline) && <p className="text-xs text-fog-500">{tr('Next attempt: {time}', { time: untilText(nextOnline - Date.now()) })}</p>}
+        <p className="text-xs leading-relaxed text-fog-500">{tr('Manga without a checked link or with online lookups off can still get cover previews.')}</p>
+        <p className="text-xs text-fog-500">{tr('These counts can overlap.')}</p>
       </div>}
       {status.reviewCount > 0 && <div className="space-y-2 border-t border-ink-800 pt-3" data-cover-title-review-list>
         <p className="text-xs font-semibold text-fog-200">{tr('Previews to review')}: {status.reviewCount}</p>
         {reviewReasons.length > 0 && <div className="space-y-2" data-cover-title-review-reasons>
-          <p className="text-[11px] font-medium text-fog-300">{tr('Why previews need review')}</p>
+          <p className="text-xs font-medium text-fog-300">{tr('Why previews need review')}</p>
           <dl className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-3">{reviewReasons.map((reason) =>
             <Diagnostic key={reason.code} name={reason.code} label={reviewReasonLabel(reason.code)} value={reason.count} review />)}</dl>
-          <p className="text-[11px] text-fog-500">{tr('These counts can overlap.')}</p>
+          <p className="text-xs text-fog-500">{tr('These counts can overlap.')}</p>
         </div>}
         <ul className="space-y-2">{status.reviewSeries.map((item) => <li key={item.jobId} className="flex min-w-0 items-center justify-between gap-3">
           <span className="min-w-0 break-words text-xs text-fog-300">{item.title}</span>
           <button type="button" className="btn-key shrink-0 disabled:opacity-50" data-cover-title-review={item.jobId} disabled={!!reviewing}
             onClick={(event) => onReview(item, event.currentTarget)}>{reviewing === item.jobId ? tr('Loading…') : tr('Review')}</button>
         </li>)}</ul>
-        {status.reviewCount > status.reviewSeries.length && <p className="text-[11px] text-fog-500">{status.reviewSeries.length === 1
+        {status.reviewCount > status.reviewSeries.length && <p className="text-xs text-fog-500">{status.reviewSeries.length === 1
           ? tr('Showing the latest 1 preview.') : tr('Showing the latest {n} previews.', { n: status.reviewSeries.length })}</p>}
-        <p className="text-[11px] leading-relaxed text-fog-500">{tr('Previews are kept for {days} days. Open a manga’s Art settings and choose Extract from cover to review or fine-tune its title.', { days: status.retentionDays })}</p>
+        <p className="text-xs leading-relaxed text-fog-500">{tr('Previews are kept for {days} days. Open a manga’s Art settings and choose Extract from cover to review or fine-tune its title.', { days: status.retentionDays })}</p>
       </div>}
     </>}
-    {reviewError && <p role="alert" className="text-[11px] text-rose-300">{tr('Could not open this title preview. Try again.')}</p>}
+    {reviewError && <p role="alert" className="text-xs text-rose-300">{tr('Could not open this title preview. Try again.')}</p>}
   </div>;
 }
 
 function Count({ name, label, value }: { name: string; label: string; value: number }) {
-  return <div data-cover-title-count={name}><dt className="text-[11px] text-fog-500">{label}</dt><dd className="mt-0.5 text-base font-semibold tabular-nums text-fog-200">{value}</dd></div>;
+  return <div data-cover-title-count={name}><dt className="text-xs text-fog-500">{label}</dt><dd className="mt-0.5 text-base font-semibold tabular-nums text-fog-200">{value}</dd></div>;
 }
 
 function Diagnostic({ name, label, value, review = false }: { name: string; label: string; value: number; review?: boolean }) {
   return <div data-cover-title-online-count={review ? undefined : name} data-cover-title-review-reason={review ? name : undefined}>
-    <dt className="break-words text-[11px] text-fog-500">{label}</dt><dd className="mt-0.5 text-sm font-semibold tabular-nums text-fog-200">{value}</dd>
+    <dt className="break-words text-xs text-fog-500">{label}</dt><dd className="mt-0.5 text-sm font-semibold tabular-nums text-fog-200">{value}</dd>
   </div>;
 }
 

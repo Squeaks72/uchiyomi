@@ -1,13 +1,21 @@
 import { sharedActivitySql } from '../lib/contentScope';
+import { chosenVersion } from '../lib/bookVersionsRead';
+import { numKey } from '../lib/postingOrder';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { q, one } from '../lib/db';
 import { cleanLibraryReader } from '../lib/libraryReader';
 import { junkPagesFor, setPageOverride } from '../lib/junkPages';
+import { panelsFor } from '../lib/panelJob';
 import { spreadsFor } from '../lib/spreadMeasure';
 import { marksFor, marksJson, setMark } from '../lib/spreadMarks';
 import { komgaImage } from '../lib/komga';
 import { otherTitlesFor } from '../lib/otherTitles';
+import { similarFacets, similarFor, MAX_SELECTED } from '../lib/anilistSimilar';
+import { searchAniListPicks } from '../lib/anilist';
+import { adultOk } from '../lib/anilistRelated';
+import { linkSeriesWith } from '../lib/trackers';
+import { logAudit } from '../lib/audit';
 import { content as komga, NATIVE_PROGRESS, OWNED } from '../lib/backend';
 import { UnsupportedFilter, owned } from '../lib/ownedCatalog';
 import { cleanDescription } from '../lib/htmlText';
@@ -42,14 +50,20 @@ import { cleanSourceOrder } from '../lib/sourcePrefs';
 import { editionInfo } from '../lib/editions';
 import { effectiveLang, seriesLanguage } from '../lib/seriesLang';
 import { copyLang, languageRulesFor, type LanguageRules } from '../lib/copyLanguage';
-import { chapterFileRel } from '../lib/downloader';
+import { isOwnFile } from '../lib/chapterFile';
 import { DL_ROOT, LIBRARY_ROOT, lastScanFailure, lastScanReport, scanProgress, scanRunning } from '../lib/library';
 import { noticeBook, noticeListed, noticesShortOnly } from '../lib/noticeChapters';
 import { noticeTypes, hiddenCount } from '../lib/noticeSettings';
-import { heldRecs, relatedFor } from '../lib/anilistRelated';
+import { heldRecs, relatedFor, novelsFor } from '../lib/anilistRelated';
+import { findNovelSeries, novelKey, searchNovelSeries } from '../lib/bookorbitSync';
 import { seriesGaps } from '../lib/seriesGaps';
 import { favoriteOrder } from '../lib/favorites';
+import { followedIds } from '../lib/follow';
+import { runSweep } from '../lib/updater';
 import { join } from 'node:path';
+import { refreshVolumes, setManual, volumesFor } from '../lib/volumes';
+import { setWaitsForVolumes, waitsForVolumes } from '../lib/volumes/watch';
+import { parseManual } from '../lib/volumes/units';
 
 
 
@@ -230,10 +244,15 @@ export default async function catalogRoutes(app: FastifyInstance) {
       `SELECT e.series_id FROM reading_events e LEFT JOIN lib_series s ON s.id=e.series_id WHERE e.origin='web' AND ${sharedActivitySql('s','e')} AND e.created_at > now() - interval '14 days'
        GROUP BY series_id ORDER BY count(*) DESC LIMIT 60`,
     );
+    // 2026-12-02: how many people read in the window, so Home can leave "Top 10 in your library" out in a small household
+    // -- with one or two readers it is Keep reading again. A count, never who.
+    const readers = (await one<{ n: number }>(
+      `SELECT count(DISTINCT e.user_id)::int AS n FROM reading_events e LEFT JOIN lib_series s ON s.id=e.series_id
+        WHERE e.origin='web' AND ${sharedActivitySql('s','e')} AND e.created_at > now() - interval '14 days'`).catch(() => null))?.n ?? 0;
     const ok = await browsableIds(rows.map((r) => r.series_id), vc(req));
     const ids = rows.map((r) => r.series_id).filter((id) => ok.has(id)).slice(0, 12);
     const series = (await Promise.all(ids.map((id) => komga.series(vc(req), id).catch(() => null)))).filter(Boolean) as any[];
-    return { content: await enrichSeries(req, series) };
+    return { content: await enrichSeries(req, series), readers };
   });
 
   // Weekly reading leaderboard across accounts.
@@ -284,6 +303,88 @@ export default async function catalogRoutes(app: FastifyInstance) {
     // next request either way. A failed lookup is retried by the title-art worker, so nothing is lost here.
     void queueTitleLogos(picks.map((s) => s.id)).catch(() => undefined);
     return { content: await enrichSeries(req, picks) };
+  });
+
+  // The Home banner, built to the reader's own settings (web lib/heroSlides.ts, the gear on the banner). Four kinds of slide,
+  // in the order asked for: `new` -- the next chapter of a series they read a lot, released lately and not yet started (the
+  // banner that says "Chapter 1198 is out"); `continue` -- a chapter part-way through; `picks` -- the daily taste picks
+  // (/api/featured); `recent` -- newly added to the library. `new` is ranked by how many chapters the reader has finished in the
+  // series, so what they read most speaks first. A chapter slide carries the chapter, so the button opens it, not the series.
+  app.get('/api/hero', async (req) => {
+    const uid = userIdOf(req);
+    const KINDS = ['new', 'continue', 'picks', 'recent'] as const;
+    type Kind = (typeof KINDS)[number];
+    const qs = (req.query ?? {}) as { sources?: string; count?: string };
+    const asked = String(qs.sources ?? 'new,continue,picks').split(',').map((k) => k.trim());
+    const kinds = [...new Set(asked)].filter((k): k is Kind => (KINDS as readonly string[]).includes(k)).slice(0, KINDS.length);
+    if (!kinds.length) kinds.push('picks');
+    const count = Math.max(2, Math.min(12, Math.round(Number(qs.count)) || 7));
+    const FRESH_MS = 21 * 86_400_000;
+    const chapterOf = (b: any) => ({
+      id: b.id as string, number: b.number as number, label: (b.metadata?.number ?? String(b.number)) as string,
+      name: (b.chapterName ?? null) as string | null, releasedAt: (b.metadata?.releaseDate ?? null) as string | null,
+      page: (b.readProgress?.page ?? 0) as number, pages: (b.media?.pagesCount ?? 0) as number,
+    });
+
+    let deck: any[] = [];
+    if (kinds.includes('new') || kinds.includes('continue')) {
+      const picks = await onDeckPicks(uid, vc(req), { window: 'recent', limit: 40 }).catch(() => [] as DeckPick[]);
+      const books = (await Promise.all(picks.map((r) => komga.book(vc(req), r.bookId).catch(() => null)))).filter((b) => b && !b.pruned) as any[];
+      deck = overlay(books, await userProgress(uid, books.map((b) => b.id)));
+    }
+    const resolveSeries = async (ids: string[]) => new Map(
+      (await Promise.all(ids.map((id) => komga.series(vc(req), id).catch(() => null)))).filter(Boolean).map((s: any) => [s.id as string, s]));
+
+    const cand: Record<Kind, { id: string; chapter?: ReturnType<typeof chapterOf> }[]> = { new: [], continue: [], picks: [], recent: [] };
+    if (kinds.includes('new')) {
+      const ids = [...new Set(deck.map((b) => b.seriesId as string))];
+      const reads = ids.length ? await q<{ series_id: string; n: number }>(
+        'SELECT series_id, count(*)::int AS n FROM read_progress WHERE user_id = $1 AND completed AND series_id = ANY($2) GROUP BY series_id', [uid, ids]).catch(() => []) : [];
+      const readN = new Map(reads.map((r) => [r.series_id, r.n]));
+      const now = Date.now();
+      cand.new = deck
+        .filter((b) => !(b.readProgress?.page > 0) && b.metadata?.releaseDate && now - Date.parse(b.metadata.releaseDate) < FRESH_MS)
+        .sort((a, b) => (readN.get(b.seriesId) ?? 0) - (readN.get(a.seriesId) ?? 0) || Date.parse(b.metadata.releaseDate) - Date.parse(a.metadata.releaseDate))
+        .map((b) => ({ id: b.seriesId as string, chapter: chapterOf(b) }));
+    }
+    if (kinds.includes('continue')) {
+      cand.continue = deck.filter((b) => b.readProgress?.page > 0 && !b.readProgress?.completed).map((b) => ({ id: b.seriesId as string, chapter: chapterOf(b) }));
+    }
+    if (kinds.includes('picks')) {
+      const today = new Date().toISOString().slice(0, 10);
+      const [taste, updated] = await Promise.all([tasteRecs(req), komga.seriesUpdated(vc(req), 0, 20).catch(() => ({ content: [] as any[] }))]);
+      const seen = new Set<string>(); const merged: any[] = [];
+      for (const s of [...taste, ...((updated as any).content ?? [])]) if (s && !seen.has(s.id)) { seen.add(s.id); merged.push(s); }
+      const h = (str: string) => { let x = 0; for (let i = 0; i < str.length; i++) x = (x * 131 + str.charCodeAt(i)) >>> 0; return x; };
+      merged.sort((a, b) => h(a.id + today) - h(b.id + today));
+      cand.picks = merged.map((s) => ({ id: s.id as string }));
+    }
+    if (kinds.includes('recent')) {
+      cand.recent = (((await komga.seriesNew(vc(req), 0, 12).catch(() => ({ content: [] }))) as any).content ?? []).map((s: any) => ({ id: s.id as string }));
+    }
+
+    // Each kind gets an equal share, in the order asked; what a kind cannot fill is made up from the others, in that order.
+    const quota = Math.ceil(count / kinds.length);
+    const taken = new Set<string>();
+    const out: { kind: Kind; id: string; chapter?: ReturnType<typeof chapterOf> }[] = [];
+    const take = (k: Kind, limit: number) => {
+      for (const c of cand[k]) { if (out.length >= count || limit <= 0) break; if (taken.has(c.id)) continue; taken.add(c.id); out.push({ kind: k, id: c.id, chapter: c.chapter }); limit--; }
+    };
+    for (const k of kinds) take(k, quota);
+    for (const k of kinds) take(k, count);
+
+    // The slides in the order this account last read each series, newest first (2026-11-18): the series being read now leads, whatever
+    // kind of slide it is. Never-read series keep their place after them.
+    const lastRead = new Map((await q<{ series_id: string; at: Date }>(
+      'SELECT series_id, max(updated_at) AS at FROM read_progress WHERE user_id = $1 AND series_id = ANY($2) GROUP BY series_id',
+      [uid, out.map((o) => o.id)]).catch(() => [])).map((r) => [r.series_id, new Date(r.at).getTime()]));
+    out.sort((a, b) => (lastRead.get(b.id) ?? -1) - (lastRead.get(a.id) ?? -1));
+    const bySeries = await resolveSeries(out.map((o) => o.id));
+    const rows = out.filter((o) => bySeries.has(o.id));
+    const enriched = await enrichSeries(req, rows.map((o) => bySeries.get(o.id)));
+    void warmHeroBackdrops(rows.map((o) => o.id));
+    await queueTitleLogos(rows.map((o) => o.id));
+    return { content: rows.map((o, i) => ({ kind: o.kind, series: enriched[i], chapter: o.chapter ?? null })) };
   });
 
   app.post('/api/refresh', async (req) => {
@@ -381,6 +482,10 @@ export default async function catalogRoutes(app: FastifyInstance) {
 
   app.get('/api/home', async (req) => {
     const uid = userIdOf(req);
+    // `?deck=strict` (2026-12-02, the web's Keep reading): only series really being read -- at least two pages into the
+    // chapter it opens at, or a chapter of the series finished. A series opened once and left on page 1 drops out (it is
+    // still in History). Opt-in: kouchiyomi reads `onDeck` as it always was.
+    const strictDeck = (req.query as { deck?: string } | undefined)?.deck === 'strict';
     const admin = NATIVE_PROGRESS && actsAsAdmin(req);
     // The part-way-through pick is a read_progress row, which survives a prune by design, so the resolved book is checked
     // as well: Continue Reading must never hand someone a chapter with no pages.
@@ -412,7 +517,7 @@ export default async function catalogRoutes(app: FastifyInstance) {
       })
       .catch(() => []);
 
-    const [onDeck, updated, fresh, popular, pickUp, gems] = await Promise.all([
+    const [onDeckAll, updated, fresh, popular, pickUp, gems] = await Promise.all([
       onDeckP,
       komga.seriesUpdated(vc(req), 0, 20).catch(() => ({ content: [] })),
       komga.seriesNew(vc(req), 0, 20).catch(() => ({ content: [] })),
@@ -422,6 +527,14 @@ export default async function catalogRoutes(app: FastifyInstance) {
       // v0.61.0, Hidden gems (lib/ownedCatalog.ts seriesGems).
       komga.seriesGems(vc(req), 0, 20).catch(() => ({ content: [] })),
     ]);
+
+    let onDeck = onDeckAll;
+    if (strictDeck && onDeck.length) {
+      const finished = new Set((await q<{ series_id: string }>(
+        `SELECT DISTINCT series_id FROM read_progress WHERE user_id = $1 AND series_id = ANY($2) AND completed AND NOT ${noticeBook('book_id')}`,
+        [uid, [...new Set(onDeck.map((b: any) => b.seriesId))]]).catch(() => [])).map((r) => r.series_id));
+      onDeck = onDeck.filter((b: any) => finished.has(b.seriesId) || (!!b.readProgress && !b.readProgress.completed && Number(b.readProgress.page) >= 2));
+    }
 
     // Which device each in-progress book was last read on. Reading progress is already shared across devices;
     // this just says where you left it, so picking up on another screen doesn't feel like guesswork.
@@ -454,25 +567,26 @@ export default async function catalogRoutes(app: FastifyInstance) {
     const favIds = favAll.filter((id) => favShown.has(id)).slice(0, 20);
     const favorites = ((await Promise.all(favIds.map((id) => komga.series(vc(req), id).catch(() => null)))).filter(Boolean)) as any[];
 
-    // updates badge: favorites with new chapters since last seen (self-heal missing baselines). Counted in every
-    // chapter row, hidden notices included (lib/enrich.ts seenCounts), on both sides.
-    const seenMap = await seriesSeen(uid, favorites.map((s) => s.id));
-    const counts = await seenCounts(favorites);
-    const since = await newSinceSeen(seenMap, counts);
-    let updatesCount = 0;
-    for (const s of favorites) {
-      if (seenMap.has(s.id)) {
-        if ((since.get(s.id) ?? 0) > 0) updatesCount++;
-      } else {
-        await q(`INSERT INTO series_seen (user_id, series_id, seen_books_count) VALUES ($1, $2, $3) ON CONFLICT (user_id, series_id) DO NOTHING`, [uid, s.id, counts.get(s.id) ?? 0]);
-      }
-    }
+    // 2026-12-02, Home's "New in series you follow" (the `newEpisodes` rail, library-wide by file date before): the
+    // followed series (lib/follow.ts) with a chapter in the last 30 days, newest chapter first, at most 20.
+    const followAll = await followedIds(uid).catch(() => [] as string[]);
+    const followShown = await browsableIds(followAll, vc(req));
+    const followedNewRows = followShown.size ? await q<{ series_id: string }>(
+      `SELECT series_id FROM lib_books WHERE series_id = ANY($1) AND NOT ${noticeBook('lib_books.id')} AND pruned_at IS NULL
+        GROUP BY series_id HAVING max(COALESCE(published_at, to_timestamp(mtime / 1000.0))) > now() - interval '30 days'
+        ORDER BY max(COALESCE(published_at, to_timestamp(mtime / 1000.0))) DESC LIMIT 20`, [[...followShown]]).catch(() => []) : [];
+    const followedNew = ((await Promise.all(followedNewRows.map((r) => komga.series(vc(req), r.series_id).catch(() => null)))).filter(Boolean)) as any[];
+
+    // The bell's count: the same answer as GET /api/updates (followedFresh above), every followed series counted. It
+    // counted the first 20 favourites only (the rail's), so a phone's bell and a computer's disagreed.
+    const updatesCount = (await followedFresh(req, uid).catch(() => [])).length;
 
     return {
       onDeck,
       updated: await enrichSeries(req, (updated as any).content ?? []),
       new: await enrichSeries(req, (fresh as any).content ?? []),
       favorites: await enrichSeries(req, favorites),
+      followedNew: await enrichSeries(req, followedNew),
       popular: await enrichSeries(req, (popular as any).content ?? []),
       // v0.61.0: Home draws each only when it has something in it.
       pickUp,
@@ -613,28 +727,41 @@ export default async function catalogRoutes(app: FastifyInstance) {
     return out;
   });
 
-  // Updates feed: favorited series that gained chapters since you last opened them.
-  app.get('/api/updates', async (req) => {
-    const uid = userIdOf(req);
-    const favRows = (await q<{ series_id: string }>('SELECT series_id FROM favorites WHERE user_id = $1', [uid])).map((r) => r.series_id);
-    // Favourites are ids from another table, so they inherit nothing: filter them before resolving.
-    const shown = await browsableIds(favRows, vc(req));
-    const favIds = favRows.filter((id) => shown.has(id));
-    const favSeries = ((await Promise.all(favIds.map((id) => komga.series(vc(req), id).catch(() => null)))).filter(Boolean)) as any[];
-    const seenMap = await seriesSeen(uid, favSeries.map((s) => s.id));
+  /**
+   * The series this reader follows that gained chapters since they last looked (or cleared Updates), each with how many:
+   * the Updates list (GET /api/updates) and the bell's count on every screen (GET /api/home `updatesCount`) -- one
+   * answer for both (2026-12-02: the phone's bell counted the first 20 favourites only). Followed = favourites and
+   * subscriptions together (lib/follow.ts), so a series subscribed to before Follow existed is not left out. A series
+   * seen for the first time is baselined at its current count, so its back catalogue is not "new".
+   */
+  const followedFresh = async (req: FastifyRequest, uid: string): Promise<{ series: any; newCount: number }[]> => {
+    const ids = await followedIds(uid);
+    // Followed ids come from other tables, so they inherit nothing: filter them before resolving.
+    const shown = await browsableIds(ids, vc(req));
+    const list = ((await Promise.all(ids.filter((id) => shown.has(id)).map((id) => komga.series(vc(req), id).catch(() => null)))).filter(Boolean)) as any[];
+    const seenMap = await seriesSeen(uid, list.map((s) => s.id));
     // Counted in every chapter row, hidden notices included, on both sides (lib/enrich.ts seenCounts): a notice
     // switch must neither swallow a favourite's next chapters nor announce its old notices as new.
-    const counts = await seenCounts(favSeries);
+    const counts = await seenCounts(list);
     const fresh = await newSinceSeen(seenMap, counts);
     const out: { series: any; newCount: number }[] = [];
-    for (const s of favSeries) {
+    for (const s of list) {
       if (!seenMap.has(s.id)) {
         await q(`INSERT INTO series_seen (user_id, series_id, seen_books_count) VALUES ($1, $2, $3) ON CONFLICT (user_id, series_id) DO NOTHING`, [uid, s.id, counts.get(s.id) ?? 0]);
         continue;
       }
       const newCount = fresh.get(s.id) ?? 0;
-      if (newCount > 0) out.push({ series: (await enrichSeries(req, [s]))[0], newCount });
+      if (newCount > 0) out.push({ series: s, newCount });
     }
+    return out;
+  };
+
+  // Updates feed: followed series that gained chapters since you last opened them (or pressed Clear).
+  app.get('/api/updates', async (req) => {
+    const uid = userIdOf(req);
+    const fresh = await followedFresh(req, uid);
+    const enriched = await enrichSeries(req, fresh.map((o) => o.series));
+    const out: { series: any; newCount: number }[] = fresh.map((o, i) => ({ series: enriched[i], newCount: o.newCount }));
     // newest chapter date per series: source release date when stamped, else the file's mtime
     if (out.length) {
       const latest = await q<{ series_id: string; latest: string }>(
@@ -649,12 +776,14 @@ export default async function catalogRoutes(app: FastifyInstance) {
     return { content: out };
   });
 
+  // Updates' Clear (2026-12-02; "Mark all read" before, which it never did): every followed series' count starts again
+  // from now. No chapter is marked read.
   app.post('/api/updates/seen', async (req) => {
     const uid = userIdOf(req);
-    const favIds = (await q<{ series_id: string }>('SELECT series_id FROM favorites WHERE user_id = $1', [uid])).map((r) => r.series_id);
-    const favSeries = ((await Promise.all(favIds.map((id) => komga.series(vc(req), id).catch(() => null)))).filter(Boolean)) as any[];
-    const counts = await seenCounts(favSeries);
-    for (const s of favSeries) {
+    const ids = await followedIds(uid);
+    const list = ((await Promise.all(ids.map((id) => komga.series(vc(req), id).catch(() => null)))).filter(Boolean)) as any[];
+    const counts = await seenCounts(list);
+    for (const s of list) {
       await q(
         `INSERT INTO series_seen (user_id, series_id, seen_books_count) VALUES ($1, $2, $3)
          ON CONFLICT (user_id, series_id) DO UPDATE SET seen_books_count = EXCLUDED.seen_books_count, seen_at = now()`,
@@ -662,6 +791,23 @@ export default async function catalogRoutes(app: FastifyInstance) {
       );
     }
     return { ok: true };
+  });
+
+  /**
+   * Updates' "Check for new chapters" (2026-12-02). It rescanned the disk (POST /api/refresh) while the series page's key
+   * of the same name asks the sources. Now, for an admin, it starts the updater's sweep over followed series -- the
+   * existing favourites sweep (lib/updater.ts runSweep onlyFavorites, what Admin's "Update favourites" runs): every
+   * household member's favourites, one source at a time with the sweep's own politeness, its progress and Cancel on the
+   * run's card in Server downloads -- and answers at once rather than holding the request for the whole sweep. 409 while a
+   * sweep or a repair already runs. A member may not make the server ask sources, so the web offers them "Rescan
+   * library" (POST /api/refresh) instead and this answers 403.
+   */
+  app.post('/api/updates/check', async (req, reply) => {
+    if (!actsAsAdmin(req)) return reply.code(403).send({ error: 'forbidden' });
+    const run = runSweep({ onlyFavorites: true, by: userIdOf(req) }, app.log);
+    if (!run) return reply.code(409).send({ error: 'busy', message: 'A chapter sweep or a library repair is already running.' });
+    void run.catch(() => {});
+    return { started: true };
   });
 
   /**
@@ -749,6 +895,104 @@ export default async function catalogRoutes(app: FastifyInstance) {
   });
 
   /**
+   * Find similar (fork, lib/anilistSimilar.ts): the genres and strongest non-spoiler tags of this series' AniList entry,
+   * for the chips of the series page's "Find similar" panel. `{lookups, genres, tags: [{name, rank}]}`; `lookups: false`
+   * as for /related. Asks AniList once per series a day (kept). A 404 for a series this viewer may not open.
+   */
+  app.get('/api/series/:id/similar/facets', async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const s = (await komga.series(vc(req), id)) as any;
+    if (!OWNED) return { lookups: false, genres: [], tags: [] };
+    try {
+      const r = await similarFacets(id, Array.isArray(s?.metadata?.genres) ? s.metadata.genres : []);
+      return { lookups: r.lookups, genres: r.facets?.genres ?? [], tags: r.facets?.tags ?? [] };
+    } catch { return reply.code(503).send({ error: 'AniList is busy; try again in a moment' }); }
+  });
+
+  /**
+   * Find similar (fork): series like this one that share at least `min` of the chosen `genres` and `tags` (comma-separated
+   * names from /similar/facets; names the series does not carry are ignored). `{lookups, busy?, partial?, total, content:
+   * [{anilistId, matched, hits, score, series?, outside?}]}`: a held series is `series` (enriched like every rail) when this
+   * viewer may list it and left out otherwise, one the server does not hold is `outside` as in /related, 18+ entries as
+   * there. Asks AniList (pools kept six hours), unlike the rest of the page; `busy` when its quota has no room.
+   */
+  app.get('/api/series/:id/similar/search', async (req) => {
+    const { id } = req.params as { id: string };
+    const s = (await komga.series(vc(req), id)) as any;
+    if (!OWNED) return { lookups: false, total: 0, content: [] };
+    const qs = req.query as Record<string, unknown>;
+    const list = (v: unknown) => (typeof v === 'string' ? v.split(',').map((x) => x.trim()).filter((x) => x && x.length <= 60).slice(0, MAX_SELECTED) : []);
+    const min = Math.max(1, Math.min(MAX_SELECTED * 2, parseInt(String(qs.min ?? '1'), 10) || 1));
+    const r = await similarFor(id, { genres: list(qs.genres), tags: list(qs.tags) }, min, vc(req),
+      Array.isArray(s?.metadata?.genres) ? s.metadata.genres : []);
+    const heldIds = r.content.flatMap((e) => (e.seriesId ? [e.seriesId] : []));
+    const found = (await Promise.all(heldIds.map((x) => komga.series(vc(req), x).catch(() => null)))).filter(Boolean) as any[];
+    const byId = new Map((await enrichSeries(req, found)).map((x: any) => [x.id, x]));
+    const content = r.content.flatMap(({ seriesId, ...e }) => {
+      if (!seriesId) return [e];
+      const series = byId.get(seriesId);
+      return series ? [{ ...e, series }] : [];
+    });
+    return { ...r, content };
+  });
+
+  /**
+   * Link a series to its AniList entry by hand (fork; admin). A series with no link has nothing to find similar series
+   * from (and no related works, scores or progress sync): automatic matching leaves a title it is not sure of alone.
+   * `GET .../anilist/search?q=` lists AniList manga for a name (default: the series' title), 18+ ones only for a viewer who
+   * may see them; `PUT .../anilist-link {anilistId, title?}` records the choice as a person's, which automatic matching
+   * never overwrites. 409 for a series in a library whose AniList lookups are off (the link would never be used).
+   */
+  app.get('/api/series/:id/anilist/search', async (req, reply) => {
+    const { id } = req.params as { id: string };
+    if (!actsAsAdmin(req)) return reply.code(403).send({ error: 'forbidden' });
+    const s = (await komga.series(vc(req), id)) as any;
+    const text = String((req.query as any)?.q ?? '').trim().slice(0, 120) || String(s?.metadata?.title ?? s?.name ?? '').slice(0, 120);
+    if (!text) return { content: [] };
+    try {
+      const found = await searchAniListPicks(text);
+      return {
+        content: found.filter((m) => adultOk(m, vc(req))).map((m) => ({
+          anilistId: m.id, title: m.title, altTitle: m.titles.find((t) => t !== m.title) ?? null, cover: m.cover,
+          format: m.format, status: m.status, score: m.score,
+        })),
+      };
+    } catch { return reply.code(503).send({ error: 'AniList is busy; try again in a moment' }); }
+  });
+
+  /** The AniList entry this series is linked to, if any: `{linked, anilistId, title, byPerson, lookups}` (fork). */
+  app.get('/api/series/:id/anilist-link', async (req) => {
+    const { id } = req.params as { id: string };
+    await komga.series(vc(req), id);
+    if (!OWNED) return { linked: false, anilistId: null, title: null, byPerson: false, lookups: false };
+    const r = await one<{ on: boolean; al: string | null; title: string | null; person: boolean | null }>(
+      `SELECT l.anilist_lookup AS "on", t.external_id AS al, t.title, (t.linked_by IS NOT NULL) AS person
+         FROM lib_series s JOIN libraries l ON l.id = s.library_id
+         LEFT JOIN series_trackers t ON t.series_id = s.id AND t.provider = 'anilist'
+        WHERE s.id = $1`, [id]);
+    const n = Number(r?.al);
+    return {
+      linked: Number.isSafeInteger(n) && n > 0, anilistId: Number.isSafeInteger(n) && n > 0 ? n : null,
+      title: r?.title ?? null, byPerson: !!r?.person, lookups: !!r?.on,
+    };
+  });
+
+  app.put('/api/series/:id/anilist-link', async (req, reply) => {
+    const { id } = req.params as { id: string };
+    if (!actsAsAdmin(req)) return reply.code(403).send({ error: 'forbidden' });
+    await komga.series(vc(req), id);
+    const body = z.object({ anilistId: z.number().int().positive().max(2_147_483_647), title: z.string().max(200).nullish() }).safeParse(req.body);
+    if (!body.success) return reply.code(400).send({ error: 'bad_request' });
+    const lib = await one<{ on: boolean }>(
+      'SELECT l.anilist_lookup AS "on" FROM lib_series s JOIN libraries l ON l.id = s.library_id WHERE s.id = $1', [id]);
+    if (!lib) return reply.code(404).send({ error: 'not_found' });
+    if (!lib.on) return reply.code(409).send({ error: 'lookups_off' });
+    await linkSeriesWith(q, id, body.data.anilistId, body.data.title ?? null, userIdOf(req));
+    await logAudit('series.anilist_link', { userId: userIdOf(req), detail: { seriesId: id, anilistId: body.data.anilistId }, req });
+    return { ok: true };
+  });
+
+  /**
    * What AniList relates this series to (v0.61.0, lib/anilistRelated.ts relatedFor): its sequels, prequels, main story,
    * side stories, spin-offs and alternative versions. A held one is the library's series, enriched like every rail, when
    * this viewer may list it -- and left out, never named, when they may not; one the server does not hold is AniList's
@@ -756,6 +1000,47 @@ export default async function catalogRoutes(app: FastifyInstance) {
    * library does not look things up on AniList, or with no checked link. Reads the table only: a page open never asks
    * AniList. Resolved through the series' own visibility first, so a series this viewer may not open is a 404.
    */
+  // The light novels of this series' story (AniList's source novel and adaptations of it), and the BookOrbit series that holds each, when
+  // BookOrbit is linked (Admin -> BookOrbit sync) and has it as an ebook: the Light novel card on the series page. Matched by title, and
+  // answered for ten minutes -- the BookOrbit read is a database query.
+  const novelCache = new Map<string, { at: number; v: unknown }>();
+  app.get('/api/series/:id/novels', async (req, reply) => {
+    const { id } = req.params as { id: string };
+    if (!(await seriesVisible(id, vc(req)))) return reply.code(404).send({ error: 'not_found' });
+    const ctx = vc(req);
+    const r = await novelsFor(id, ctx);
+    // Whether this viewer may be shown 18+ libraries of BookOrbit: no age cap, and 18+ surfacing on.
+    const adult = !ctx.hideAdultLibraries && ctx.maxAgeRating == null;
+    // What an admin attached by hand (series_novel_links): drawn whether or not AniList names a novel for this series.
+    const manualIds = (await q<{ bo_series_id: number }>('SELECT bo_series_id FROM series_novel_links WHERE series_id = $1 ORDER BY created_at', [id]).catch(() => [])).map((x) => x.bo_series_id);
+    const canEdit = actsAsAdmin(req);
+    if ((!r.lookups || !r.content.length) && !manualIds.length) {
+      // An admin may still attach one: say whether BookOrbit is linked at all.
+      return { lookups: r.lookups, bookorbit: canEdit ? (await searchNovelSeries({ ids: [], adult }))?.url ?? null : null, canEdit, content: [] };
+    }
+    const names = r.content.flatMap((n) => [...n.titles, ...n.synonyms.filter((s) => s.length >= 6)]);
+    const ck = `${adult ? 1 : 0}|${[...new Set(names.map(novelKey))].sort().join(',')}`;
+    const hit = novelCache.get(ck);
+    let found = hit && Date.now() - hit.at < 600_000 ? (hit.v as Awaited<ReturnType<typeof findNovelSeries>>) : undefined;
+    if (found === undefined) { found = await findNovelSeries(names, adult); novelCache.set(ck, { at: Date.now(), v: found }); if (novelCache.size > 200) novelCache.clear(); }
+    const manual = manualIds.length ? await searchNovelSeries({ ids: manualIds, adult }) : null;
+    const heldOf = (m: { id: number; name: string; volumes: number }) => ({ id: m.id, name: m.name, volumes: m.volumes, path: `/series/${m.id}` });
+    const usedManual = new Set<number>();
+    const content: Record<string, unknown>[] = r.content.map((n) => {
+      const keys = new Set([...n.titles, ...n.synonyms.filter((s) => s.length >= 6)].flatMap((t) => [novelKey(t), t.trim().toLowerCase()]));
+      const m = found?.series.find((s) => keys.has(s.key));
+      return { ...n, held: m ? heldOf(m) : null, manual: false };
+    });
+    // A hand-attached series is drawn as its own entry unless the title match found the same series already.
+    const autoHeld = new Set(content.map((c) => (c.held as { id: number } | null)?.id));
+    for (const m of manual?.series ?? []) {
+      if (autoHeld.has(m.id)) { const c = content.find((x) => (x.held as { id: number } | null)?.id === m.id); if (c) c.manual = true; continue; }
+      usedManual.add(m.id);
+      content.push({ anilistId: null, title: m.name, titles: [m.name], synonyms: [], cover: null, status: null, score: null, relation: null, held: heldOf(m), manual: true });
+    }
+    return { lookups: true, bookorbit: found?.url ?? manual?.url ?? null, canEdit, content };
+  });
+
   app.get('/api/series/:id/related', async (req) => {
     const { id } = req.params as { id: string };
     await komga.series(vc(req), id);
@@ -783,6 +1068,67 @@ export default async function catalogRoutes(app: FastifyInstance) {
     await komga.series(vc(req), id);
     if (!OWNED) return { titles: null };
     return { titles: await otherTitlesFor(id) };
+  });
+
+  // Fork: a series' volumes and arcs (lib/volumes) -- the series page's Volumes view, and the account's "wait for whole
+  // volumes" switch. Behind the same gate as the series: `komga.series` answers 404 for one this viewer cannot open.
+  // The admin's own text (`manual`) goes to admins only, as everything an admin edits here does.
+  app.get('/api/series/:id/volumes', async (req) => {
+    const { id } = req.params as { id: string };
+    await komga.series(vc(req), id);
+    if (!OWNED) return { source: 'none', page: null, volumes: [], arcs: [], manual: null, checkedAt: null, waiting: false };
+    const v = await volumesFor(id);
+    return { ...v, manual: actsAsAdmin(req) ? v.manual : null, waiting: await waitsForVolumes(userIdOf(req), id) };
+  });
+
+  app.put('/api/series/:id/volumes/wait', async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const p = z.object({ on: z.boolean() }).safeParse(req.body);
+    if (!p.success) return reply.code(400).send({ error: 'bad_request', message: 'Send { on: true } or { on: false }' });
+    await komga.series(vc(req), id);
+    if (!OWNED) return reply.code(404).send({ error: 'not_found' });
+    await setWaitsForVolumes(userIdOf(req), id, p.data.on);
+    return { waiting: p.data.on };
+  });
+
+  app.post('/api/series/:id/volumes/refresh', async (req, reply) => {
+    if (!actsAsAdmin(req)) return reply.code(403).send({ error: 'forbidden' });
+    const { id } = req.params as { id: string };
+    await komga.series(vc(req), id);
+    if (!OWNED) return reply.code(404).send({ error: 'not_found' });
+    const v = await refreshVolumes(id);
+    return { ...v, waiting: await waitsForVolumes(userIdOf(req), id) };
+  });
+
+  app.put('/api/series/:id/volumes/manual', async (req, reply) => {
+    if (!actsAsAdmin(req)) return reply.code(403).send({ error: 'forbidden' });
+    const { id } = req.params as { id: string };
+    const p = z.object({ text: z.string().max(50_000).nullable() }).safeParse(req.body);
+    if (!p.success) return reply.code(400).send({ error: 'bad_request', message: 'Send { text } or { text: null }' });
+    await komga.series(vc(req), id);
+    if (!OWNED) return reply.code(404).send({ error: 'not_found' });
+    const errors = parseManual(p.data.text).errors;
+    if (errors.length) return reply.code(400).send({ error: 'bad_lines', message: `Line ${errors.slice(0, 5).join(', ')} could not be read`, lines: errors });
+    const v = await setManual(id, p.data.text);
+    return { ...v, waiting: await waitsForVolumes(userIdOf(req), id) };
+  });
+
+  /**
+   * One chapter of a series by its number (the search box's "dandadan 213", 2026-11-18): the chapter on the server to read, if there is one,
+   * and whether a followed source lists the number at all. A whole number also finds its first part (213 -> 213.1) when 213 itself is
+   * not here. Hidden from a viewer who may not see the series, like every series route.
+   */
+  app.get('/api/series/:id/chapter', async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const n = Number((req.query as { n?: string }).n);
+    if (!Number.isFinite(n) || n < 0 || n > 1e6) return reply.code(400).send({ error: 'bad_request' });
+    if (!(await seriesVisible(id, vc(req)))) return reply.code(404).send({ error: 'not_found' });
+    const book = await one<{ id: string; number: number; title: string | null; chapter_name: string | null }>(
+      `SELECT id, number::float8 AS number, title, chapter_name FROM lib_books
+        WHERE series_id = $1 AND pruned_at IS NULL AND (number = $2::real OR (floor(number) = $2::real AND $2::real = floor($2::real)))
+        ORDER BY (number = $2::real) DESC, number, file LIMIT 1`, [id, n]);
+    const listed = !!(await one('SELECT 1 FROM series_listing WHERE series_id = $1 AND number = $2::real', [id, n]));
+    return { book: book ? { id: book.id, number: Number(book.number), chapterName: book.chapter_name } : null, listed };
   });
 
   app.get('/api/series/:id/books', async (req) => {
@@ -973,7 +1319,13 @@ export default async function catalogRoutes(app: FastifyInstance) {
       if (n === undefined) { n = getSource(sid)?.name ?? sid; names.set(sid, n); }
       return n;
     };
-    const series = await one<{ folder: string; source_id: string | null }>('SELECT folder, source_id FROM lib_series WHERE id = $1', [id]);
+    const series = await one<{ folder: string; source_id: string | null; colored_ref_source: string | null; colored_ref_listing: Array<{ sourceId: string; number: number; title: string | null; scanlator: string | null; groups: string[]; pages: number | null; publishedAt: string | null }> | null }>(
+      'SELECT folder, source_id, colored_ref_source, colored_ref_listing FROM lib_series WHERE id = $1', [id]);
+    // A colored edition that is its own title (lib/bookVersions.ts refreshColoredListing): its chapters as copies under the reserved key, so
+    // every chapter it has shows its colored version at once, downloaded or not. Keyed by number; the first listed per number.
+    const coloredBy = new Map<number, NonNullable<NonNullable<typeof series>['colored_ref_listing']>[number]>();
+    for (const c of series?.colored_ref_listing ?? []) { const k = numKey(c.number); if (!coloredBy.has(k)) coloredBy.set(k, c); }
+    const coloredName = series?.colored_ref_source ? `${getSource(series.colored_ref_source)?.name ?? series.colored_ref_source}` : '';
     const followed = [
       ...(series?.source_id ? [series.source_id] : []),
       ...(await q<{ source_id: string }>('SELECT source_id FROM series_sources WHERE series_id = $1', [id])).map((f) => f.source_id),
@@ -989,7 +1341,7 @@ export default async function catalogRoutes(app: FastifyInstance) {
       const bookIds: string[] = [];
       for (const b of books) {
         const number = Number(b.number);
-        if (b.number_end != null || b.root !== DL_ROOT || b.file !== chapterFileRel(series.folder, number) || !replaceable.has(number)) continue;
+        if (b.number_end != null || b.root !== DL_ROOT || !isOwnFile(b.file, series.folder, number) || !replaceable.has(number)) continue;
         const lang = otherLanguageOf({ lang: b.lang, source: b.source_id });
         if (!lang) continue;
         bookIds.push(b.id);
@@ -1021,9 +1373,15 @@ export default async function catalogRoutes(app: FastifyInstance) {
         // groupsAndVersions.int.test.ts shows no copy on disk.
         const stamped = (b: { source_chapter_id: string | null }) =>
           !!b.source_chapter_id && (r.copies ?? []).some((o) => o.sourceId === b.source_chapter_id);
+        const colored = coloredBy.get(numKey(number));
+        const coloredCopy = colored ? [{
+          key: `@colored:${colored.sourceId}`, source: '@colored', sourceName: coloredName, title: colored.title, groups: colored.groups ?? [],
+          scanlator: colored.scanlator, lang: null, otherLanguage: null, pages: colored.pages, publishedAt: colored.publishedAt,
+          chosen: false, blocked: false, onDisk: false,
+        }] : [];
         return {
           number,
-          copies: (r.copies ?? []).map((c) => {
+          copies: [...coloredCopy, ...(r.copies ?? []).map((c) => {
             // Reintroduce by dropping the status check: chapter 5 in groupsAndVersions.int.test.ts reads
             // chosen AND blocked on one copy, and the page shows both pills on a version nobody chose.
             const chosen = r.status !== 'blocked' && c.source === r.source_id && c.sourceId === r.chosen?.sourceId;
@@ -1059,7 +1417,7 @@ export default async function catalogRoutes(app: FastifyInstance) {
                   && (!namesDiffer(c) || !b.chapter_name || b.chapter_name === chapterName(titleOf(c), number))
                 : (b.source_id == null || b.source_id === c.source) && chosen),
             };
-          }),
+          })],
         };
       }),
     };
@@ -1074,6 +1432,9 @@ export default async function catalogRoutes(app: FastifyInstance) {
   app.get('/api/books/:id/pages', async (req, reply) => {
     const { id } = req.params as { id: string };
     const pages = await komga.bookPages(vc(req), id);
+    // Another source's copy (lib/bookVersionsRead.ts) is plain pages: junk marks, spread marks and joins, and panel boxes are the
+    // endorsed file's, and a copy with a different page count would take them on the wrong image.
+    if (await chosenVersion(userIdOf(req), id)) return pages;
     // `junk` rides along on the page list rather than being its own request, so the reader and the offline
     // download manifest -- which both read this route -- get it without either knowing the feature exists.
     // A chapter whose pages have not been hashed yet simply comes back with nothing flagged.
@@ -1081,8 +1442,11 @@ export default async function catalogRoutes(app: FastifyInstance) {
     // v0.89.0 (#262): the caller's own marks ride along the same way, `mark` on the first page of a pair (lib/spreadMarks.ts):
     // this account's word on where its spreads are, which the reader applies over the detector's joins below.
     const marks = Array.isArray(pages) ? await marksFor(userIdOf(req), id, pages.length).catch(() => new Map()) : new Map();
-    const listed = (junk.size || marks.size) && Array.isArray(pages)
-      ? pages.map((p: any) => ({ ...p, ...(junk.has(p.number) ? { junk: true } : {}), ...(marks.has(p.number) ? { mark: marks.get(p.number) } : {}) }))
+    // Panel detection (lib/panelJob.ts): where a page's panels are, and how large its lettering is, for Reader → Panel view. Only
+    // pages somebody found panels on -- a chapter nothing has run on comes back exactly as it did.
+    const panels = Array.isArray(pages) ? await panelsFor(id).catch(() => new Map<number, { boxes: number[][]; textH: number | null }>()) : new Map<number, { boxes: number[][]; textH: number | null }>();
+    const listed = (junk.size || marks.size || panels.size) && Array.isArray(pages)
+      ? pages.map((p: any) => ({ ...p, ...(junk.has(p.number) ? { junk: true } : {}), ...(marks.has(p.number) ? { mark: marks.get(p.number) } : {}), ...(panels.has(p.number) ? { panels: panels.get(p.number) } : {}) }))
       : pages;
     // #229, opt-in: a reader who turned Join split double pages on asks with ?spreads=1, and the pages a source cut from
     // one spread come back with `join` (which side the next page is on). Only READ here: a chapter not measured yet is
@@ -1096,6 +1460,8 @@ export default async function catalogRoutes(app: FastifyInstance) {
 
   // Mark or un-mark one page by hand. A person's call outranks the heuristic in both directions.
   app.put('/api/books/:id/pages/:n/junk', async (req, reply) => {
+    // The flag is shared by every account, so only an admin may set it (and a write-scoped API token of theirs is not enough).
+    if (!actsAsAdmin(req)) return reply.code(403).send({ error: 'forbidden' });
     const { id, n } = req.params as { id: string; n: string };
     const page = Number(n);
     const body = (req.body ?? {}) as { junk?: boolean | null };

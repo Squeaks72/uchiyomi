@@ -6,13 +6,15 @@ const cards = readFileSync(new URL('../components/cards.tsx', import.meta.url), 
 const page = readFileSync(new URL('../app/page.tsx', import.meta.url), 'utf8');
 const hidden = readFileSync(new URL('../components/KeepReadingHidden.tsx', import.meta.url), 'utf8');
 
-test('only the Keep reading card offers "Remove from Keep reading"', () => {
+test('Keep reading and Pick back up cards offer the hide menu, each in its own words', () => {
   assert.match(cards, /tr\('Remove from Keep reading'\)/);
   assert.match(cards, /\/api\/keep-reading\/\$\{encodeURIComponent\(book\.seriesId\)\}[\s\S]{0,80}hidden: true/);
-  // The menu is bound, and its ⋯ drawn, for Keep reading's card alone (Pick back up's has neither).
+  // The menu is bound, and its ⋯ drawn, for Home's two rails' cards (2026-12-02: Pick back up's too, which had none).
   assert.match(cards, /\{\.\.\.\(keepReading \? menu\.bind : \{\}\)\}/);
   assert.match(cards, /\{keepReading && <MoreKey /);
-  assert.equal((page.match(/<ContinueCard[^>]*keepReading/g) ?? []).length, 1, 'only the Keep reading row passes it');
+  assert.equal((page.match(/<ContinueCard[^>]*keepReading/g) ?? []).length, 2, 'Keep reading and Pick back up both pass it');
+  assert.match(page, /keepReading hideLabel=\{tr\('Remove from Pick back up'\)\}/, 'Pick back up\'s menu says Keep reading');
+  assert.match(cards, /label: hideLabel \?\? tr\('Remove from Keep reading'\)/);
 });
 
 test('Home keeps the Keep reading title and its Hidden key when everything is hidden, so one can be put back', () => {

@@ -62,8 +62,8 @@ export function useSeriesMenu(series: Series) {
       },
     },
     {
-      label: favourite ? tr('Remove from favourites') : tr('Favourite'), divider: true, disabled: offline,
-      onSelect: () => bulk('/api/favorites/bulk', { favorite: !favourite }, favourite ? tr('Removed from favourites') : tr('Added to favourites'), favourite ? tr('Could not remove this series from favourites.') : tr('Could not add this series to favourites.')),
+      label: favourite ? tr('Unfollow') : tr('Follow'), divider: true, disabled: offline,
+      onSelect: () => bulk('/api/favorites/bulk', { favorite: !favourite }, favourite ? tr('Unfollowed') : tr('Following'), favourite ? tr('Could not unfollow this series.') : tr('Could not follow this series.')),
     },
     { label: tr('Mark all read'), disabled: offline, onSelect: () => bulk('/api/library/bulk/read', { completed: true }, tr('Marked read'), tr('Could not mark this series as read.')) },
     { label: tr('Mark all unread'), disabled: offline, onSelect: () => bulk('/api/library/bulk/read', { completed: false }, tr('Marked unread'), tr('Could not mark this series as unread.')) },

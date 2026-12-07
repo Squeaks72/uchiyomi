@@ -133,7 +133,7 @@ function PickSpotlight({ pk, why, onPick, actionLabel }: { pk: Pick; why: CardWh
         {(pk.score != null || why.badge) && (
           <span className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-fog-300">
             {pk.score != null && <span className="font-semibold text-accent">{pk.score}%</span>}
-            {why.badge && <span className="rounded-md bg-ink-950/70 px-1.5 py-0.5 text-[10px] font-semibold text-fog-100">{why.badge}</span>}
+            {why.badge && <span className="rounded-md bg-ink-950/70 px-1.5 py-0.5 text-xs font-semibold text-fog-100">{why.badge}</span>}
           </span>
         )}
         {why.reason && (

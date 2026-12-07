@@ -152,7 +152,7 @@ export function NumberingSheet({ seriesId, mode, onClose, onConfirm }: {
             )}
             {plan.parked.length > 0 && (
               <>
-                <p className="mt-3 text-[11px] font-semibold uppercase tracking-wider text-fog-500">{tr('Not matched')}</p>
+                <p className="mt-3 text-xs font-semibold uppercase tracking-wider text-fog-500">{tr('Not matched')}</p>
                 <ul className="divide-y divide-ink-800/60">{plan.parked.map(line)}</ul>
               </>
             )}

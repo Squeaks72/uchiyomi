@@ -22,10 +22,14 @@ test('openPalette sends the event with the text to start with, and nothing witho
   assert.deepEqual(seen, ['', 'one p']);
 });
 
-test('the shell listens for it, signed in only, and the Search page has the button (phones only)', () => {
+test('the shell listens for it, signed in only; the Search page lists pages and actions itself', () => {
   const shell = read('components/AppShell.tsx');
   assert.match(shell, /window\.addEventListener\(PALETTE_EVENT, on\);\s*return \(\) => window\.removeEventListener\(PALETTE_EVENT, on\);/);
   assert.match(shell, /if \(status !== 'authed'\) return;\s*const on = \(e: Event\) => \{ setPaletteSeed\(/);
+  // 2026-12-02: no palette key on the Search page -- it lists the pages, settings and actions a query names under the
+  // series, so the key was a second way to the same list. The More sheet still opens the palette on a phone.
   const search = read('app/search/page.tsx');
-  assert.match(search, /onClick=\{\(\) => openPalette\(q\)\} data-search-palette className="[^"]*lg:hidden"/);
+  assert.doesNotMatch(search, /data-search-palette|openPalette\(/);
+  assert.match(search, /usePaletteActions\(goTo, noop\)/, 'the Search page lost the palette\'s actions');
+  assert.match(read('components/MoreSheet.tsx'), /openPalette\(''\)/, 'a phone has no way to the palette');
 });

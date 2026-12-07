@@ -7,6 +7,8 @@
 // A chapter never downloaded -- listed, its download failing because the source is down -- is asked about by number:
 // it has no file to remove, so it is hidden once only blocked groups list it, and its failure entry and read marks
 // are cleared. A Modal: the series page opens it with no Sheet up (page.tsx closes sheets before any dialog).
+// With Keep every source's copy (fork): a picked chapter that has another group's copy kept is not removed but switched
+// to that copy (endorsed), and a blocked group's kept copies the block leaves are dropped -- the preview says which.
 import { useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
@@ -15,14 +17,20 @@ import { normGroup } from '@/lib/scanlators';
 import { useToast } from '@/components/Toast';
 import { Modal, msgOf } from '@/components/ConfirmDialog';
 import {
-  blockedNumbersText, chapterGroups, refreshAfterRemoval, sayRemoved, type BlockedChapters,
+  blockedNumbersText, chapterGroups, copyKeysOf, goingBooks, refreshAfterRemoval, sayRemoved, type BlockedChapters,
 } from '@/components/BlockedChapters';
 
 /** What the confirm removes, said before it: how many chapters the block leaves to blocked groups alone, and whose history. */
-export function blockRemoveText(d: Pick<BlockedChapters, 'chapters' | 'readers'>): string {
+export function blockRemoveText(d: Pick<BlockedChapters, 'chapters' | 'readers' | 'endorsing' | 'copies'>): string {
+  const endorsing = d.endorsing ?? 0, copies = d.copies?.length ?? 0;
+  const going = d.chapters - endorsing;
   return [
-    d.chapters === 1 ? tr('1 downloaded chapter is then only from blocked groups: removed completely.')
-      : tr('{n} downloaded chapters are then only from blocked groups: removed completely.', { n: d.chapters }),
+    ...(going <= 0 ? [] : going === 1 ? [tr('1 downloaded chapter is then only from blocked groups: removed completely.')]
+      : [tr('{n} downloaded chapters are then only from blocked groups: removed completely.', { n: going })]),
+    ...(endorsing === 1 ? [tr('1 chapter keeps another group\'s copy: that copy is used instead.')]
+      : endorsing > 1 ? [tr('{n} chapters keep another group\'s copy: that copy is used instead.', { n: endorsing })] : []),
+    ...(copies === 1 ? [tr('1 kept copy comes from a blocked group.')]
+      : copies > 1 ? [tr('{n} kept copies come from a blocked group.', { n: copies })] : []),
     ...(d.readers === 1 ? [tr('Reading history on them goes too, for 1 reader.')]
       : d.readers > 1 ? [tr('Reading history on them goes too, for {n} readers.', { n: d.readers })] : []),
   ].join(' ');
@@ -69,18 +77,20 @@ export function BlockGroupsDialog({ seriesId, books, ghosts = [], copiesOf, onCl
     if (next.has(k)) next.delete(k); else next.add(k);
     return next;
   });
-  const removing = preview?.chapters ?? 0;
+  // Anything the confirm changes besides the block: chapters removed or switched, and blocked groups' kept copies.
+  const removing = (preview?.chapters ?? 0) + (preview?.copies?.length ?? 0);
+  const goingNumbers = preview ? blockedNumbersText(goingBooks(preview.books), false) : '';
   const hiding = preview?.numbers ?? [];
   const adds = (preview?.groups ?? []).some((g) => g.already === null);
   const confirm = async () => {
     if (!preview) return;
     setBusy(true);
     try {
-      const r = await api<{ removed: number; left: unknown[]; busy: string[]; blocked: string[]; cleared?: number[] }>(
+      const r = await api<{ removed: number; left: Array<{ reason?: string }>; busy: string[]; blocked: string[]; cleared?: number[]; endorsed?: number }>(
         `/api/admin/series/${encodeURIComponent(seriesId)}/block-groups`,
-        { json: { groups: ticked, selected, bookIds: preview.books.map((b) => b.id), numbers: hiding } },
+        { json: { groups: ticked, selected, bookIds: preview.books.map((b) => b.id), numbers: hiding, copies: copyKeysOf(preview) } },
       );
-      if (preview.books.length || hiding.length) sayRemoved(toast, { ...r, removed: r.removed + (r.cleared?.length ?? 0) });
+      if (removing || hiding.length) sayRemoved(toast, { ...r, removed: r.removed + (r.cleared?.length ?? 0) });
       else toast(tr('Saved'), 'success');
       refreshAfterRemoval(qc);
       onDone();
@@ -121,7 +131,7 @@ export function BlockGroupsDialog({ seriesId, books, ghosts = [], copiesOf, onCl
                     {removing > 0 && (
                       <>
                         <p className="text-fog-100">{blockRemoveText(preview)}</p>
-                        <p className="mt-1 text-rose-200" data-block-numbers>{blockedNumbersText(preview.books, false)}</p>
+                        {goingNumbers && <p className="mt-1 text-rose-200" data-block-numbers>{goingNumbers}</p>}
                       </>
                     )}
                     {hiding.length > 0 && (

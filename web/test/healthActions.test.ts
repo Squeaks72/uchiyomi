@@ -88,6 +88,8 @@ const ACTIONS: { action: string; labels: string[]; wants: RegExp }[] = [
   // label is the counted one in healthCopy.ts ("Find other sources (189 series)"), whose tr() findSources.test.ts holds.
   // v0.51.0: the press opens the start dialog (follow automatically, or review first); its Start posts the source.
   { action: 'find_sources', labels: ['label: copy.label({ ...ctx, n: item.findSeries })'], wants: /onRun: \(\) => setAsking\('find'\)/ },
+  // v0.56.0: a frozen series is hidden from the library right from its row, after a confirmation (DELETE /api/admin/series/:id).
+  { action: 'remove_series', labels: ["tr('Remove from library')"], wants: /onRun: \(\) => setAsking\('remove'\)/ },
   // v0.52.0 (#72): a duplicate pair in two languages is linked as editions after a confirmation that names both.
   { action: 'link_editions', labels: ["tr('Link as editions')"], wants: /onRun: \(\) => setAsking\('link'\)/ },
   // v0.54.0: a dead main source's series move in one run (POST /api/admin/sources/find, mode 'replace'). The press opens
@@ -99,6 +101,12 @@ const ACTIONS: { action: string; labels: string[]; wants: RegExp }[] = [
   // v0.72.0, Chapter files: the series page's own Fetch again for the files the row names, which keeps each old file
   // until its new copy lands -- never a delete, and no confirmation.
   { action: 'refetch', labels: ["tr('Fetch again')"], wants: /\/api\/admin\/series\/\$\{encodeURIComponent\(item\.seriesId \|\| ''\)\}\/chapters\/refetch`, \{ method: 'POST', json: \{ bookIds \} \}\)/ },
+  // The second round: a gap accepted as how the series is (the series' own hide), a source switched back on, a member's tracker
+  // sign-in reminded or disconnected (the latter asks first).
+  { action: 'accept_gap', labels: ["tr('Accept this gap')"], wants: /\/api\/admin\/series\/\$\{encodeURIComponent\(item\.seriesId \|\| ''\)\}\/chapters\/hide`, \{ method: 'POST', json: \{ numbers: item\.numbers \?\? \[\] \} \}\)/ },
+  { action: 'enable', labels: ["tr('Turn on')"], wants: /\/api\/admin\/sources\/\$\{encodeURIComponent\(item\.sourceId \|\| ''\)\}\/enable`, \{ method: 'POST' \}\)/ },
+  { action: 'remind', labels: ["tr('Remind them')"], wants: /\/api\/admin\/trackers\/remind', \{ method: 'POST', json: \{ provider, userId \} \}\)/ },
+  { action: 'disconnect', labels: ["tr('Disconnect')"], wants: /setAsking\('disconnect'\)/ },
 ];
 
 test('every action the health check can offer renders one key, with the label and the request it promises', () => {
@@ -155,12 +163,12 @@ test('every repair-backed key, card Fix all and Fix everything\'s safe repair wa
   for (const a of ['fix_short', 'fill', 'retry']) assert.match(arm(row, a), /\.\.\.base, \.\.\.gate,/, `the '${a}' key ignores the gate`);
   const card = src.slice(src.indexOf('export function HealthCardActions'), src.indexOf('export function CardProgress'));
   assert.match(card, /\.\.\.repairGate\(rr\.blocked, status\?\.run, busy\),/, 'a card\'s Fix all is not gated');
-  // v0.55.0: Fix all issues' row went; its safe repair is Fix everything's Let me choose, whose Start waits the same way
+  // v0.55.0: Fix all issues' row went; its safe repair is Fix everything's Safe repair, whose Start waits the same way
   // and says why where Start is.
   const ask = code(read('components/FixEverythingDialog.tsx'));
   const view = ask.slice(ask.indexOf('function AskView('), ask.indexOf('function RunView('));
-  assert.match(view, /const gate = repairGate\(rr\.blocked, rr\.status\?\.run, false\);/, 'Let me choose is not gated');
-  assert.match(view, /: \(gate\.disabledWhy \?\? \(plan\.length \?/, 'Let me choose does not say why it waits');
+  assert.match(view, /const gate = repairGate\(rr\.blocked, rr\.status\?\.run, false\);/, 'Safe repair is not gated');
+  assert.match(view, /: \(gate\.disabledWhy \?\? \(plan\.length \?/, 'Safe repair does not say why it waits');
 });
 
 test('#72: Connect on the Extension engine row answers on the row and refreshes the Extensions tab', () => {
@@ -207,7 +215,7 @@ test('#117: the slow archive\'s caveat reads as a plain line, the others in ambe
   // Reintroduce the one amber class for every caveat: gaps on their way read as a problem.
   const row = rowOf(code(read(KEYS)));
   assert.match(row, /\.map\(\(c\) => \(\{ text: caveatLine\(c\), tone: caveatTone\(c\) \}\)\)/, 'caveats are not toned');
-  assert.match(row, /data-health-caveat=\{c\.tone\} className=\{`mt-1 text-\[11px\] leading-relaxed \$\{c\.tone === 'calm' \? 'text-fog-400' : 'text-amber-300\/90'\}`\}/,
+  assert.match(row, /data-health-caveat=\{c\.tone\} className=\{`mt-1 text-xs leading-relaxed \$\{c\.tone === 'calm' \? 'text-fog-300' : 'text-amber-300'\}`\}/,
     'a calm caveat is drawn in amber');
 });
 
@@ -216,7 +224,7 @@ test('every dialog a Health card opens is on <body>, out of the card', () => {
   // its overflow-hidden cuts the dialog off. Reintroduce by rendering a ConfirmDialog in place: this names it.
   const src = code(read(KEYS));
   const opens = [...src.matchAll(/<ConfirmDialog\b/g)].map((m) => m.index!);
-  assert.equal(opens.length, 8, 'the Health confirmations moved -- update this count');
+  assert.equal(opens.length, 10, 'the Health confirmations moved -- update this count');
   for (const at of opens) {
     const before = src.slice(0, at);
     assert.ok(before.lastIndexOf('<OnBody>') > before.lastIndexOf('</OnBody>'), `a Health confirmation is rendered inside its card: ${src.slice(at, at + 90)}`);
@@ -534,14 +542,14 @@ test('v0.57.0: a merge\'s line names the extra copies it removed and the chapter
     'Merge all\'s line does not say what it removed');
 });
 
-test('Fix everything\'s Let me choose runs ONE repair with every step that has findings; the live strip and history stay', () => {
+test('Fix everything\'s Safe repair runs ONE repair with every step that has findings; the live strip and history stay', () => {
   // v0.48.3, the owner: "there is no button to fix all issues at once". v0.55.0: that button is Fix everything, beside
-  // Re-check, and its repair -- every page step some finding offers, `now` with the failures -- is the Let me choose
+  // Re-check, and its repair -- every page step some finding offers, `now` with the failures -- is the Safe repair
   // half of its dialog (test/autofix.test.ts holds the dialog). Drop pageBody: the run loses `now`.
   const dialog = code(read('components/FixEverythingDialog.tsx'));
   const ask = dialog.slice(dialog.indexOf('function AskView('), dialog.indexOf('function RunView('));
   assert.match(ask, /const plan = pagePlan\(checks\);/);
-  assert.match(ask, /void rr\.start\('page', 'safe_repair', pageBody\(plan\)\);/, 'Let me choose does not send the plan\'s steps, with `now` for the failures');
+  assert.match(ask, /void rr\.start\('page', 'safe_repair', pageBody\(plan\)\);/, 'Safe repair does not send the plan\'s steps, with `now` for the failures');
   // What it did stays on the page, where Fix all issues' row said it: its line once pressed, until the next press.
   const line = dialog.slice(dialog.indexOf('export function SafeRepairLine('));
   assert.match(line, /const slot = rr\.slots\.page;\s*if \(!slot\) return null;/, 'the safe repair\'s line shows before any press');
@@ -575,7 +583,8 @@ test('the Health page: keys that follow their finding, marks not capsules, the d
   const hdr = health.indexOf('type="button"');
   const close = health.indexOf('</button>', hdr);
   assert.ok(hdr > 0 && close > hdr && health.indexOf('<HealthCardActions') > close, 'a card action is inside the disclosure, or before it');
-  assert.match(health, /const recheck = \(\) => refetch\(\)\.then\(\(\) => qc\.invalidateQueries\(\{ queryKey: \['health-summary'\] \}\)\);/, 'the header mark is not refreshed after a change on the page');
+  // 2026-11-18: the page opens on the stored report; recheck runs the checks now (runHealthNow) and then refreshes the header's mark.
+  assert.match(health, /const recheck = async \(\) => \{[\s\S]*?await runHealthNow\(qc\);[\s\S]*?await qc\.invalidateQueries\(\{ queryKey: \['health-summary'\] \}\);/, 'the header mark is not refreshed after a change on the page');
   // Open is a text link, not a chip: it goes somewhere, it does nothing.
   assert.doesNotMatch(health, /className="chip/, 'a chip is left in Health()');
   // The browser walk finds a key's row with closest('[data-health-item]').
@@ -652,7 +661,7 @@ test("Health prints the server's words in their own direction: every finding's t
   // page's right-to-left direction, so a sentence printed its full stop at its start (".This source needs a check
   // from an admin") and a closing bracket flipped. v0.49.1 words them in the reader's language (lib/said.ts), but a
   // source's name, a folder or a site's own error inside one is in any script, and a server older than that still
-  // sends English. Reintroduce the plain `<p className="text-[11px] text-fog-500">{itemDetail(it)}</p>`: "a
+  // sends English. Reintroduce the plain `<p className="text-xs text-fog-500">{itemDetail(it)}</p>`: "a
   // finding's detail takes the page's direction" fails.
   const src = code(read(PAGE));
   const health = src.slice(src.indexOf('function Health()'), src.indexOf('function DesktopUpdateNote('));
@@ -664,4 +673,22 @@ test("Health prints the server's words in their own direction: every finding's t
     assert.ok(at.length > 0, `${what} is no longer printed in a <p> of its own -- update this test`);
     for (const m of at) assert.match(m[1], /\bdir="auto"/, `${what} takes the page's direction, its full stop at its start in Arabic`);
   }
+});
+
+test('every Health row has a Recheck that reruns only its own check and patches the cached report', () => {
+  const src = readFileSync(new URL('../components/HealthActions.tsx', import.meta.url), 'utf8');
+  assert.match(src, /\/api\/admin\/health\/recheck/);
+  assert.match(src, /setQueryData[\s\S]{0,80}\['admin-health'\]/);
+  assert.match(src, /data-health-recheck/);
+  assert.match(src, /hook: 'recheck'/);
+  assert.match(src, /tr\('No longer a problem'\)/);
+});
+
+test('opening Health or the overview reads the stored report; only Re-check runs the checks (2026-11-18)', () => {
+  const lib = readFileSync(join(__dirname, '..', 'lib/healthBySeries.ts'), 'utf8');
+  const query = lib.slice(lib.indexOf('export const healthQuery'), lib.indexOf('export async function runHealthNow'));
+  assert.doesNotMatch(query, /run=1/, 'the shared query runs the checks');
+  assert.match(lib, /\/api\/admin\/health\?run=1/);
+  const page = readFileSync(join(__dirname, '..', 'app/admin/page.tsx'), 'utf8');
+  assert.match(page, /onClick=\{\(\) => void recheck\(\)\} disabled=\{running\}[^>]*data-health-recheck/);
 });

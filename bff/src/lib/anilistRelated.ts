@@ -84,9 +84,9 @@ export async function refreshAniListRelated(
        LEFT JOIN (SELECT series_id, max(updated_at) AS at FROM read_progress GROUP BY series_id) rp ON rp.series_id = s.id
       WHERE t.provider = 'anilist' AND (t.linked_by IS NOT NULL OR t.checked_at IS NOT NULL)
         AND t.external_id ~ '^[0-9]{1,10}$'
-        AND (r.anilist_id IS NULL OR r.fetched_at < now() - ($1::bigint * interval '1 millisecond'))
+        AND (r.anilist_id IS NULL OR r.novels IS NULL OR r.fetched_at < now() - ($1::bigint * interval '1 millisecond'))
       GROUP BY t.external_id
-      ORDER BY bool_or(r.anilist_id IS NULL) DESC, max(rp.at) DESC NULLS LAST, t.external_id
+      ORDER BY bool_or(r.anilist_id IS NULL OR r.novels IS NULL) DESC, max(rp.at) DESC NULLS LAST, t.external_id
       LIMIT $2`,
     [maxAge, o.max ?? MAX_PER_ROUND],
   );
@@ -114,9 +114,9 @@ export async function refreshAniListRelated(
       if (r) out.stored++;
       else out.missing++;
       await q(
-        `INSERT INTO anilist_related (anilist_id, relations, recs, fetched_at) VALUES ($1, $2::jsonb, $3::jsonb, now())
-         ON CONFLICT (anilist_id) DO UPDATE SET relations = EXCLUDED.relations, recs = EXCLUDED.recs, fetched_at = now()`,
-        [id, JSON.stringify(r?.relations ?? []), JSON.stringify(r?.recs ?? [])],
+        `INSERT INTO anilist_related (anilist_id, relations, recs, novels, fetched_at) VALUES ($1, $2::jsonb, $3::jsonb, $4::jsonb, now())
+         ON CONFLICT (anilist_id) DO UPDATE SET relations = EXCLUDED.relations, recs = EXCLUDED.recs, novels = EXCLUDED.novels, fetched_at = now()`,
+        [id, JSON.stringify(r?.relations ?? []), JSON.stringify(r?.recs ?? []), JSON.stringify(r?.novels ?? [])],
       );
     }
   }
@@ -143,6 +143,15 @@ export function adultOk(item: { adult?: boolean; genres?: readonly string[] }, c
   const named = new Set((ctx.adultGenres ?? []).map((g) => String(g).trim().toLowerCase()).filter(Boolean));
   if (!named.size) return true;
   return !(item.genres ?? []).some((g) => named.has(String(g).trim().toLowerCase()));
+}
+
+/**
+ * A one-shot is not recommended or related (fork): its chapter is almost always already in the main series' own chapter list
+ * (a "Chapter 0: Oneshot"), so a card for it offers something the reader has. AniList's own format says which entries are
+ * one-shots. Applied to the works the server does NOT hold; one the library holds is the library's series, shown as itself.
+ */
+export function isOneShot(item: { format?: string | null }): boolean {
+  return String(item.format ?? '').toUpperCase() === 'ONE_SHOT';
 }
 
 /**
@@ -177,7 +186,24 @@ function itemsOf(v: unknown): RelatedItem[] {
       genres: Array.isArray(x.genres) ? x.genres : [] }));
 }
 
-interface Entry { work: string; row: { relations: RelatedItem[]; recs: RelatedItem[] } | null }
+/**
+ * The AniList entry a series is linked to (checked, or linked by a person), and its work key, for the lookups that ask
+ * AniList about the entry itself (lib/anilistSimilar.ts). Null for a series in a library whose lookups are off or with no
+ * such link: the same condition as relatedFor's `lookups: false`.
+ */
+export async function similarTarget(seriesId: string): Promise<{ anilistId: number; work: string } | null> {
+  const e = await entryOf(seriesId);
+  if (!e) return null;
+  const r = await one<{ al: string | null }>(
+    `SELECT t.external_id AS al FROM series_trackers t
+      WHERE t.series_id = $1 AND t.provider = 'anilist' AND (t.linked_by IS NOT NULL OR t.checked_at IS NOT NULL) LIMIT 1`,
+    [seriesId],
+  );
+  const n = Number(r?.al);
+  return Number.isSafeInteger(n) && n > 0 && n <= 2_147_483_647 ? { anilistId: n, work: e.work } : null;
+}
+
+interface Entry { work: string; row: { relations: RelatedItem[]; recs: RelatedItem[]; novels: RelatedItem[] } | null }
 
 /**
  * A series' AniList entry as these reads may use it: null when its library's lookups are off or it has no checked link
@@ -185,9 +211,9 @@ interface Entry { work: string; row: { relations: RelatedItem[]; recs: RelatedIt
  * is the series' own `lib:` work, so neither it nor one of its language editions is listed as related to itself.
  */
 async function entryOf(seriesId: string): Promise<Entry | null> {
-  const r = await one<{ work: string; on: boolean; al: string | null; relations: unknown; recs: unknown; has: boolean }>(
+  const r = await one<{ work: string; on: boolean; al: string | null; relations: unknown; recs: unknown; novels: unknown; has: boolean }>(
     `SELECT COALESCE(s.work_id::text, s.id) AS work, l.anilist_lookup AS "on", t.external_id AS al,
-            a.relations, a.recs, (a.anilist_id IS NOT NULL) AS has
+            a.relations, a.recs, a.novels, (a.anilist_id IS NOT NULL) AS has
        FROM lib_series s
        JOIN libraries l ON l.id = s.library_id
        LEFT JOIN series_trackers t ON t.series_id = s.id AND t.provider = 'anilist'
@@ -197,7 +223,7 @@ async function entryOf(seriesId: string): Promise<Entry | null> {
     [seriesId],
   );
   if (!r || !r.on || !r.al) return null;
-  return { work: `lib:${r.work}`, row: r.has ? { relations: itemsOf(r.relations), recs: itemsOf(r.recs) } : null };
+  return { work: `lib:${r.work}`, row: r.has ? { relations: itemsOf(r.relations), recs: itemsOf(r.recs), novels: itemsOf(r.novels) } : null };
 }
 
 /**
@@ -205,7 +231,7 @@ async function entryOf(seriesId: string): Promise<Entry | null> {
  * the series asked about and its own editions. `undefined` when the server holds none; `null` when it holds one this
  * viewer may not see -- dropped by the caller, never named.
  */
-function shownHeld(held: Held[], seriesId: string, work: string, shown: Set<string>): Held | null | undefined {
+export function shownHeld(held: Held[], seriesId: string, work: string, shown: Set<string>): Held | null | undefined {
   if (!held.length) return undefined;
   const others = held.filter((h) => h.id !== seriesId && h.work !== work);
   if (!others.length) return null; // it is this series (or another edition of it)
@@ -243,7 +269,7 @@ export async function relatedFor(seriesId: string, ctx: ViewCtx): Promise<{ look
       if (!listed.has(h.id)) { listed.add(h.id); content.push({ relation: it.rel!, seriesId: h.id }); }
       return;
     }
-    if (!adultOk(it, ctx)) return;
+    if (!adultOk(it, ctx) || isOneShot(it)) return;
     content.push({
       relation: it.rel!,
       outside: { anilistId: it.id, title: it.title, cover: it.cover, format: it.format, status: it.status, score: it.score },
@@ -325,7 +351,7 @@ export async function becauseYouRead(userId: string, ctx: ViewCtx): Promise<{
   // Reintroduce by keeping what is held: "Because you read leaves out what the server holds" in
   // anilistRelated.int.test.ts finds a held work on the row.
   const lists = seeds
-    .map((s) => ({ seed: { id: s.id, title: s.title }, recs: itemsOf(s.recs).filter((it) => !heldEntry(idx, it).length && adultOk(it, ctx)) }))
+    .map((s) => ({ seed: { id: s.id, title: s.title }, recs: itemsOf(s.recs).filter((it) => !heldEntry(idx, it).length && adultOk(it, ctx) && !isOneShot(it)) }))
     .filter((l) => l.recs.length > 0);
   // One from each seed in turn, so the first cards on screen are not all one series' picks; one card per AniList entry, the
   // first seed to name it keeping it. Reintroduce the one-seed row: "Because you read draws from every recent read" fails.
@@ -342,4 +368,21 @@ export async function becauseYouRead(userId: string, ctx: ViewCtx): Promise<{
   }
   const named = lists.map((l) => l.seed).filter((sd) => content.some((c) => c.because.id === sd.id));
   return { seed: named[0] ?? null, seeds: named, content };
+}
+
+/** A light novel of a series' work, as the card shows it: AniList's cover and words, and the BookOrbit entry that holds it, if any. */
+export interface NovelWork { anilistId: number; title: string; titles: string[]; synonyms: string[]; cover: string | null; status: string | null; score: number | null; relation: string | null }
+
+/**
+ * The light novels AniList says are the same story as this series (the source novel, an adaptation of it), for this viewer: the
+ * stored entries, minus an 18+ one the viewer may not see. Table only. `lookups: false` under relatedFor's conditions. The
+ * caller has already checked the viewer may open the series.
+ */
+export async function novelsFor(seriesId: string, ctx: ViewCtx): Promise<{ lookups: boolean; content: NovelWork[] }> {
+  const e = await entryOf(seriesId);
+  if (!e) return { lookups: false, content: [] };
+  const content = (e.row?.novels ?? []).filter((it) => adultOk(it, ctx)).map((it): NovelWork => ({
+    anilistId: it.id, title: it.title, titles: it.titles, synonyms: it.synonyms, cover: it.cover, status: it.status, score: it.score, relation: it.rel ?? null,
+  }));
+  return { lookups: true, content };
 }

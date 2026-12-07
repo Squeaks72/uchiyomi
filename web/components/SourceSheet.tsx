@@ -41,7 +41,7 @@ import { Disclosure, Segmented } from '@/components/settings';
 import { AGE_CHOICES, ageChoice, ageRequest, ageWhy, type AgeChoice } from '@/lib/sourceAge';
 import { Busy, ExtIcon, ExtTags, Facts, busyKey } from '@/components/ExtensionBits';
 import { ExtensionRemove, ExtensionSection, ExtensionUpdateKey } from '@/components/ExtensionSheet';
-import { MangadexLanguages, SiteLanguage } from '@/components/MangadexCard';
+import { SiteLanguage } from '@/components/MangadexCard';
 import { IcChevronRight } from '@/components/icons';
 import type { ExtActions } from '@/components/ExtensionsPanel';
 
@@ -75,7 +75,7 @@ function ageNote(s: OverviewSource): string {
   }
 }
 
-export function SourceSheet({ target, overview, evidence, testMs, status, actions, installed, hiddenLangs, onClose, onReplace, onLanguages, onChanged }: {
+export function SourceSheet({ target, overview, evidence, testMs, status, actions, installed, hiddenLangs, onClose, onReplace, onBackup, onLanguages, onSourceLanguages, onChanged }: {
   target: SheetTarget;
   overview: SourcesOverview | undefined;
   /** GET /api/admin/sources, by source id: the stored evidence behind Details. */
@@ -90,8 +90,12 @@ export function SourceSheet({ target, overview, evidence, testMs, status, action
   onClose: () => void;
   /** Replace this source: the panel closes this sheet and opens the Replace dialog. */
   onReplace: (s: OverviewSource) => void;
+  /** Add backup sources to its series, keeping it: the panel closes this sheet and opens that dialog. */
+  onBackup: (s: OverviewSource) => void;
   /** The languages hidden in every extension: the panel closes this sheet and opens that one. */
   onLanguages: () => void;
+  /** Sources → Languages, where a MangaDex source's languages are set (2026-12-02). Absent: the link closes the sheet only. */
+  onSourceLanguages?: () => void;
   /** After anything here changed: the lists and Health are asked again. */
   onChanged: () => Promise<unknown> | void;
 }) {
@@ -219,7 +223,7 @@ export function SourceSheet({ target, overview, evidence, testMs, status, action
             <button type="button" onClick={remove} disabled={!!busy} className="btn-key border-red-500/50 bg-red-500/20 text-red-100 hover:border-red-400 hover:text-red-50" data-source-remove-yes>
               {busy === 'remove' ? <Busy tone="red">{tr('Removing…')}</Busy> : tr('Remove')}
             </button>
-            <button type="button" onClick={() => setAsking(null)} disabled={!!busy} className="btn-key">{tr('Cancel')}</button>
+            <button type="button" autoFocus onClick={() => setAsking(null)} disabled={!!busy} className="btn-key">{tr('Cancel')}</button>
           </div>
         </div>
       )}
@@ -256,9 +260,10 @@ export function SourceSheet({ target, overview, evidence, testMs, status, action
             )}
             <div className="mt-3 flex flex-wrap items-center gap-2" data-source-keys>
               {keys.includes('replace') && key('replace', tr('Replace'), () => onReplace(s), 'btn-key btn-key-primary')}
+              {keys.includes('backup') && key('backup', tr('Add backups'), () => onBackup(s), 'btn-key', { 'data-source-backup': s.id })}
               {keys.includes('test') && key('test', busy === 'test' ? testClock(now - testFrom, testMs) : tr('Test'), test, 'btn-key', { 'data-source-test': s.id })}
               {keys.includes('keep') && key('keep', busy === 'keep' ? <Busy tone="muted">{tr('Keeping…')}</Busy> : tr('Keep'), () => void keep(), 'btn-key btn-key-accent')}
-              {keys.includes('unblock') && key('unblock', tr('Clear block'), () => void unblock())}
+              {keys.includes('unblock') && key('unblock', tr('Unblock'), () => void unblock())}
               {keys.includes('turn-on') && key('turn-on', busy === 'turn-on' ? <Busy tone="muted">{tr('Turning on…')}</Busy> : tr('Turn on'), () => void turnOn(), 'btn-key btn-key-accent')}
               {keys.includes('turn-off') && asking !== 'turn-off' && key('turn-off', tr('Turn off'), () => (used > 0 ? setAsking('turn-off') : void turnOff()), 'btn-key btn-key-danger')}
             </div>
@@ -300,7 +305,7 @@ export function SourceSheet({ target, overview, evidence, testMs, status, action
             the ones whose extension can never say. */}
         {s && (
           <section aria-label={tr('Age rating')} className="border-t border-ink-800/70 pt-3" data-source-age={ageChoice(s)}>
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-fog-500 rtl:tracking-normal">{tr('Age rating')}</p>
+            <p className="text-xs font-semibold uppercase tracking-wider text-fog-500 rtl:tracking-normal">{tr('Age rating')}</p>
             <div className="mt-1.5">
               <Segmented<AgeChoice> square label={tr('Age rating')} value={ageChoice(s)} disabled={!!busy}
                 options={AGE_CHOICES.map((c) => ({ value: c, label: c === 'adult' ? tr('Adult only') : tr('Automatic') }))}
@@ -320,7 +325,7 @@ export function SourceSheet({ target, overview, evidence, testMs, status, action
 
         {s?.kind === 'site' && (
           <section aria-label={tr('Address')} className="border-t border-ink-800/70 pt-3" data-source-address>
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-fog-500 rtl:tracking-normal">{tr('Address')}</p>
+            <p className="text-xs font-semibold uppercase tracking-wider text-fog-500 rtl:tracking-normal">{tr('Address')}</p>
             {asking !== 'address' ? (
               <div className="mt-1 flex flex-wrap items-center justify-between gap-2">
                 <bdi dir="ltr" className="min-w-0 break-all text-[13px] text-fog-200">{s.address ?? '—'}</bdi>
@@ -330,7 +335,7 @@ export function SourceSheet({ target, overview, evidence, testMs, status, action
               </div>
             ) : (
               <form className="mt-1.5 flex flex-wrap gap-2" onSubmit={(e) => { e.preventDefault(); moveTo(address.trim()); }}>
-                <input value={address} onChange={(e) => setAddress(e.target.value)} dir="ltr" autoCapitalize="none" autoCorrect="off" spellCheck={false}
+                <input value={address} onChange={(e) => setAddress(e.target.value)} dir="ltr" type="url" inputMode="url" autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false}
                   placeholder="https://site.com" aria-label={tr('Address')} className="field min-w-0 flex-1 basis-48" />
                 <button type="submit" disabled={!!busy || !address.trim()} className="btn-key">{busy === 'address' ? <Busy tone="muted">{tr('Saving…')}</Busy> : tr('Save')}</button>
                 <button type="button" onClick={() => { setAsking(null); setRefusal(null); }} className="btn-key">{tr('Cancel')}</button>
@@ -342,9 +347,14 @@ export function SourceSheet({ target, overview, evidence, testMs, status, action
 
         {s?.kind === 'site' && <SiteLanguage siteId={s.id} lang={s.lang} onSaved={onChanged} />}
 
+        {/* MangaDex's languages live in Sources → Languages (2026-12-02), with the language of sites that do not say: a link. */}
         {s?.kind === 'mangadex' && (
           <div className="border-t border-ink-800/70 pt-3">
-            <MangadexLanguages open sources={(overview?.sources ?? []).filter((x) => x.kind === 'mangadex')} onSaved={() => void onChanged()} />
+            <button type="button" onClick={onSourceLanguages ?? onClose} data-source-languages-link
+              className="group flex w-full items-center gap-3 text-start text-sm text-fog-200 hover:text-fog-50">
+              <span className="min-w-0 flex-1">{tr('MangaDex languages')}<span className="block text-xs text-fog-500">{tr('Set in Sources → Languages')}</span></span>
+              <IcChevronRight aria-hidden width={16} height={16} className="shrink-0 text-fog-500 group-hover:text-fog-200 rtl:-scale-x-100" />
+            </button>
           </div>
         )}
 

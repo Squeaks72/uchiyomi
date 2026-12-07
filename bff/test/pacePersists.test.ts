@@ -41,7 +41,12 @@ const PIXEL = Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), Buffer.allo
 const HOLD = 40;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const SRC = 'pp-src';
-/** Two sources on one image CDN (v0.55.3): their pages are on img-a and img-b of sharedcdn.com. */
+/**
+ * Two sources on one image CDN (v0.55.3): their pages are on img-a and img-b of example.com. A public registrable domain is
+ * needed (pace.ts serverOf joins nothing under .invalid/.test), and the downloader's SSRF preflight resolves it before the
+ * stubbed fetch runs: an invented name like sharedcdn.com is a real domain some resolvers sinkhole to 0.0.0.0, which the
+ * guard rightly refuses. example.com (RFC 2606) never resolves to a private address.
+ */
 const CDN_A = 'pp-cdn-a', CDN_B = 'pp-cdn-b';
 
 interface Trace {
@@ -102,7 +107,7 @@ before(async () => {
     registerAdapter({
       id, name: id, pageConcurrency: 4, pageGapMs: 0,
       search: async () => [], getSeries: async () => null, listChapters: async () => [],
-      getPageUrls: async (c: string) => Array.from({ length: 8 }, (_, i) => `https://${host}.sharedcdn.com/${c}/p${i}.png`),
+      getPageUrls: async (c: string) => Array.from({ length: 8 }, (_, i) => `https://${host}.example.com/${c}/p${i}.png`),
     } as any);
   }
   clearPace();

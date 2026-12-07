@@ -132,7 +132,7 @@ export function ExtensionSection({ ext, status, hiddenLangs, actions, onLanguage
     <div className="space-y-4" data-ext-sheet={ext.pkgName}>
       <section aria-labelledby="ext-sheet-langs">
         <div className="flex min-h-8 flex-wrap items-center justify-between gap-x-3 gap-y-2">
-          <h3 id="ext-sheet-langs" className="text-[11px] font-semibold uppercase tracking-wider text-fog-500 rtl:tracking-normal">{sites ? tr('Sources') : tr('Languages')}</h3>
+          <h3 id="ext-sheet-langs" className="text-xs font-semibold uppercase tracking-wider text-fog-500 rtl:tracking-normal">{sites ? tr('Sources') : tr('Languages')}</h3>
           <span className="flex items-center gap-2.5">
             {ext.sources.length > 0 && <span className="text-[12px] tabular-nums text-fog-500">{languagesOnText(ext.on, ext.sources.length)}</span>}
             {/* None on -- installed in the engine's own page, or every language switched off: one press, here. */}
@@ -162,13 +162,13 @@ export function ExtensionSection({ ext, status, hiddenLangs, actions, onLanguage
               const hidden = !!s.lang && hiddenLangs.includes(s.lang);
               return (
                 <li key={s.id} data-ext-lang={s.id} data-on={s.enabled || undefined} className="flex min-w-0 items-center gap-3 px-3.5 py-2.5">
-                  <span aria-hidden dir="ltr" className={`w-12 shrink-0 whitespace-nowrap rounded-[4px] px-1 text-center text-[10px] font-semibold leading-[18px] tracking-wide ${s.enabled ? 'bg-accent-soft text-accent' : 'bg-ink-800 text-fog-500'}`}>
+                  <span aria-hidden dir="ltr" className={`w-12 shrink-0 whitespace-nowrap rounded-[4px] px-1 text-center text-xs font-semibold leading-[18px] tracking-wide ${s.enabled ? 'bg-accent-soft text-accent' : 'bg-ink-800 text-fog-500'}`}>
                     {langTag(s.lang)}
                   </span>
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm text-fog-100"><bdi dir="auto">{extSourceLabel(s, sites)}</bdi></p>
                     {(problem || hidden) && (
-                      <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-fog-500" data-ext-lang-problem>
+                      <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-fog-500" data-ext-lang-problem>
                         {problem && <StatusMark tone={problem.tone} label={problem.label} size="xs" />}
                         {/* Hidden in every extension is the Languages sheet's standing choice: a link to it. */}
                         {hidden && <button type="button" onClick={onLanguages} className="text-fog-400 underline decoration-ink-600 underline-offset-2 hover:text-accent" data-ext-lang-hidden>{tr('Hidden in every extension')}</button>}
@@ -266,7 +266,7 @@ export function ExtensionRemove({ ext, actions, onRemoved }: { ext: InstalledExt
           className={`btn-key border-red-500/50 bg-red-500/20 text-red-100 hover:border-red-400 hover:text-red-50 ${busyKey(busy === 'uninstall')}`}>
           {busy === 'uninstall' ? <Busy tone="red">{tr('Removing…')}</Busy> : tr('Remove')}
         </button>
-        <button type="button" onClick={() => setRemoving(false)} disabled={!!busy} className="btn-key">{tr('Cancel')}</button>
+        <button type="button" autoFocus onClick={() => setRemoving(false)} disabled={!!busy} className="btn-key">{tr('Cancel')}</button>
       </div>
     </div>
   );

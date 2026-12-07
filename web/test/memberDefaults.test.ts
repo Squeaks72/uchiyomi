@@ -71,7 +71,9 @@ test('Members sets them with a member card\'s own chips: in a card of its own, o
   }
   assert.match(card, /await save\(\{ perms: [^}]+\} : \{\} \}\); toast\(tr\('Permission updated'\), 'success'\); await saved\(\);/);
   // The downloads chip is a member's, like library access and the age limit: an admin downloads whatever it says.
-  assert.match(admin, /\{u\.role !== 'admin' && <button onClick=\{\(\) => patch\(u, \{ perms: \{ \.\.\.u\.perms, canDownload: !canDl \} \}/);
+  // A switch since 2026-12-02 (permissions are switches, actions keys), still inside the member-only block.
+  assert.match(admin, /\{!self && u\.role !== 'admin' && \(\s*<div className="mt-2\.5 space-y-1\.5" data-member-perms>/);
+  assert.match(admin, /\['download', tr\('Can download'\), canDl, \(\) => patch\(u, \{ perms: \{ \.\.\.u\.perms, canDownload: !canDl \} \}/);
   // And a member's card still saves to the account.
   assert.match(admin, /<LibraryAccess granted=\{u\.libraries \?\? null\} onSaved=\{inval\}\s*save=\{\(libraries\) => api\(`\/api\/admin\/users\/\$\{u\.id\}`, \{ method: 'PATCH', json: \{ libraries \} \}\)\} \/>/);
   assert.match(admin, /<AgeCap cap=\{u\.max_age_rating \?\? null\} onSaved=\{inval\}\s*save=\{\(maxAgeRating\) => api\(`\/api\/admin\/users\/\$\{u\.id\}`, \{ method: 'PATCH', json: \{ maxAgeRating \} \}\)\} \/>/);

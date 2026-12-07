@@ -33,7 +33,7 @@ export function LibraryStart({ align = 'center' }: { align?: 'center' | 'start' 
             <Link href={IMPORT_HREF} className={`${cls} whitespace-nowrap`} data-start-key="import">
               <IcImport width={17} height={17} aria-hidden />{tr('Import your library')}
             </Link>
-            <p className="text-[11px] leading-relaxed text-fog-500">
+            <p className="text-xs leading-relaxed text-fog-500">
               {tr('From a Mihon or Tachiyomi backup, a MangaDex list, your AniList, MyAnimeList or Kitsu list, or pasted titles')}
             </p>
           </div>

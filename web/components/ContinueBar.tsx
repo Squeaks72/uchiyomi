@@ -27,7 +27,7 @@ export function ReadProgress({ read, total, text }: { read: number; total: numbe
   return (
     <div data-read-progress className="flex items-center gap-2.5">
       <div aria-hidden className="min-w-0 flex-1"><ProgressBar value={total > 0 ? Math.min(1, read / total) : 0} /></div>
-      <span className="shrink-0 text-[11px] tabular-nums text-fog-500">{text}</span>
+      <span className="shrink-0 text-xs tabular-nums text-fog-500">{text}</span>
     </div>
   );
 }
@@ -86,3 +86,5 @@ export function ContinueBar({ shown, children }: { shown: boolean; children: Rea
     </AnimatePresence>
   );
 }
+
+// Subscribe (2026-11-18) is Follow since 2026-12-02: components/Follow.tsx.

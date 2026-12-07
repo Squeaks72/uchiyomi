@@ -1,7 +1,8 @@
 // Profile → Insights (GET /api/stats/insights, lib/readingInsights.ts; from @Squeaks72's #249) against a real database:
 // one row per series the reader has a RECORDED read in, each finished chapter once (#264), and only what the reader may
-// list -- a series rated 18+, by its library or by itself, stays out until Show 18+ is on, and a library they were not
-// given stays out always. #249 pinned the 18+ rule by grepping its own source for `browsable(`; this asks the route.
+// list -- a series in an 18+ library stays out until Show 18+ is on, and a library they were not given stays out always.
+// A series that is IN the library is judged by its library alone (lib/visibility.ts browsable(), the fork's rule): a
+// series rated 18 by itself in an ordinary library is listed, as it is on every shelf. #249 pinned the 18+ rule by grepping its own source for `browsable(`; this asks the route.
 //
 // Skipped automatically unless TEST_DATABASE_URL is set.
 import test, { before, after } from 'node:test';
@@ -69,7 +70,7 @@ before(async () => {
         [book(s, n), s, `ri/${s}/${n}.cbz`, n]);
     }
   }
-  // Rated 18 by the series itself, in an ordinary library: the series' own rating hides it as the library's does.
+  // Rated 18 by the series itself, in an ordinary library: the library is the whole rule, so it is listed like any other.
   await q(`INSERT INTO series_overrides (series_id, age_rating) VALUES ($1, 18)`, [S.rated]);
   const mk = async (name: string) => (await q(
     `INSERT INTO users (username, display_name, password_hash, role, auth_kind) VALUES ($1,$1,'x','user','password') RETURNING id`,
@@ -111,20 +112,21 @@ test('stats insights', { skip }, async (t) => {
 
   await t.test('one row per series the reader has a recorded read in, and only what they may list', async () => {
     // Reintroduce `WHERE true` for browsable() in lib/readingInsights.ts: the 18+ series and the other library's are listed.
-    assert.deepEqual(ids(await insights()), [S.read],
-      'not the 18+ library, not the series rated 18, not a library they were not given, not one never read, not one kept '
-      + 'only by an Incognito read, not someone else\'s');
+    // Reintroduce the series' own rating in browsable(): the series rated 18 in an ordinary library leaves the list.
+    assert.deepEqual(ids(await insights()), [S.rated, S.read].sort(),
+      'not the 18+ library, not a library they were not given, not one never read, not one kept '
+      + 'only by an Incognito read, not someone else\'s; the series rated 18 by itself in an ordinary library is listed');
   });
 
   await t.test('a hidden 18+ series never appears, until Show 18+ is on', async () => {
     const off = JSON.stringify(await insights());
-    for (const s of [S.adult, S.rated]) assert.ok(!off.includes(s) && !off.includes(`Zzz ${s}`), `${s} is named with Show 18+ off`);
+    for (const s of [S.adult]) assert.ok(!off.includes(s) && !off.includes(`Zzz ${s}`), `${s} is named with Show 18+ off`);
     // Show 18+ is a surfacing switch: with it on they are listed, and a library the reader was not given still is not.
     assert.deepEqual(ids(await insights('/api/stats/insights?adult=1')), [S.adult, S.rated, S.read].sort());
   });
 
   await t.test('the figures: the series\' chapters, what was read, when, and each chapter once', async () => {
-    const s = (await insights()).series[0];
+    const s = (await insights()).series.find((x: any) => x.id === S.read);
     assert.equal(s.title, `Zzz ${S.read}`);
     assert.equal(s.source, 'RI Source');
     assert.deepEqual(s.genres, ['Drama']);

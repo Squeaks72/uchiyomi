@@ -1986,7 +1986,7 @@ paths:
     get:
       tags:
         - library
-      summary: The libraries the caller may see; adult:true marks an 18+ one the client can reveal.
+      summary: The libraries the caller may see; adult:true marks an 18+ one the client can reveal; kind/autoGenres say what each holds.
       operationId: getApiLibraries
       security:
         - bearer: []
@@ -2624,6 +2624,161 @@ paths:
           description: Not authenticated
         "404":
           description: Not found, or not visible to this account
+  /api/series/{id}/similar/facets:
+    get:
+      tags:
+        - library
+      summary: The genres and tags Find similar offers for this series (fork).
+      operationId: getApiSeriesIdSimilarFacets
+      description: >-
+        `{lookups, genres: string[], tags: [{name, rank}]}`: the genres and the strongest AniList tags (rank 0-100, spoiler
+        tags left out) of the series' linked AniList entry. `lookups` is false, with nothing else, as for `/related`. Asks
+        AniList, once a day per series (kept); 503 when AniList's quota has no room.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+        "404":
+          description: Not found, or not visible to this account
+        "503":
+          description: AniList is busy
+  /api/series/{id}/similar/search:
+    get:
+      tags:
+        - library
+      summary: Series that share at least N of the chosen genres and tags (fork).
+      operationId: getApiSeriesIdSimilarSearch
+      description: >-
+        `{lookups, busy?, partial?, total, content: [{anilistId, matched, hits, score, series?, outside?}]}`, at most 36,
+        most shared chips first. `genres` and `tags` are comma-separated names from `/similar/facets` (names the series does
+        not carry are ignored); `min` is how many of the chosen ones an answer must share. A series the server holds is
+        `series`, enriched like every rail, when this account may list it and left out otherwise; one it does not hold is
+        `outside`, as in `/related`, and 18+ entries follow the same rule. Asks AniList (a pool per chosen tag, kept six
+        hours); `busy` when its quota had no room for any pool, `partial` when it ran out part-way.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: genres
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: tags
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: min
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+        "404":
+          description: Not found, or not visible to this account
+  /api/series/{id}/anilist/search:
+    get:
+      tags:
+        - library
+      summary: AniList manga matching a name, to link a series by hand (fork; admin).
+      operationId: getApiSeriesIdAnilistSearch
+      description: >-
+        `{content: [{anilistId, title, altTitle, cover, format, status, score}]}`, at most 8, for `q` (default: the series' title). 18+ entries only for an account that may see them. 503 when AniList's quota has no room.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: q
+          in: query
+          required: false
+          schema:
+            type: string
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+        "403":
+          description: Admin only
+        "404":
+          description: Not found, or not visible to this account
+        "503":
+          description: AniList is busy
+  /api/series/{id}/anilist-link:
+    get:
+      tags:
+        - library
+      summary: The AniList entry a series is linked to (fork).
+      operationId: getApiSeriesIdAnilistLink
+      description: >-
+        `{linked, anilistId, title, byPerson, lookups}`: `byPerson` is true for a link an admin chose, which automatic
+        matching never overwrites; `lookups` is the series' library's AniList lookups switch.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+        "404":
+          description: Not found, or not visible to this account
+    put:
+      tags:
+        - library
+      summary: Link a series to an AniList entry by hand (fork; admin).
+      operationId: putApiSeriesIdAnilistLink
+      description: >-
+        Body `{anilistId, title?}`. Recorded as a person's choice, which automatic matching never overwrites. 409 `lookups_off` for a series in a library whose AniList lookups are off.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+        "403":
+          description: Admin only
+        "404":
+          description: Not found, or not visible to this account
+        "400":
+          description: Bad request
+        "409":
+          description: The series' library has AniList lookups off
   /api/series/{id}/related:
     get:
       tags:
@@ -2651,6 +2806,125 @@ paths:
           description: OK
         "401":
           description: Not authenticated
+        "404":
+          description: Not found, or not visible to this account
+  /api/series/{id}/volumes:
+    get:
+      tags:
+        - library
+      summary: The series' volumes and arcs, and whether the caller waits for whole volumes of it (fork).
+      operationId: getApiSeriesIdVolumes
+      description: >-
+        `{source, page, volumes, arcs, manual, checkedAt, waiting}`. `source` is `wikipedia`, `names` (the volume tags in the chapter names), `manual` (an admin's text) or `none`; each unit is `{kind, label, chapters, released}`. `manual` is the admin's text, answered to admins only.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+        "404":
+          description: Not found, or not visible to this account
+  /api/series/{id}/volumes/wait:
+    put:
+      tags:
+        - library
+      summary: Wait for whole volumes of this series, or stop (fork).
+      operationId: putApiSeriesIdVolumesWait
+      description: >-
+        `{on}`. While on, the caller hears when a volume or arc is complete (web push, and any notification target of theirs that asked for volume_complete) and nothing about the series' single chapters.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      security:
+        - bearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                on:
+                  type: boolean
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+        "400":
+          description: The body does not read
+        "404":
+          description: Not found, or not visible to this account
+  /api/series/{id}/volumes/refresh:
+    post:
+      tags:
+        - library
+      summary: Read the series' volume list again now (fork, admin).
+      operationId: postApiSeriesIdVolumesRefresh
+      description: >-
+        Asks Wikipedia (through the series' AniList entry) and falls back to the chapter names; answers what GET /api/series/{id}/volumes does.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+        "403":
+          description: Not an admin
+        "404":
+          description: Not found, or not visible to this account
+  /api/series/{id}/volumes/manual:
+    put:
+      tags:
+        - library
+      summary: Set or clear the admin's volumes and arcs for a series (fork, admin).
+      operationId: putApiSeriesIdVolumesManual
+      description: >-
+        `{text}`, one unit per line: `Volume 3: 17-25` or `Arc Water 7: 322-430`; null clears it. Volumes in it replace the automatic ones; arcs come only from here. A line that does not read is refused with `bad_lines`.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      security:
+        - bearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                text:
+                  type: string
+                  nullable: true
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+        "400":
+          description: The body does not read
+        "403":
+          description: Not an admin
         "404":
           description: Not found, or not visible to this account
   /api/series/{id}/other-titles:
@@ -3362,6 +3636,184 @@ paths:
           description: Not authenticated
         "404":
           description: No such chapter, or one the caller may not see
+  /api/panels/status:
+    get:
+      tags:
+        - library
+      summary: What panel detection is doing now, and which models are on disk.
+      description: >-
+        The detector runs one chapter at a time. `models` says, per tier (fast, careful, thorough), whether its model has been downloaded
+        yet and how large it is: a tier downloads its model the first time it runs.
+      operationId: getApiPanelsStatus
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+        "403":
+          description: Admin only
+  /api/books/{id}/panels:
+    get:
+      tags:
+        - library
+      summary: One chapter's panel-detection results, page by page.
+      description: >-
+        Each page carries every tier's answer (`candidates`, boxes as page fractions `[x, y, w, h]` in left-to-right order), which one is
+        `chosen`, whether a person `rejected` the page, the height of its lettering as a share of its width (`textH`), and the `next` tier
+        "try harder" would run. For the review screen.
+      operationId: getApiBooksIdPanels
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+        "403":
+          description: Admin only
+        "404":
+          description: No such chapter or series, or one the caller may not see
+    post:
+      tags:
+        - library
+      summary: Detect a chapter's panels, or try harder on some of its pages.
+      description: >-
+        Queued and answered at once; progress is `GET /api/panels/status`. `harder` runs, for each page, the next tier above what it has and
+        ADDS the answer beside the earlier ones, choosing it. `pages` limits it. Admin only.
+      operationId: postApiBooksIdPanels
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                tier: { type: string, enum: [fast, careful, thorough] }
+                pages: { type: array, items: { type: integer } }
+                harder: { type: boolean }
+                force: { type: boolean }
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+        "403":
+          description: Admin only
+        "404":
+          description: No such chapter or series, or one the caller may not see
+  /api/books/{id}/pages/{n}/panels:
+    put:
+      tags:
+        - library
+      summary: Reject a page's panels, or choose another tier's answer.
+      description: >-
+        `rejected: true` puts the page back to being read whole for every account; `chosen` shows another tier's answer instead and un-rejects.
+        Admin only.
+      operationId: putApiBooksIdPagesNPanels
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: n
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                rejected: { type: boolean }
+                chosen: { type: string, enum: [fast, careful, thorough] }
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+        "403":
+          description: Admin only
+        "404":
+          description: No such chapter or series, or one the caller may not see
+  /api/series/{id}/panels:
+    get:
+      tags:
+        - library
+      summary: A series' chapters with their panel-detection status.
+      description: >-
+        For each chapter: pages found, pages rejected, and the tiers that have run. Admin only.
+      operationId: getApiSeriesIdPanels
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+        "403":
+          description: Admin only
+        "404":
+          description: No such chapter or series, or one the caller may not see
+    post:
+      tags:
+        - library
+      summary: Detect a whole series' panels, or try harder on it.
+      description: >-
+        Queues every chapter at `tier`, or with `harder` the next tier up for each page (`onlyRejected`: just the pages a person rejected). Admin only.
+      operationId: postApiSeriesIdPanels
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                tier: { type: string, enum: [fast, careful, thorough] }
+                harder: { type: boolean }
+                onlyRejected: { type: boolean }
+                force: { type: boolean }
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+        "403":
+          description: Admin only
+        "404":
+          description: No such chapter or series, or one the caller may not see
   /api/offline/plan:
     get:
       tags:
@@ -8752,6 +9204,27 @@ paths:
           description: Not an admin
         "409":
           description: This install cannot run the engine (unsupported)
+  /api/admin/extensions/backups/keep-all:
+    post:
+      tags:
+        - admin
+      summary: Keep every backup extension (fork).
+      operationId: postApiAdminExtensionsBackupsKeepAll
+      description: >-
+        Fork change. Requires an admin account and a token carrying the admin scope. Each extension Uchiyomi added by itself
+        (a backup) becomes the admin's -- shown in Discover, never removed for being unused -- and the sources are reloaded
+        once. Answers {ok, kept}: how many were backups. 400 not_configured without an extension engine.
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "400":
+          description: No extension server is configured
+        "401":
+          description: Not authenticated
+        "403":
+          description: "Forbidden: token scope, account permission or age limit"
   /api/admin/settings:
     get:
       tags:
@@ -10715,16 +11188,29 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [chapters, series, readers, books]
+                required: [chapters, series, readers, books, copies, endorsing]
                 properties:
                   chapters: { type: integer }
                   series: { type: integer }
                   readers: { type: integer }
+                  endorsing: { type: integer, description: "Of chapters, how many have another group's kept copy, endorsed in their place instead of being removed." }
+                  copies:
+                    type: array
+                    description: Kept copies (lib_book_versions) stamped with a blocked group, beside chapters that stay.
+                    items:
+                      type: object
+                      required: [bookId, sourceId, seriesId, number, scanlator]
+                      properties:
+                        bookId: { type: string }
+                        sourceId: { type: string }
+                        seriesId: { type: string }
+                        number: { type: number }
+                        scanlator: { type: [string, "null"] }
                   books:
                     type: array
                     items:
                       type: object
-                      required: [id, seriesId, seriesTitle, number, scanlator, pruned]
+                      required: [id, seriesId, seriesTitle, number, scanlator, pruned, keptCopy]
                       properties:
                         id: { type: string }
                         seriesId: { type: string }
@@ -10732,6 +11218,7 @@ paths:
                         number: { type: number }
                         scanlator: { type: [string, "null"] }
                         pruned: { type: boolean }
+                        keptCopy: { type: [string, "null"], description: "Source key of another group's kept copy: the chapter is endorsed to it, not removed." }
         "400":
           description: bad_request
         "401":
@@ -10747,17 +11234,21 @@ paths:
         Requires an admin account and admin token scope. Takes the ids the count showed and removes only those still
         eligible, per series under its writer claim and row locks: the file, the row, its reading progress, bookmarks
         and offline records, and the by-number marks and failures of numbers no other row holds. A series another
-        task is changing is skipped and named in busy. Audited per series as series.blocked_purge.
+        task is changing is skipped and named in busy. Audited per series as series.blocked_purge. A chapter with
+        another group's kept copy (keptCopy) is never removed: that copy is endorsed in its place, and the blocked
+        group's file dropped once it lands (endorsed); when its source no longer lists the chapter, it is left as it
+        is (left, kept_copy). copies drops the listed blocked kept copies beside chapters that stay (copiesDropped,
+        which also counts the kept copies of removed chapters).
       requestBody:
         required: true
         content:
           application/json:
             schema:
               type: object
-              required: [bookIds]
               additionalProperties: false
               properties:
-                bookIds: { type: array, minItems: 1, maxItems: 5000, items: { type: string, minLength: 1, maxLength: 128 } }
+                bookIds: { type: array, maxItems: 5000, items: { type: string, minLength: 1, maxLength: 128 } }
+                copies: { type: array, maxItems: 5000, items: { type: string, minLength: 1, maxLength: 260, description: "bookId|sourceId" } }
       security:
         - bearer: []
       responses:
@@ -10767,10 +11258,12 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [ok, removed, bytes, left, busy]
+                required: [ok, removed, bytes, left, busy, endorsed, copiesDropped]
                 properties:
                   ok: { type: boolean }
                   removed: { type: integer }
+                  endorsed: { type: integer }
+                  copiesDropped: { type: integer }
                   bytes: { type: integer }
                   left:
                     type: array
@@ -10779,7 +11272,7 @@ paths:
                       required: [id, reason]
                       properties:
                         id: { type: string }
-                        reason: { type: string, enum: [unlink_failed, outside_root, unreachable] }
+                        reason: { type: string, enum: [unlink_failed, outside_root, unreachable, kept_copy] }
                   busy: { type: array, items: { type: string } }
         "400":
           description: bad_request
@@ -14137,6 +14630,21 @@ paths:
         aside), grouped from each card's full list rather than the 50 rows a card carries -- [{seriesId, title,
         status: 'warn'|'problem' (its worst card's), findings: [{check, item}]}], worst first, then most findings,
         then by title. `view=checks` (or none) leaves it out.
+        Since 2026-12-02 (fork, Health round 2) the answer adds `generatedAt` (when the report was made), `stale` (true
+        when it is more than 7 hours old: the server's six-hourly run stopped) and `fingerprint` (a hash of every
+        non-ok check's fingerprint, '' when all are ok; the header summary's `key` is the same value). Each check adds
+        `since` (ISO: when its current non-ok streak began, from health_history; null while ok), `trend` ('worse' |
+        'better' | 'same' | null: its status, then its finding count, against the latest stored report at least 20
+        hours older), `snoozedUntil` (ISO while the whole check is snoozed, else null; a snoozed check reads `ok` and
+        carries `snoozedStatus`, the status it would have), `nightlyFixes` (true when the configured nightly -- the
+        safe repair, or Fix everything once a backup succeeded in the last 26 hours -- acts on every finding in it),
+        `rootCause` ({check, text} when findings that another check explains were moved under that check, else null:
+        frozen series that wait only for the extension engine go under `extension-engine`, which turns `problem` and
+        says how many series wait; sources failing only because the Cloudflare solver is down go under `solver`) and
+        `fingerprint` (a hash of its status and its findings' keys -- a new finding changes it, a count moving inside
+        the same findings does not). A snoozed finding is `info` and carries `snoozedUntil`. New checks: `backups`,
+        `db-disk`, `db-errors`, `jobs`, `alerts`, `bookorbit` (only with an enabled link) and `files-present` (a
+        sample of up to 200 chapter files, stat()ed); their sentences come as the `text` code.
       parameters:
         - name: view
           in: query
@@ -14151,6 +14659,108 @@ paths:
           description: OK
         "400":
           description: "Bad request: `view` is neither checks nor series"
+        "401":
+          description: Not authenticated
+        "403":
+          description: "Forbidden: token scope, account permission or age limit"
+  /api/admin/health/history:
+    get:
+      tags:
+        - admin
+      summary: "What each Health check said at each stored report (since 2026-12-02, fork)."
+      operationId: getApiAdminHealthHistory
+      description: >-
+        Requires an admin account and a token carrying the admin scope. Scopes only ever restrict.
+        {content: [{at, check, status: 'ok'|'warn'|'problem', count}]}, oldest first: one row per check each time a
+        full report was stored (the six-hourly run, a Re-check, the end of a repair or Fix everything), snoozes
+        applied. `count` is the check's findings. Kept 90 days.
+      parameters:
+        - name: days
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 90
+            default: 30
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "400":
+          description: "Bad request: `days` is not 1 to 90"
+        "401":
+          description: Not authenticated
+        "403":
+          description: "Forbidden: token scope, account permission or age limit"
+  /api/admin/health/{check}/snooze:
+    post:
+      tags:
+        - admin
+      summary: "Snooze a Health check, or findings in it, for 1, 7 or 30 days (since 2026-12-02, fork)."
+      operationId: postApiAdminHealthCheckSnooze
+      description: >-
+        Requires an admin account and a token carrying the admin scope. Scopes only ever restrict.
+        Body {days: 1|7|30, findings?: string[]}: without `findings` the whole check, else those findings (each its
+        `key` as GET /api/admin/health reports it, or `series:<id>` / `source:<id>` for a row without one). Until it
+        ends a snoozed check reads `ok` and a snoozed finding `info`, and neither counts for the status, the header's
+        banner or a push. Snoozing again replaces the end. Audited. Answers {ok, check, snoozedUntil (the whole
+        check's, or null), findings: [{key, snoozedUntil}]}.
+      parameters:
+        - name: check
+          in: path
+          required: true
+          schema:
+            type: string
+      security:
+        - bearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [days]
+              properties:
+                days:
+                  type: integer
+                  enum: [1, 7, 30]
+                findings:
+                  type: array
+                  items:
+                    type: string
+      responses:
+        "200":
+          description: OK
+        "400":
+          description: "Bad request: an unknown check, or `days` is not 1, 7 or 30"
+        "401":
+          description: Not authenticated
+        "403":
+          description: "Forbidden: token scope, account permission or age limit"
+    delete:
+      tags:
+        - admin
+      summary: "End a Health check's snoozes (since 2026-12-02, fork)."
+      operationId: deleteApiAdminHealthCheckSnooze
+      description: >-
+        Requires an admin account and a token carrying the admin scope. Scopes only ever restrict.
+        Optional body {findings?: string[]}: those findings' snoozes ('' is the whole-check snooze); without it every
+        snooze of the check. Answers {ok, check, ended, snoozedUntil, findings} as they are now.
+      parameters:
+        - name: check
+          in: path
+          required: true
+          schema:
+            type: string
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "400":
+          description: "Bad request: an unknown check"
         "401":
           description: Not authenticated
         "403":
@@ -14171,6 +14781,10 @@ paths:
         `summary` is null until the first report after an upgrade. Since v0.49.1 each of `checks` carries
         `summarySaid` (Said[]), worst first: the headline is `checks[0]`'s title and summary, which a client words
         from its id and those codes; a summary stored before then has none.
+        Since 2026-12-02 (fork) `key` -- and the same value as `fingerprint` -- also changes when a NEW finding appears
+        inside a check that was already amber or red (it hashes each check's status and its findings' keys), so a
+        dismissed banner comes back for it; snoozed checks and findings are left out. Each of `checks` adds its
+        `fingerprint`; `snoozeEnds` (ISO) is when the first snooze behind the summary ends.
       security:
         - bearer: []
       responses:
@@ -16254,7 +16868,7 @@ paths:
     get:
       tags:
         - komga
-      summary: "Always an empty page: a collection would name series this credential's cap or grants hide, and an id is a disclosure."
+      summary: "The token owner's Lists (their own and the household's shared ones) as read-only collections; seriesIds only name series the token may see, and a list showing it nothing is left out."
       operationId: getApiV1Collections
       parameters:
         - { name: unpaged, in: query, required: false, schema: { type: boolean } }
@@ -16267,7 +16881,7 @@ paths:
         - komgaSession: []
       responses:
         "200":
-          description: An empty KomgaPage.
+          description: A KomgaPage of collections ({ id, name, ordered, seriesIds, createdDate, lastModifiedDate, filtered }).
         "401":
           description: Not authenticated
         "429":
@@ -16276,7 +16890,7 @@ paths:
     get:
       tags:
         - komga
-      summary: Always an empty page (see /api/v1/collections).
+      summary: One list's series as KomgaSeries, in the list's order, only those the token may see.
       operationId: getApiV1CollectionsIdSeries
       parameters:
         - name: id
@@ -16284,6 +16898,9 @@ paths:
           required: true
           schema:
             type: string
+        - { name: unpaged, in: query, required: false, schema: { type: boolean } }
+        - { name: page, in: query, required: false, schema: { type: integer, minimum: 0 } }
+        - { name: size, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 500 } }
       security:
         - komgaApiKey: []
         - komgaBearer: []
@@ -16291,11 +16908,55 @@ paths:
         - komgaSession: []
       responses:
         "200":
-          description: An empty KomgaPage.
+          description: A KomgaPage of series.
+        "404":
+          description: No such list, or another member's private list.
         "401":
           description: Not authenticated
         "429":
           description: "too_many_requests { message } with Retry-After -- ten failed credentials from this client address in five minutes; a request with no credential or with only the cookie is never counted."
+  /api/v1/books/{id}/read-progress:
+    patch:
+      tags:
+        - komga
+      summary: "One chapter's progress, as Komga's ReadProgressUpdateDto { page?, completed? }: forward only, never un-marks."
+      operationId: patchApiV1BooksIdReadProgress
+      description: >-
+        The same external rules as the series PUT (/api/v2/series/{id}/read-progress/tachiyomi): the page only moves on,
+        `completed: true` finishes the chapter, nothing is marked unread. The first sync of a series and a jump of more
+        than three chapters are not counted as reading; History follows the account's "count reading from other apps".
+        Needs the write scope. 404 unless the token's account may open the chapter (a ghost is 404).
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                page: { type: integer, minimum: 0 }
+                completed: { type: boolean }
+      security:
+        - komgaApiKey: []
+        - komgaBearer: []
+        - komgaBasic: []
+        - komgaSession: []
+      responses:
+        "204":
+          description: Recorded (or nothing to record).
+        "400":
+          description: bad_request -- neither page nor completed, or not of their types.
+        "401":
+          description: Not authenticated
+        "403":
+          description: A read-only token.
+        "404":
+          description: Not found
   /api/v1/readlists:
     get:
       tags:
@@ -16992,3 +17653,818 @@ paths:
                 - progress
                 - percentage
                 - device
+  /api/hero:
+    get:
+      tags:
+        - library
+      summary: "Home's and Discover's big banners: the daily pick, a chapter to continue, and newly added series."
+      operationId: getApiHero
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+  /api/series/{id}/chapter:
+    get:
+      tags:
+        - library
+      summary: "One chapter of a series by its number, for a link that names a chapter rather than a book id."
+      operationId: getApiSeriesIdChapter
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+  /api/series/{id}/novels:
+    get:
+      tags:
+        - library
+      summary: "The light novels BookOrbit holds for this series (the series page's Light novel card), when BookOrbit sync is set up."
+      operationId: getApiSeriesIdNovels
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+  /api/updates/check:
+    post:
+      tags:
+        - library
+      summary: "Ask the sources for new chapters of followed series now (admins; a member gets 403 and rescans the library instead)."
+      operationId: postApiUpdatesCheck
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+  /api/follow/notify:
+    get:
+      tags:
+        - personal
+      summary: "Whether new chapters of followed series reach this person's devices and email, and whether this device has push."
+      operationId: getApiFollowNotify
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+    put:
+      tags:
+        - personal
+      summary: "Turn notifications for followed series on or off. Off keeps every series followed; on subscribes the followed series again."
+      operationId: putApiFollowNotify
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+  /api/history/{bookId}/hidden:
+    put:
+      tags:
+        - personal
+      summary: "Remove a chapter from this person's History until it is read again. Reading stats keep it."
+      operationId: putApiHistoryBookIdHidden
+      parameters:
+        - name: bookId
+          in: path
+          required: true
+          schema:
+            type: string
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+    delete:
+      tags:
+        - personal
+      summary: "Put a removed chapter back in History."
+      operationId: deleteApiHistoryBookIdHidden
+      parameters:
+        - name: bookId
+          in: path
+          required: true
+          schema:
+            type: string
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+  /api/favorites/ids:
+    get:
+      tags:
+        - personal
+      summary: "Just the ids of the followed series, for a card that only needs to know whether its series is followed."
+      operationId: getApiFavoritesIds
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+  /api/ratings/loved:
+    get:
+      tags:
+        - personal
+      summary: "The series this person most recently rated four or five stars."
+      operationId: getApiRatingsLoved
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+  /api/ignored-titles:
+    get:
+      tags:
+        - personal
+      summary: "Titles this person chose to ignore on Discover."
+      operationId: getApiIgnoredTitles
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+    put:
+      tags:
+        - personal
+      summary: "Ignore or stop ignoring a title on Discover."
+      operationId: putApiIgnoredTitles
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+  /api/collections/{id}/export:
+    get:
+      tags:
+        - personal
+      summary: "A list as a file to keep or share."
+      operationId: getApiCollectionsIdExport
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+  /api/collections/import:
+    post:
+      tags:
+        - personal
+      summary: "Make a list from an exported file."
+      operationId: postApiCollectionsImport
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+  /api/collections/{id}/wants:
+    post:
+      tags:
+        - personal
+      summary: "Save a title to a list before the library holds it."
+      operationId: postApiCollectionsIdWants
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+  /api/collections/{id}/wants/{key}:
+    delete:
+      tags:
+        - personal
+      summary: "Remove a saved title from a list."
+      operationId: deleteApiCollectionsIdWantsKey
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: key
+          in: path
+          required: true
+          schema:
+            type: string
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+  /api/me/notify-prefs:
+    get:
+      tags:
+        - personal
+      summary: "This person's quiet hours, whether 18+ series may appear in their push and email, and the last email failure."
+      operationId: getApiMeNotifyPrefs
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+    put:
+      tags:
+        - personal
+      summary: "Set quiet hours and the 18+ choice for push and email."
+      operationId: putApiMeNotifyPrefs
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+  /api/me/bookorbit:
+    get:
+      tags:
+        - personal
+      summary: "This person's own BookOrbit link: whether the server has BookOrbit sync, and whether they linked their login."
+      operationId: getApiMeBookorbit
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+    put:
+      tags:
+        - personal
+      summary: "Link or pause your BookOrbit login (username, password, enabled). The address and database are the server's."
+      operationId: putApiMeBookorbit
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+    delete:
+      tags:
+        - personal
+      summary: "Unlink your BookOrbit login and forget what the sync remembered for you. The server's own link answers 409."
+      operationId: deleteApiMeBookorbit
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+  /api/me/bookorbit/test:
+    post:
+      tags:
+        - personal
+      summary: "Try your BookOrbit login against the server's BookOrbit."
+      operationId: postApiMeBookorbitTest
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+  /api/sources/filters:
+    get:
+      tags:
+        - sources
+      summary: "A source's search filters, for browsing it by genre, status and the like."
+      operationId: getApiSourcesFilters
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+  /api/sources/browse:
+    post:
+      tags:
+        - sources
+      summary: "Browse a source by its filters; `q` may be empty, `changes` are the filters moved from their defaults."
+      operationId: postApiSourcesBrowse
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+  /api/admin/backups:
+    get:
+      tags:
+        - admin
+      summary: "The nightly backups on disk: date, size, path and files. Restoring is done by hand (docs: Backups)."
+      operationId: getApiAdminBackups
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+        "403":
+          description: "Forbidden: token scope, account permission or age limit"
+  /api/admin/users/{id}/tokens:
+    delete:
+      tags:
+        - admin
+      summary: "Revoke every API and OPDS token of an account."
+      operationId: deleteApiAdminUsersIdTokens
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+        "403":
+          description: "Forbidden: token scope, account permission or age limit"
+  /api/admin/notify-quiet:
+    get:
+      tags:
+        - admin
+      summary: "Quiet hours for the server's notification targets (webhook, ntfy, Discord, Home Assistant, email)."
+      operationId: getApiAdminNotifyQuiet
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+        "403":
+          description: "Forbidden: token scope, account permission or age limit"
+    put:
+      tags:
+        - admin
+      summary: "Set quiet hours for the server's notification targets."
+      operationId: putApiAdminNotifyQuiet
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+        "403":
+          description: "Forbidden: token scope, account permission or age limit"
+  /api/admin/bookorbit-sync:
+    get:
+      tags:
+        - admin
+      summary: "The server's BookOrbit link (address, database, folder; secrets never sent) and who else has linked their login."
+      operationId: getApiAdminBookorbitSync
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+        "403":
+          description: "Forbidden: token scope, account permission or age limit"
+    put:
+      tags:
+        - admin
+      summary: "Change the server's BookOrbit link."
+      operationId: putApiAdminBookorbitSync
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+        "403":
+          description: "Forbidden: token scope, account permission or age limit"
+  /api/admin/bookorbit-sync/test:
+    post:
+      tags:
+        - admin
+      summary: "Try the server's BookOrbit link: the login and the read-only database."
+      operationId: postApiAdminBookorbitSyncTest
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+        "403":
+          description: "Forbidden: token scope, account permission or age limit"
+  /api/admin/bookorbit-sync/run:
+    post:
+      tags:
+        - admin
+      summary: "Sync everything with BookOrbit now (a full pass over every linked account)."
+      operationId: postApiAdminBookorbitSyncRun
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+        "403":
+          description: "Forbidden: token scope, account permission or age limit"
+  /api/admin/series/{id}/sources/{sourceId}/url:
+    get:
+      tags:
+        - admin
+      summary: "The web page of this series on one source it follows, as the source reports it."
+      operationId: getApiAdminSeriesIdSourcesSourceIdUrl
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: sourceId
+          in: path
+          required: true
+          schema:
+            type: string
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+        "403":
+          description: "Forbidden: token scope, account permission or age limit"
+  /api/admin/series/{id}/chapters/fetch-missing:
+    post:
+      tags:
+        - admin
+      summary: "Download the chapters this series is missing from the sources it follows, now."
+      operationId: postApiAdminSeriesIdChaptersFetchMissing
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+        "403":
+          description: "Forbidden: token scope, account permission or age limit"
+  /api/admin/series/{id}/names/fetch:
+    post:
+      tags:
+        - admin
+      summary: "Fetch better chapter names for this series now (bounded to a minute)."
+      operationId: postApiAdminSeriesIdNamesFetch
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+        "403":
+          description: "Forbidden: token scope, account permission or age limit"
+  /api/admin/series/{id}/names/search:
+    post:
+      tags:
+        - admin
+      summary: "Every source that could name this series' chapters, for the Fetch names dialog."
+      operationId: postApiAdminSeriesIdNamesSearch
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+        "403":
+          description: "Forbidden: token scope, account permission or age limit"
+  /api/admin/series/{id}/names/apply:
+    post:
+      tags:
+        - admin
+      summary: "Write the chapter names a person approved in the Fetch names dialog."
+      operationId: postApiAdminSeriesIdNamesApply
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+        "403":
+          description: "Forbidden: token scope, account permission or age limit"
+  /api/admin/series/{id}/banner/refresh:
+    post:
+      tags:
+        - admin
+      summary: "Look the series up online again and remake its banner."
+      operationId: postApiAdminSeriesIdBannerRefresh
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+        "403":
+          description: "Forbidden: token scope, account permission or age limit"
+  /api/admin/series/bulk/genres:
+    post:
+      tags:
+        - admin
+      summary: "Add or remove genres on a selection of series."
+      operationId: postApiAdminSeriesBulkGenres
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+        "403":
+          description: "Forbidden: token scope, account permission or age limit"
+  /api/admin/libraries/{id}/consolidate:
+    post:
+      tags:
+        - admin
+      summary: "Gather a library's series under one folder (`dryRun` answers what would happen)."
+      operationId: postApiAdminLibrariesIdConsolidate
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+        "403":
+          description: "Forbidden: token scope, account permission or age limit"
+  /api/admin/libraries/{id}/relocate:
+    post:
+      tags:
+        - admin
+      summary: "Move series out of folders a library no longer holds (`dryRun` answers what would happen)."
+      operationId: postApiAdminLibrariesIdRelocate
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+        "403":
+          description: "Forbidden: token scope, account permission or age limit"
+  /api/admin/health/recheck:
+    post:
+      tags:
+        - admin
+      summary: "Run one Health check again now."
+      operationId: postApiAdminHealthRecheck
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+        "403":
+          description: "Forbidden: token scope, account permission or age limit"
+  /api/admin/trackers/remind:
+    post:
+      tags:
+        - admin
+      summary: "Ask a member to sign in to their tracker again (a push naming only the tracker)."
+      operationId: postApiAdminTrackersRemind
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+        "403":
+          description: "Forbidden: token scope, account permission or age limit"
+  /api/admin/trackers/disconnect:
+    post:
+      tags:
+        - admin
+      summary: "Drop a member's tracker connection nobody will renew. Reading progress is untouched."
+      operationId: postApiAdminTrackersDisconnect
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+        "403":
+          description: "Forbidden: token scope, account permission or age limit"
+  /api/admin/unmapped:
+    get:
+      tags:
+        - admin
+      summary: "Files in the library folders that belong to no series, and the bin of ones put aside."
+      operationId: getApiAdminUnmapped
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+        "403":
+          description: "Forbidden: token scope, account permission or age limit"
+  /api/admin/unmapped/series:
+    get:
+      tags:
+        - admin
+      summary: "A short series search for the \"map to\" picker."
+      operationId: getApiAdminUnmappedSeries
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+        "403":
+          description: "Forbidden: token scope, account permission or age limit"
+  /api/admin/unmapped/map:
+    post:
+      tags:
+        - admin
+      summary: "Move unmapped files into a series."
+      operationId: postApiAdminUnmappedMap
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+        "403":
+          description: "Forbidden: token scope, account permission or age limit"
+  /api/admin/unmapped/delete:
+    post:
+      tags:
+        - admin
+      summary: "Put unmapped files in the bin."
+      operationId: postApiAdminUnmappedDelete
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+        "403":
+          description: "Forbidden: token scope, account permission or age limit"
+  /api/admin/unmapped/restore:
+    post:
+      tags:
+        - admin
+      summary: "Take files back out of the bin."
+      operationId: postApiAdminUnmappedRestore
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+        "403":
+          description: "Forbidden: token scope, account permission or age limit"
+  /api/admin/unmapped/purge:
+    post:
+      tags:
+        - admin
+      summary: "Empty the bin now (all of it, or the ids given)."
+      operationId: postApiAdminUnmappedPurge
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+        "403":
+          description: "Forbidden: token scope, account permission or age limit"
+  /api/admin/extensions/match:
+    post:
+      tags:
+        - admin
+      summary: "Match an exported list of sources against the extension catalogue (reads only; installing is per extension)."
+      operationId: postApiAdminExtensionsMatch
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+        "403":
+          description: "Forbidden: token scope, account permission or age limit"

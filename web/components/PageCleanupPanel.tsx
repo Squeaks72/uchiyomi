@@ -108,7 +108,7 @@ export function PageCleanupPanel({ bookId, offline, initialRestore, contentVersi
                   onChange={(e) => { const checked = e.target.checked; setConfirm(false); setSelected((old) => { const next = new Set(old); if (checked) next.add(p.number); else next.delete(p.number); return next; }); }} />
               </span>
               <span className="block truncate px-1 text-xs" title={p.name}>{p.number} · {p.name}</span>
-              <span className="block px-1 pb-1 text-[10px] text-fog-500">{bytes(p.bytes)}{p.gif ? ` · ${tr('GIF pages')}` : ''}</span>
+              <span className="block px-1 pb-1 text-xs text-fog-500">{bytes(p.bytes)}{p.gif ? ` · ${tr('GIF pages')}` : ''}</span>
             </label>;
           })}
         </div>
@@ -131,8 +131,8 @@ export function PageCleanupPanel({ bookId, offline, initialRestore, contentVersi
           <div className="mb-3 grid grid-cols-4 gap-2">{rules.pages.map((p) => <div key={p.number} className="min-w-0">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src={img.page(bookId, p.number, 200, preview?.contentVersion ?? contentVersion)} alt="" loading="lazy" className="aspect-[2/3] w-full object-cover object-top" />
-            <p className="truncate text-[10px] text-fog-400" title={p.name}>{p.number} · {p.name}</p>
-            {p.rescued && <p className="text-[10px] text-fog-300">{tr('Keep GIF pages visible')}</p>}
+            <p className="truncate text-xs text-fog-400" title={p.name}>{p.number} · {p.name}</p>
+            {p.rescued && <p className="text-xs text-fog-300">{tr('Keep GIF pages visible')}</p>}
           </div>)}</div>
           {(['series', 'source'] as const).map((scope) => <div key={scope} className="mb-3 flex flex-wrap items-center gap-2">
             <span className="text-xs">{scope === 'series' ? tr('This series') : tr('Every series from this source')} · {tr('Chapters in scope: {n}', { n: scope === 'series' ? rules.seriesChapters : rules.chapters })}</span>

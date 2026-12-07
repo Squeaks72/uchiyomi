@@ -246,6 +246,24 @@ test("a series whose cover chapter's file is gone answers its cover and backdrop
   }
 });
 
+test('an uploaded cover or banner whose file is gone falls back to the series pages, not a server error', { skip }, async () => {
+  // S1 (2026-12-02): series_overrides says "upload" but the art folder has no file -- a database restored without it. The
+  // cover and the backdrop read the file and answered 500. Reintroduce by returning readFile's promise in seriesCoverInput
+  // (routes/images.ts): the thumb is a 500.
+  await q('INSERT INTO series_art (series_id, banner, cover) VALUES ($1, NULL, NULL) ON CONFLICT (series_id) DO NOTHING', [S]);
+  await q(`INSERT INTO series_overrides (series_id, cover, banner) VALUES ($1, 'upload', 'upload')
+           ON CONFLICT (series_id) DO UPDATE SET cover = 'upload', banner = 'upload', updated_at = now()`, [S]);
+  try {
+    for (const url of [`/img/series/${S}/thumb`, `/img/series/${S}/backdrop`]) {
+      const r = await app.inject({ method: 'GET', url, headers: { cookie: imgCookie } });
+      assert.equal(r.statusCode, 200, `${url}: ${r.statusCode}`);
+    }
+  } finally {
+    await q('DELETE FROM series_overrides WHERE series_id = $1', [S]).catch(() => {});
+    await q('DELETE FROM series_art WHERE series_id = $1', [S]).catch(() => {});
+  }
+});
+
 test('the book DTO says whether Uchiyomi downloaded it', { skip }, async () => {
   // Only a chapter under DL_ROOT may be deleted from the server or fetched again; the web greys the buttons
   // per row from this flag. Reintroduce by removing `owned` from bookDto in lib/ownedCatalog.ts.

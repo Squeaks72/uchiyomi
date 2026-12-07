@@ -21,6 +21,8 @@ export const PROFILE_SETTINGS: SettingsIndex = {
     { id: 'general', label: 'General', group: 'Settings', settings: true },
     { id: 'appearance', label: 'Appearance', group: 'Settings', settings: true },
     { id: 'reading', label: 'Reading', group: 'Settings', settings: true },
+    { id: 'notifications', label: 'Notifications', group: 'Settings', settings: true,
+      keywords: ['push', 'alerts', 'subscriptions', 'subscribe', 'health alerts', 'notify'] },
     // Uchiyomi Desktop: no offline copies (the chapters are on this disk already), no push service, nothing to install.
     { id: 'device', label: 'This device', group: 'Settings', settings: true, when: ['web'] },
     { id: 'connections', label: 'Connections', group: 'Settings',
@@ -37,12 +39,20 @@ export const PROFILE_SETTINGS: SettingsIndex = {
       help: 'Translations other than English are machine-assisted and have not been checked by a native speaker. If something reads wrong, the language files are one JSON each — corrections are welcome.' },
     { id: 'show-all-chapters', cat: 'general', label: 'Show all chapters at once', keywords: ['chapter list', 'hundred at a time', 'series page'],
       help: 'A series page lists every chapter, including those not here yet, on one page instead of a hundred at a time. Saved to your account.' },
-    { id: 'notify-only-next', cat: 'general', label: 'Only tell me about my next chapter', keywords: ['notifications', 'push', 'alerts', 'new chapter', 'caught up'],
+    { id: 'follow-notify', cat: 'notifications', label: 'Notify me about series I follow', keywords: ['follow', 'subscribe', 'push', 'notifications', 'new chapters'] },
+    { id: 'notify-adult', cat: 'notifications', label: 'Include 18+ series', keywords: ['adult', 'nsfw', 'push', 'email', 'notifications', 'lock screen'] },
+    { id: 'quiet-hours-on', cat: 'notifications', label: 'Quiet hours', keywords: ['night', 'do not disturb', 'sleep', 'push', 'email', 'hold'] },
+    { id: 'bookorbit', cat: 'connections', label: 'BookOrbit', keywords: ['bookorbit', 'sync', 'ebooks', 'reading progress', 'link account'] },
+    { id: 'notify-only-next', cat: 'notifications', label: 'Only tell me about my next chapter', keywords: ['notifications', 'push', 'alerts', 'new chapter', 'caught up'],
       help: 'A new chapter notifies you only when it is the one the series page would open for you: you are caught up, with nothing older unread or half read. Applies to push alerts and to messages sent to you. Saved to your account.' },
     // Only a computer's rows change, so a phone or tablet held alone has nothing to switch (lib/compactChapters.ts).
     { id: 'compact-chapters', cat: 'general', label: 'Compact chapter list', when: ['pointer'], keywords: ['thumbnails', 'dense', 'chapter rows'] },
     { id: 'type-to-search', cat: 'general', label: 'Type anywhere to search', when: ['pointer'], keywords: ['shortcut', 'keyboard', 'slash'] },
     { id: 'context-menus', cat: 'general', label: 'Right-click menus', keywords: ['context menu', 'long press', 'press and hold'] },
+    { id: 'big-banners', cat: 'general', more: 'general-more', label: 'Big banners', keywords: ['banner', 'hero', 'home', 'discover', 'trending'],
+      help: 'Shows the large banner at the top of Home (the daily pick) and of Discover (trending now). Off by default.' },
+    { id: 'remember-adult', cat: 'general', more: 'general-more', label: 'Remember Show 18+ on this device', keywords: ['18+', 'adult', 'nsfw', 'session', 'cookie'],
+      help: 'Show 18+ normally switches itself off when the browser session ends. With this on, turning it on stays on for a year on this device. Off by default; this device only.' },
     { id: 'incognito', cat: 'general', label: INCOGNITO_TEXT[0], help: INCOGNITO_TEXT[1], keywords: ['private', 'history', 'hide reading'] },
 
     // ---- Appearance ----
@@ -50,15 +60,15 @@ export const PROFILE_SETTINGS: SettingsIndex = {
     { id: 'accent', cat: 'appearance', label: 'Accent', keywords: ['colour', 'color', 'theme colour'] },
     { id: 'avatar', cat: 'appearance', label: 'Avatar', keywords: ['emoji', 'profile picture', 'face'] },
     { id: 'avatar-frame', cat: 'appearance', label: 'Frame', editor: 'avatar', keywords: ['avatar frame', 'badge frame', 'ring', 'border', 'decoration', 'reward', 'badges'] },
-    { id: 'reduce-effects', cat: 'appearance', label: 'Reduce effects', keywords: ['motion', 'animations', 'blur', 'performance', 'slow', 'battery'],
-      help: 'Turns off the animated background, blur, smooth scrolling and transitions. Try it if scrolling feels slow.' },
+
+    { id: 'blur-adult', cat: 'appearance', label: 'Blur 18+ covers', keywords: ['nsfw', 'adult', 'censor', 'hide covers', 'privacy', 'blur'],
+      help: 'Covers of 18+ series are blurred on cards until you point at one. This device only.' },
 
     // ---- Reading ----
     { id: 'reader-mode', cat: 'reading', label: 'Mode', keywords: ['webtoon', 'paged', 'scroll', 'swipe', 'reading mode', 'reader'] },
     { id: 'auto-mode', cat: 'reading', label: 'Pick the mode for each series', keywords: ['automatic', 'long strip', 'manga'] },
-    { id: 'reader-theme', cat: 'reading', label: 'Theme', keywords: ['amoled', 'paper', 'sepia', 'gray', 'grey', 'page colour', 'cream', 'off-white'] },
+    { id: 'reader-theme', cat: 'reading', label: 'Page tone', keywords: ['theme', 'amoled', 'paper', 'sepia', 'gray', 'grey', 'page colour', 'cream', 'off-white'] },
     { id: 'comments', cat: 'reading', label: 'Comments and reactions', when: ['web', 'talk'], keywords: ['comments', 'reactions', 'emoji', 'talk', 'discussion', 'household', 'hide comments', 'turn off comments'] },
-    { id: 'fit', cat: 'reading', label: 'Fit', keywords: ['fit width', 'original size', 'zoom'] },
     { id: 'paged-fit', cat: 'reading', label: 'Page fit', keywords: ['paged', 'whole page', 'fit width', 'vertical scroll'] },
     { id: 'wide-pages', cat: 'reading', label: 'Wide pages', keywords: ['double page', 'spread', 'landscape', 'rotate', 'split'] },
     { id: 'repeated-pages', cat: 'reading', label: 'Repeated pages', keywords: ['credits', 'ads', 'adverts', 'junk pages', 'recruitment'] },
@@ -66,6 +76,12 @@ export const PROFILE_SETTINGS: SettingsIndex = {
     { id: 'pages-per-view', cat: 'reading', more: 'reading-more', label: 'Pages per view', keywords: ['double spread', 'two pages', 'single page'] },
     { id: 'join-split', cat: 'reading', more: 'reading-more', label: 'Join split double pages', keywords: ['spread', 'split pages'] },
     { id: 'crop-borders', cat: 'reading', more: 'reading-more', label: 'Crop page borders', keywords: ['margins', 'trim', 'white borders'] },
+    { id: 'reader-device-tone', cat: 'reading', more: 'reader-device-more', label: 'Page tone on this device', keywords: ['invert', 'e-ink', 'eink', 'colour filter', 'color filter', 'dark pages'] },
+    { id: 'reader-tap-zones', cat: 'reading', more: 'reader-device-more', label: 'Tap zones', keywords: ['tap to turn', 'l shape', 'kindle', 'edges'] },
+    { id: 'reader-panel-view', cat: 'reading', more: 'reader-device-more', label: 'Panel view', keywords: ['panels', 'guided view', 'panel by panel'] },
+    { id: 'reader-column-width', cat: 'reading', more: 'reader-device-more', label: 'Column width', keywords: ['webtoon width', 'narrow', 'fit width'] },
+    { id: 'reader-load-screen-size', cat: 'reading', more: 'reader-device-more', label: 'Load pages at screen size', keywords: ['fit pages to my screen', 'data saver', 'resolution', 'smaller pages'] },
+    { id: 'reader-keys', cat: 'reading', more: 'reader-device-more', label: 'Keys and controller', keywords: ['keyboard', 'shortcuts', 'gamepad', 'rebind'] },
 
     // ---- This device ----
     { id: 'server-connections', cat: 'device', label: 'Server connections', when: ['web', 'native-app-controls'],
@@ -74,7 +90,7 @@ export const PROFILE_SETTINGS: SettingsIndex = {
     { id: 'downloads', cat: 'device', label: 'Offline downloads', when: ['web'], keywords: ['offline', 'downloaded chapters'] },
     { id: 'keep-offline', cat: 'device', label: 'Keep favorites offline', when: ['web'], keywords: ['auto download', 'offline', 'favourites'] },
     { id: 'storage', cat: 'device', label: 'Storage used', when: ['web'], keywords: ['space', 'quota', 'eviction', 'protect downloads', 'persist'] },
-    { id: 'chapter-alerts', cat: 'device', label: 'New-chapter alerts', when: ['web'], keywords: ['push', 'notifications', 'alerts', 'comments', 'replies'] },
+    { id: 'chapter-alerts', cat: 'notifications', label: 'New-chapter alerts', when: ['web'], keywords: ['push', 'notifications', 'alerts', 'comments', 'replies'] },
     { id: 'install', cat: 'device', label: 'Install Uchiyomi', when: ['web'], keywords: ['install app', 'pwa', 'home screen', 'add to home screen'] },
   ],
   legacy: {},

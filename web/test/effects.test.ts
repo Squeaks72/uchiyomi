@@ -1,4 +1,7 @@
-// #71, "laggy on a modest PC": the Reduce effects switch, and the look it must never cost anyone else.
+// #71, "laggy on a modest PC". FORK, 2026-11-19: the effects are now off for everyone and the switch is gone (choppy even on a
+// gaming PC with them on). The Reduce effects CSS and the reduced paths in every consumer are what everyone gets; the
+// rules below that still pin the old .fx-* layers guard dead CSS kept so upstream syncs stay painless.
+//
 //
 // The owner's rule for this issue was explicit: the app does not get plainer because one machine is slow.
 // So the fix is a switch, and the finish -- the drifting mesh, the grain's overlay blend, the vignette over
@@ -79,11 +82,12 @@ const CSS = () => cssRules(read('app/globals.css'));
 
 // Exactly the v0.42.0 declarations. A change here is a change to how the app looks for everyone, and #71's
 // answer to a slow machine is the switch, not this.
-const GRAIN_URL = `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E")`;
+const GRAIN_URL = `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n' color-interpolation-filters='sRGB'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch' result='t'/%3E%3CfeColorMatrix in='t' type='matrix' values='1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0'/%3E%3CfeComponentTransfer%3E%3CfeFuncR type='discrete' tableValues='0 1'/%3E%3CfeFuncG type='discrete' tableValues='0 1'/%3E%3CfeFuncB type='discrete' tableValues='0 1'/%3E%3CfeFuncA type='table' tableValues='1 0 1'/%3E%3C/feComponentTransfer%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E")`;
 const PINNED: Record<string, string[]> = {
   '.fx-grain': [
     'position: fixed', 'inset: 0', 'z-index: 2', 'pointer-events: none',
-    'opacity: 0.05', 'mix-blend-mode: overlay',
+    // v0.109: ordinary alpha, not `mix-blend-mode: overlay` -- see the comment above .fx-grain in globals.css and the test below.
+    'opacity: 0.02',
     `background-image: ${GRAIN_URL}`,
     'background-size: 180px 180px',
     // v0.67.3: the fade back in after a scroll (the pause is pinned in "the grain steps aside while the page moves").
@@ -95,7 +99,7 @@ const PINNED: Record<string, string[]> = {
   ],
   '.fx-mesh': [
     'position: fixed', 'inset: -25%', 'z-index: 0', 'pointer-events: none',
-    'filter: blur(90px) saturate(1.25)', 'opacity: 0.55',
+    'opacity: 0.55',
     'background: radial-gradient(38% 40% at 18% 28%, rgb(var(--accent) / 0.20), transparent 70%), radial-gradient(40% 48% at 82% 18%, rgba(34, 211, 238, 0.10), transparent 70%), radial-gradient(52% 52% at 62% 92%, rgb(var(--accent) / 0.14), transparent 70%)',
     'animation: mesh-drift 26s ease-in-out infinite alternate',
   ],
@@ -103,9 +107,9 @@ const PINNED: Record<string, string[]> = {
 const MESH_DRIFT = '0% { transform: translate3d(0, 0, 0) scale(1); } 100% { transform: translate3d(2%, -3%, 0) scale(1.14); }';
 
 test('the cinematic layers keep their v0.42.0 look by default', () => {
-  // Reintroduce by the "cheap default" #71 was first going to ship -- `mix-blend-mode: normal` on the grain,
-  // `filter: none` on the mesh, `z-index: 0` on the vignette: "the default .fx-grain changed" (or the mesh,
-  // or the vignette) fails.
+  // Reintroduce the overlay blend on the grain (it redraws everything under it every frame anything moves: see
+  // "the grain never blends with what is under it"), a `filter: none` on the mesh or a `z-index: 0` on the vignette:
+  // "the default .fx-grain changed" (or the mesh, or the vignette) fails.
   const rules = CSS();
   for (const [sel, want] of Object.entries(PINNED)) {
     const found = rules.filter((r) => r.sel === sel && r.ctx.length === 0);
@@ -157,15 +161,18 @@ test('prefers-reduced-motion does exactly what it did before the switch existed'
   ], 'the reduced-motion block changed');
 });
 
-test('the app shell still mounts all three layers, and only the switch removes them', () => {
-  // Reintroduce by returning null from CinematicFX on a slow-machine guess, or dropping one layer:
-  // "CinematicFX no longer renders the three layers" / "CinematicFX has a second way to render nothing" fails.
+test('the app shell mounts one still backdrop and nothing over the content (2026-11-19)', () => {
+  // Effects are off for everyone: the drifting mesh, the grain and the over-content vignette are gone. What remains is one
+  // fixed layer BEHIND the content with no animation, filter or blend. Reintroduce a layer over the content, or animate it: fails.
   const fx = code(read('components/CinematicFX.tsx'));
-  assert.match(fx, /<>\s*<div className="fx-mesh" \/>\s*<div className="fx-grain" \/>\s*<div className="fx-vignette" \/>\s*<\/>/,
-    'CinematicFX no longer renders the three layers, in order');
-  assert.match(fx, /const reduced = useReduceEffects\(\);\s*if \(reduced\) return null;/, 'CinematicFX does not step aside for the switch');
-  assert.equal((fx.match(/return null/g) || []).length, 1, 'CinematicFX has a second way to render nothing');
+  assert.match(fx, /return <div className="fx-backdrop" \/>;/, 'CinematicFX no longer renders the one still backdrop');
+  assert.doesNotMatch(fx, /fx-(mesh|grain|vignette)/, 'an animated or over-content layer is back');
   assert.match(code(read('components/AppShell.tsx')), /<CinematicFX \/>/, 'the app shell no longer mounts CinematicFX');
+  const rule = CSS().find((r) => r.ctx.length === 0 && r.sel === '.fx-backdrop');
+  assert.ok(rule, 'no .fx-backdrop rule');
+  assert.match(rule!.body, /position: fixed;/);
+  assert.match(rule!.body, /z-index: 0;/, 'the backdrop must sit under the content');
+  assert.doesNotMatch(rule!.body, /animation|filter|mix-blend-mode|transition|will-change/, 'the backdrop is no longer still');
 });
 
 test("the reader's cover washes are its look by default, and only their own switch takes them away (#170)", () => {
@@ -186,38 +193,24 @@ test("the reader's cover washes are its look by default, and only their own swit
   assert.ok(guard > 0 && /^\{prefs\.coverEdges && \(\s*<>\s*$/.test(src.slice(guard, at)), 'the washes are shown on something other than their own switch');
 });
 
-test("the reader's bars leave no gap at the screen edge while they bounce in (#170)", async () => {
-  // The bars come in on framer's default spring for `y`, which overshoots -- about 8 px around 170 ms from 64 px out --
-  // and the gradient moved with them, so for that moment the page showed through between the screen edge and the bar,
-  // unshaded, behind a hard line. Each bar's dark pane runs on past its edge instead, in the gradient's own starting
-  // colour, at least as far as the spring overshoots; at rest it is off screen. The spring is framer's own, asked here
-  // rather than copied, so an upgrade that bounces further fails this instead of opening the gap again. The look
-  // stays: the bars keep the default spring. Reintroduce by dropping the top bar's `before:` pane: "the top bar's dark
-  // pane does not reach past the screen edge" fails.
-  const { getDefaultTransition, spring } = await import('framer-motion');
+test("the reader's bars appear without motion, and their dark panes still reach past the screen edge (#170)", () => {
+  // 2026-12-02: the bars no longer slide in on framer's spring -- the app has no motion. Each bar's dark pane still runs on
+  // past its edge in the gradient's own starting colour, so nothing of the page shows between the screen edge and the bar.
+  // Reintroduce the slide (`<motion.header initial=`): "the reader's top bar moves" fails; drop the top bar's `before:`
+  // pane: "the top bar's dark pane does not reach past the screen edge" fails.
   const src = code(read('app/reader/page.tsx'));
+  assert.doesNotMatch(src, /from 'framer-motion'/, 'the reader imports framer-motion again');
   for (const [tag, name, side, edge] of [['header', 'top', 'before', 'bottom-full'], ['footer', 'bottom', 'after', 'top-full']] as const) {
-    const s = src.indexOf(`<motion.${tag} initial=`);
-    assert.ok(s > 0, `the reader's ${name} bar moved`);
-    const open = src.slice(s, src.indexOf('className="', s));
+    assert.doesNotMatch(src, new RegExp(`<motion\\.${tag}\\b`), `the reader's ${name} bar moves`);
+    const s = src.indexOf(`<${tag}\n`);
+    assert.ok(s > 0, `the reader's ${name} bar is gone`);
     const classes = /className="([^"]*)"/.exec(src.slice(s))![1].split(/\s+/);
-    assert.doesNotMatch(open, /transition=/, `the ${name} bar no longer comes in on the default spring`);
-    const from = Number(/initial=\{\{ y: (-?\d+)/.exec(open)?.[1]);
-    assert.ok(from && Math.sign(from) === (name === 'top' ? -1 : 1), `the ${name} bar no longer slides in from its edge`);
-    const motion = spring({ keyframes: [from, 0], ...getDefaultTransition('y', { keyframes: [from, 0] }) });
-    let over = 0;
-    for (let ms = 0; ms <= 2000; ms++) over = Math.max(over, -Math.sign(from) * motion.next(ms).value);
-    assert.ok(over > 1, `the spring no longer overshoots (${over.toFixed(2)} px): this guard measures nothing now`);
     for (const c of ['absolute', 'inset-x-0', edge, 'bg-black/90']) {
       assert.ok(classes.includes(`${side}:${c}`), `the ${name} bar's dark pane does not reach past the screen edge (no ${side}:${c})`);
     }
     assert.ok(classes.includes('from-black/90'), `the ${name} bar's gradient no longer starts at black/90, the pane's colour`);
-    const h = classes.map((c) => new RegExp(`^${side}:h-(\\d+)$`).exec(c)).find(Boolean);
-    assert.ok(h && Number(h[1]) * 4 >= over, `the ${name} bar's pane (${h ? Number(h[1]) * 4 : 0} px) is shorter than the spring's ${over.toFixed(1)} px overshoot`);
   }
 });
-
-/* ================================================================ what the switch turns off */
 
 test('the Reduce effects rules are unlayered and turn off the fx layers, every backdrop blur and the shimmer', () => {
   // ⚠️ Unlayered is the load-bearing part. Tailwind v4 emits the 56 `backdrop-blur-*` utilities inside
@@ -345,10 +338,8 @@ test("the series page's new motion and glow (v0.60.0) are the default look, and 
   assert.match(bar, /initial=\{reduced \? false : \{ opacity: 0, y: \d+ \}\}/, 'the Continue bar still slides in under Reduce effects');
   assert.match(bar, /exit=\{reduced \? undefined : \{ opacity: 0, y: \d+ \}\}/, 'the Continue bar still slides out under Reduce effects');
   assert.match(bar, /transition=\{reduced \? \{ duration: 0 \} : \{ duration: 0\.2\d/, 'the Continue bar still animates under Reduce effects');
-  const keys = code(read('components/SeriesKeys.tsx'));
-  assert.match(keys, both, 'SeriesKeys.tsx reads the motion settings conditionally, or only one of them');
-  assert.match(keys, /initial=\{reduced \|\| pops === 0 \? false : \{ scale: [\d.]+ \}\}/, 'the heart still pops under Reduce effects, or pops on arrival');
-  assert.match(keys, /transition=\{reduced \? \{ duration: 0 \} : \{ type: 'spring'/);
+  // The favourite heart's pop went with the heart key (2026-12-02): Follow (components/Follow.tsx) does not move.
+  assert.doesNotMatch(code(read('components/Follow.tsx')), /motion\./, 'the Follow key animates');
   const panel = code(read('components/RatingsPanel.tsx'));
   assert.match(panel, both, 'RatingsPanel.tsx reads the motion settings conditionally, or only one of them');
   assert.match(panel, /initial=\{reduced \? false : \{ scaleX: 0 \}\}/, 'the AniList meter still grows in under Reduce effects');
@@ -364,23 +355,11 @@ test("the series page's new motion and glow (v0.60.0) are the default look, and 
 
 /* ================================================================ the setting itself */
 
-test('the Appearance section has the Reduce effects switch, and it saves to the account', () => {
-  // Reintroduce by saving only locally (dropping the PUT): "the switch does not save reduceEffects to the
-  // account" fails -- and the setting would stop following the person to their other devices.
-  const src = code(read('components/ProfileSettings.tsx'));
-  const start = src.indexOf('function AppearanceSection()');
-  const end = src.indexOf('function ReadingSection(');
-  assert.ok(start > 0 && end > start, 'AppearanceSection or ReadingSection moved');
-  const slice = src.slice(start, end);
-  assert.match(slice, /<SwitchRow id="reduce-effects" label=\{tr\('Reduce effects'\)\}\s*help=\{tr\('Turns off the animated background, blur, smooth scrolling and transitions\. Try it if scrolling feels slow\.'\)\}\s*on=\{reduceEffects\} onChange=\{saveReduceEffects\} \/>/,
-    'the Reduce effects row is not in Appearance');
-  assert.match(slice, /const \[reduceEffects, saveReduceEffects\] = useReduceEffects\(\);/, 'the row does not read the account setting');
-  // The hook is shared with the profile's quick settings (components/ProfileMenu.tsx), so it is read where it lives.
-  const hook = code(read('lib/useReduceEffects.ts'));
-  assert.match(hook, /user\?\.settings\?\.reduceEffects === true;/, 'the row does not read the account setting');
-  assert.match(hook, /setSettings\(\{ reduceEffects: next \}\);/, 'the switch is not applied the moment it is flipped');
-  assert.match(hook, /json: \{ reduceEffects: next \}/, 'the switch does not save reduceEffects to the account');
-  assert.match(hook, /catch \(e\) \{ setSettings\(\{ reduceEffects: prev \}\); throw e; \}/, 'a refused save leaves the switch applied');
+test('there is no Reduce effects switch any more: plain is the only mode (2026-11-19)', () => {
+  for (const f of ['components/ProfileSettings.tsx', 'components/ProfileMenu.tsx', 'lib/settingsIndex.profile.ts']) {
+    assert.doesNotMatch(read(f), /id="reduce-effects"|id: 'reduce-effects'|label={tr('Reduce effects')}|useReduceEffects/, `${f} still offers the switch`);
+  }
+  assert.match(read('app/layout.tsx'), /<html lang="en" className=\{`reduce-effects /, 'the class is not on <html> from the first byte');
 });
 
 test('the class is applied before the app shell renders, and follows the account both ways', () => {
@@ -449,55 +428,14 @@ const mm = (q: string) => ({ matches: /prefers-reduced-motion/.test(q) ? prefers
 (globalThis as any).window = { matchMedia: mm };
 const reset = () => { classes.clear(); store = {}; storageThrows = false; prefersReduced = false; applyReduceEffects(false); };
 
-test('turning the switch on sets the class and the device copy, and off clears both', () => {
-  // Reintroduce by only ever adding the class (`classList.add`): "turning it off leaves the class" fails.
+test('the mode is on whatever an account or device says', () => {
+  // An old account still holds `reduceEffects: false`; it must not bring the effects back.
   reset();
-  applyReduceEffects(true);
-  assert.ok(classes.has('reduce-effects'), 'turning it on does not set html.reduce-effects');
-  assert.equal(store['uchiyomi.reduceEffects'], '1', 'turning it on does not write the device copy');
-  assert.equal(effectsReduced(), true);
   applyReduceEffects(false);
-  assert.ok(!classes.has('reduce-effects'), 'turning it off leaves the class');
-  assert.ok(!('uchiyomi.reduceEffects' in store), 'turning it off leaves the device copy');
-  assert.equal(effectsReduced(), false);
-});
-
-test('an offline launch restores the device copy', () => {
-  // Reintroduce by making restoreReduceEffects a no-op: "the device copy is not restored" fails.
-  reset();
-  store['uchiyomi.reduceEffects'] = '1';
+  assert.ok(classes.has('reduce-effects'), 'an account saying false took the class away');
+  assert.equal(effectsReduced(), true);
   restoreReduceEffects();
-  assert.ok(classes.has('reduce-effects') && effectsReduced(), 'the device copy is not restored');
-  store = {};
-  restoreReduceEffects();
-  assert.ok(!classes.has('reduce-effects') && !effectsReduced(), 'an empty device copy leaves the switch on');
-});
-
-test('storage that refuses does not break the switch', () => {
-  // A private window, or a browser with site data blocked, throws on every localStorage call. The switch
-  // must still work for the session; only the offline launch forgets it. Reintroduce by removing the
-  // try/catch around the storage write: the call throws and "a refusing storage breaks the switch" fails.
-  reset();
-  storageThrows = true;
-  assert.doesNotThrow(() => applyReduceEffects(true), 'a refusing storage breaks the switch');
-  assert.ok(classes.has('reduce-effects'), 'a refusing storage breaks the switch');
-  assert.equal(readReduceEffectsMirror(), false);
-  storageThrows = false;
-});
-
-test('prefers-reduced-motion does not turn Reduce effects on', () => {
-  // The owner's rule: the system setting keeps its old behaviour and gains no new visual change. Reintroduce
-  // by OR-ing `matchMedia('(prefers-reduced-motion: reduce)').matches` into the snapshot: "reduced motion
-  // turned the switch on" fails.
-  reset();
-  prefersReduced = true;
-  restoreReduceEffects();
-  assert.equal(effectsReduced(), false, 'reduced motion turned the switch on');
-  assert.ok(!classes.has('reduce-effects'), 'reduced motion turned the switch on');
-  const lib = code(read('lib/effects.ts'));
-  assert.doesNotMatch(lib, /matchMedia|prefers-reduced-motion/, 'reduced motion turned the switch on (lib/effects.ts reads the media query)');
-  assert.match(lib, /useSyncExternalStore\(subscribe, effectsReduced, \(\) => false\)/, 'useReduceEffects reads something other than the setting');
-  prefersReduced = false;
+  assert.ok(classes.has('reduce-effects') && effectsReduced() && readReduceEffectsMirror());
 });
 
 test('the perf rig sets the switch off for its baseline instead of inheriting it', () => {
@@ -540,4 +478,16 @@ test('the grain steps aside while the page moves, and only then', async () => {
   const out = await minify(`.fx-grain{opacity:.05;transition:opacity .3s ease-out}${block}`);
   assert.match(out, /html\.lenis-scrolling \.fx-grain\{display:none\}/, `the minifier dropped the pause: ${out}`);
   assert.match(out, /@starting-style\{\.fx-grain\{opacity:0\}\}/, `the minifier dropped the fade back in: ${out}`);
+});
+
+test('the grain never blends with what is under it', () => {
+  // v0.109. An overlay blend forces the compositor to read back and re-blend everything beneath the layer on every frame
+  // anything moves (navigation 54.8 -> 60 fps, fast scroll 48 -> 60 on a 200-series library, CPU 4x). Any mix-blend-mode on
+  // the grain -- here or in a later rule -- brings that back. Reintroduce by adding `mix-blend-mode: overlay` to .fx-grain: fails.
+  const css = read('app/globals.css');
+  for (const r of CSS()) {
+    if (!/\.fx-grain\b/.test(r.sel)) continue;
+    assert.doesNotMatch(r.body, /mix-blend-mode/, `${r.sel} blends with what is under it`);
+  }
+  assert.doesNotMatch(css.slice(css.indexOf('.fx-grain {'), css.indexOf('.fx-vignette {')).replace(/\/\*[\s\S]*?\*\//g, ''), /mix-blend-mode/);
 });
