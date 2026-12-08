@@ -398,7 +398,7 @@ test('a failed load says so, with Try again -- never "your library is empty", ne
   assert.match(src, /\{isError && !items\.length && \(\s*<div data-library-error[^>]*>\s*<p [^>]*>\{tr\('Couldn’t load your library'\)\}<\/p>\s*<button type="button" onClick=\{\(\) => \{ void refetch\(\); \}\} disabled=\{isFetching\} className="btn-key mt-3">\{tr\('Try again'\)\}<\/button>/,
     'a failed load has no state of its own, or no way to ask again');
   assert.match(src, /const settled = !isLoading && !isPlaceholderData && !isError;/);
-  assert.match(src, /\{settled && total === 0 && !narrowed && \(/, 'an error reads as an empty library');
+  assert.match(src, /\{settled && total === 0 && !narrowed && !defaultsNarrow && \(/, 'an error reads as an empty library');
   assert.match(src, /\{settled && !items\.length && narrowed && \(/);
   // A later page that failed keeps the shelf so far, and asks once.
   assert.match(src, /\{isFetchNextPageError && !isFetchingNextPage && \([\s\S]*?\{tr\('Couldn’t load more'\)\}\s*<button type="button" onClick=\{\(\) => \{ void fetchNextPage\(\); \}\}/);

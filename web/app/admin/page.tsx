@@ -1717,7 +1717,7 @@ function LibraryDialog({ editing, start, libs, onClose, onSaved }: {
             <span className="mt-1 block text-xs leading-relaxed text-fog-500">
               {isLib
                 ? tr('The default library is always visible.')
-                : tr("When on, the library view starts with this library selected. When off, its series show only once someone picks it in the Library filter.")}
+                : tr('When on, the Library starts with this library selected. When off, its series show only once someone picks it, or All, in the Library filter, where several libraries can be picked at once.')}
             </span>
           </span>
           <input type="checkbox" checked={isLib || defaultVisible} disabled={isLib} onChange={(e) => setDefaultVisible(e.target.checked)}

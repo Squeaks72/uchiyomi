@@ -44,7 +44,12 @@ export const smartQuery = z.object({
   read: z.enum(['UNREAD', 'IN_PROGRESS', 'READ']).optional(),
   status: z.string().min(1).max(40).optional(),
   genres: z.array(z.string().min(1).max(60)).max(20).optional(),
-  lib: z.string().min(1).max(120).optional(),
+  // One library id, or several comma-separated (the Library's multi-select, web/lib/librarySelection.ts): a list saved
+  // before it holds one id and reads as it always did.
+  lib: z.string().min(1).max(2000)
+    .refine((v) => { const ids = v.split(','); return ids.length <= 50 && ids.every((id) => id.trim().length >= 1 && id.length <= 120); },
+      'one to fifty library ids, comma-separated, each up to 120 characters')
+    .optional(),
   src: z.string().min(1).max(120).optional(),
   anysrc: z.string().min(1).max(120).optional(),
   // v0.100.0 (#338): one author, by name, as the series page's link names them (lib/ownedCatalog.ts resolveAuthorNames).
@@ -66,7 +71,9 @@ export const parseQuery = (raw: unknown): SmartQuery | null => {
  */
 export function conditionOf(q: SmartQuery): { allOf: unknown[] } | undefined {
   const all: unknown[] = [];
-  if (q.lib) all.push({ libraryId: { operator: 'is', value: q.lib } });
+  const libs = [...new Set((q.lib ?? '').split(',').map((id) => id.trim()).filter((id) => id && id !== '*'))];
+  if (libs.length === 1) all.push({ libraryId: { operator: 'is', value: libs[0] } });
+  else if (libs.length > 1) all.push({ anyOf: libs.map((id) => ({ libraryId: { operator: 'is', value: id } })) });
   // "No source" is a condition of its own, never mainSource with the sentinel (#149, ownedCatalog condSql).
   if (q.src === NO_SOURCE) all.push({ hasMainSource: { operator: 'isFalse' } });
   else if (q.src) all.push({ mainSource: { operator: 'is', value: q.src } });
