@@ -685,10 +685,11 @@ export default async function catalogRoutes(app: FastifyInstance) {
       const f = await one<{ folder: string; source_prefs: { priority?: unknown } | null; borrow_names: boolean | null; server_borrow: boolean | null;
                             reading_direction: string | null; reading_direction_from: string | null; lang: string | null; source_id: string | null; roots: string[] | null;
                             series_type: string | null; series_type_from: string | null; type_override: string | null; hide_notices: boolean | null;
-                            hidden_count: number }>(
+                            hidden_count: number; removed_count: number }>(
         `SELECT folder, source_prefs, borrow_names, (SELECT borrow_names FROM server_settings WHERE id = 1) AS server_borrow,
                 reading_direction, reading_direction_from, lang, source_id, series_type, series_type_from, hide_notices,
                 COALESCE(cardinality(hidden_numbers), 0) AS hidden_count,
+                (SELECT count(*) FROM unnest(hidden_numbers) AS h(n) WHERE h.n = ANY(removed_numbers))::int AS removed_count,
                 (SELECT o.series_type FROM series_overrides o WHERE o.series_id = lib_series.id) AS type_override,
                 ARRAY(SELECT DISTINCT b.root FROM lib_books b WHERE b.series_id = lib_series.id AND b.root IS NOT NULL ORDER BY b.root) AS roots
            FROM lib_series WHERE id = $1`, [id]);
@@ -722,7 +723,10 @@ export default async function catalogRoutes(app: FastifyInstance) {
       // v0.55.3 (#147): the rule the switches hide by -- short ones only, or every fraction -- so the sheet says which.
       out.hideNoticeShortOnly = noticesShortOnly();
       // #240: how many chapter numbers an admin hid from it (lib/hiddenChapters.ts), for More's Show hidden chapters.
-      out.hiddenChapters = Number(f?.hidden_count ?? 0);
+      // Fork: of those, the ones removed (their files deleted too, lib/removedChapters.ts) are counted apart, for Removed
+      // chapters; `hiddenChapters` counts the hidden-only rest, so each list's count is its own.
+      out.removedChapters = Number(f?.removed_count ?? 0);
+      out.hiddenChapters = Number(f?.hidden_count ?? 0) - out.removedChapters;
     }
     return out;
   });

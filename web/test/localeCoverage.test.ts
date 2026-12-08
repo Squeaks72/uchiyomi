@@ -278,6 +278,9 @@ const IRREGULAR_PAIRS: Record<string, string> = {
   '1 fewer chapter than the current pick': '{n} fewer chapters than the current pick',
   // #240, hiding chapters: one asked about by its number, as its ⋯ names it, several by how many.
   'Hide chapter {n}?': 'Hide {n} chapters?',
+  // The fork's Remove from series, the same way; and its Restore, where "its file" and "their files" agree.
+  'Remove chapter {n} from the series?': 'Remove {n} chapters from the series?',
+  '1 chapter is back. Its file is fetched again at the next check.': '{n} chapters are back. Their files are fetched again at the next check.',
   // #433, what an import marked read, as "{n} chapters behind" counts: one chapter is in one series, so it names none.
   'Marked 1 chapter read.': 'Marked {n} chapters read in 1 series.',
   'Marked {n} chapters read in 1 series.': 'Marked {n} chapters read in {m} series.',

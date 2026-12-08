@@ -334,7 +334,9 @@ async function explainRun(days: number): Promise<void> {
  * admin's Delete files passes 'deleted', Verify passes 'missing', and Rescan passes 'rescan_missing'. The
  * latter two are observations rather than deliberate deletions, so the updater recovers both -- see heldBooks.
  */
-export type PrunedReason = 'deleted' | 'missing' | 'rescan_missing';
+// 'removed': Remove from series (fork, lib/removedChapters.ts) -- deleted on purpose, so held, like 'deleted'; Restore turns
+// it into 'missing' so the sweep fetches it back.
+export type PrunedReason = 'deleted' | 'missing' | 'rescan_missing' | 'removed';
 
 export async function tombstoneBooks(ids: string[], reason: PrunedReason | null = null): Promise<void> {
   if (!ids.length) return;

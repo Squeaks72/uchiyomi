@@ -97,6 +97,7 @@ import { lookupsChanged, libraryChanged, libraryRevision } from '../lib/discover
 import { sanitiseNoticeTypes, visibleBookCount } from '../lib/noticeChapters';
 import { seriesHidesNotices, hiddenCount, refreshNoticesActive } from '../lib/noticeSettings';
 import { HIDE_MAX, hideNumbers, hiddenChapters, unhideNumbers } from '../lib/hiddenChapters';
+import { removeNumbers, removedChapters } from '../lib/removedChapters';
 import { SERIES_TYPES, isKnownSeriesType, learnTypeFromAniList } from '../lib/seriesType';
 import {
   copyPageList, isRefusal, addSeriesFromSource, findBestMatch, resolveCandidate, norm, jobBusy, claimDownloadJob, releaseDownloadJobClaim,
@@ -3131,6 +3132,37 @@ export default async function adminRoutes(app: FastifyInstance) {
     const r = await unhideNumbers(id, b.data.all ? 'all' : b.data.numbers!, { userId: userIdOf(req), req });
     if ('refused' in r) return reply.code(404).send({ error: 'not_found' });
     return { ok: true, restored: r.restored };
+  });
+
+  /**
+   * Fork: Remove from series (lib/removedChapters.ts) -- hide the numbers AND delete their files, download folder only, by
+   * Delete from server's rules; recorded as removed, so the series page's Removed chapters can restore them (with
+   * /chapters/unhide, which makes the removal's tombstones fetchable again). Under the series' folder-writer claim, as
+   * Delete from server is: nothing lands in the folder while its files go. 200 `{removed, skipped, applied, bytes}`.
+   */
+  app.post('/api/admin/series/:id/chapters/remove', async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const b = z.object({ numbers: hideNumbersBody }).safeParse(req.body);
+    if (!b.success) return reply.code(400).send({ error: 'bad_request' });
+    const row = await getSeriesRow(id);
+    if (!row) return reply.code(404).send({ error: 'not_found' });
+    const claim = claimSeriesWriter([id], [row.folder]);
+    if (!claim) return reply.code(409).send({ error: 'busy', message: 'Another task is changing that series.' });
+    try {
+      const r = await removeNumbers(id, b.data.numbers, { userId: userIdOf(req), req });
+      if ('refused' in r) {
+        if (typeof r.refused === 'object') return reply.code(409).send({ error: 'refused', message: r.refused.reason, fix: r.refused.fix });
+        return r.refused === 'not_found' ? reply.code(404).send({ error: 'not_found' }) : reply.code(409).send({ error: r.refused });
+      }
+      return { ok: true, removed: r.removed, skipped: r.skipped, applied: r.applied, bytes: r.bytes };
+    } finally { claim.release(); }
+  });
+
+  /** Fork: the numbers removed from a series (Remove from series), lowest first, with what each one is: Removed chapters. */
+  app.get('/api/admin/series/:id/chapters/removed', async (req, reply) => {
+    const { id } = req.params as { id: string };
+    if (!(await getSeriesRow(id))) return reply.code(404).send({ error: 'not_found' });
+    return { content: await removedChapters(id) };
   });
 
   /** The numbers hidden from a series, lowest first, with what each one is: Show hidden chapters. */

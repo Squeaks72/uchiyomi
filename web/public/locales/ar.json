@@ -2,7 +2,7 @@
   "_meta": {
     "language": "ar",
     "note": "Machine-assisted translation, reviewed for tone but not by a native speaker. Corrections are very welcome: edit this file and open a pull request. Keys are the English source strings, so a missing entry falls back to English.",
-    "strings": 6164
+    "strings": 6181
   },
   "1 check found something": "فحص واحد وجد شيئًا",
   "1 member": "عضو واحد",
@@ -6167,5 +6167,22 @@
   "Stop shuffling": "أوقف العشوائية",
   "No other series in this library": "لا توجد سلسلة أخرى في هذه المكتبة",
   "Different series": "سلسلة أخرى",
-  "Shuffle which library?": "أي مكتبة تريد خلطها؟"
+  "Shuffle which library?": "أي مكتبة تريد خلطها؟",
+  "Hide chapter number {n}": "إخفاء رقم الفصل {n}",
+  "Removed chapters ({n})": "الفصول المُزالة ({n})",
+  "1 chapter removed from the series.": "أُزيل فصل واحد من السلسلة.",
+  "{n} chapters removed from the series.": "أُزيلت {n} فصول من السلسلة.",
+  "{n} kept: somebody bookmarked a page in it. Hide chapter number hides it without deleting.": "أُبقي {n}: وضع أحدهم إشارة مرجعية على صفحة فيه. «إخفاء رقم الفصل» يخفيه دون حذف.",
+  "{n} kept: its file is in a library you assembled yourself. Hide chapter number hides it without deleting.": "أُبقي {n}: ملفه في مكتبة جمعتها بنفسك. «إخفاء رقم الفصل» يخفيه دون حذف.",
+  "{n} could not be removed.": "تعذّرت إزالة {n}.",
+  "Remove 1 from series": "إزالة 1 من السلسلة",
+  "Remove {n} from series": "إزالة {n} من السلسلة",
+  "Remove chapter {n} from the series?": "إزالة الفصل {n} من السلسلة؟",
+  "Its file is deleted from the server, and the number is hidden for everyone and never listed or fetched again. For a chapter a source lists that is not part of this series. Hide chapter number does the same without deleting the file.": "يُحذف ملفه من الخادم، ويُخفى الرقم عن الجميع ولا يُدرج ولا يُجلب مرة أخرى أبدًا. لفصل يدرجه مصدر وليس جزءًا من هذه السلسلة. «إخفاء رقم الفصل» يفعل الشيء نفسه دون حذف الملف.",
+  "Their files are deleted from the server, and the numbers are hidden for everyone and never listed or fetched again. For chapters a source lists that are not part of this series. Hide chapter number does the same without deleting the files.": "تُحذف ملفاتها من الخادم، وتُخفى الأرقام عن الجميع ولا تُدرج ولا تُجلب مرة أخرى أبدًا. لفصول يدرجها مصدر وليست جزءًا من هذه السلسلة. «إخفاء رقم الفصل» يفعل الشيء نفسه دون حذف الملفات.",
+  "A chapter somebody has bookmarked, and a chapter in a library you assembled yourself, is kept. Removed chapters, under More, brings a removed chapter back and lets the next check fetch it again.": "يُبقى الفصل الذي وضع عليه أحدهم إشارة مرجعية، والفصل الموجود في مكتبة جمعتها بنفسك. «الفصول المُزالة» ضمن «المزيد» تعيد فصلًا مُزالًا وتسمح للفحص التالي بجلبه من جديد.",
+  "1 chapter is back. Its file is fetched again at the next check.": "عاد فصل واحد. يُجلب ملفه من جديد في الفحص التالي.",
+  "{n} chapters are back. Their files are fetched again at the next check.": "عادت {n} فصول. تُجلب ملفاتها من جديد في الفحص التالي.",
+  "Chapters you removed from this series: their files were deleted, and they are not listed or fetched. Restore one to list it again and let the next check fetch it.": "فصول أزلتها من هذه السلسلة: حُذفت ملفاتها، ولا تُدرج ولا تُجلب. استعد أحدها لإدراجه من جديد والسماح للفحص التالي بجلبه.",
+  "Could not load the removed chapters": "تعذّر تحميل الفصول المُزالة"
 }

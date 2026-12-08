@@ -2,7 +2,7 @@
   "_meta": {
     "language": "ru",
     "note": "Machine-assisted translation, reviewed for tone but not by a native speaker. Corrections are very welcome: edit this file and open a pull request. Keys are the English source strings, so a missing entry falls back to English.",
-    "strings": 6157
+    "strings": 6174
   },
   "1 check found something": "1 проверка нашла проблему",
   "1 member": "1 участник",
@@ -6160,5 +6160,22 @@
   "Stop shuffling": "Выключить случайный выбор",
   "No other series in this library": "В этой библиотеке нет других серий",
   "Different series": "Другая серия",
-  "Shuffle which library?": "Какую библиотеку перемешать?"
+  "Shuffle which library?": "Какую библиотеку перемешать?",
+  "Hide chapter number {n}": "Скрыть номер главы {n}",
+  "Removed chapters ({n})": "Удалённые главы ({n})",
+  "1 chapter removed from the series.": "1 глава удалена из серии.",
+  "{n} chapters removed from the series.": "Глав удалено из серии: {n}.",
+  "{n} kept: somebody bookmarked a page in it. Hide chapter number hides it without deleting.": "Оставлено: {n} — в ней есть чья-то закладка. «Скрыть номер главы» скрывает её без удаления.",
+  "{n} kept: its file is in a library you assembled yourself. Hide chapter number hides it without deleting.": "Оставлено: {n} — её файл в библиотеке, которую вы собрали сами. «Скрыть номер главы» скрывает её без удаления.",
+  "{n} could not be removed.": "Не удалось удалить: {n}.",
+  "Remove 1 from series": "Удалить 1 из серии",
+  "Remove {n} from series": "Удалить из серии: {n}",
+  "Remove chapter {n} from the series?": "Удалить главу {n} из серии?",
+  "Its file is deleted from the server, and the number is hidden for everyone and never listed or fetched again. For a chapter a source lists that is not part of this series. Hide chapter number does the same without deleting the file.": "Её файл удаляется с сервера, а номер скрывается для всех и больше никогда не показывается и не загружается. Для главы, которую указывает источник, но которая не относится к этой серии. «Скрыть номер главы» делает то же самое, не удаляя файл.",
+  "Their files are deleted from the server, and the numbers are hidden for everyone and never listed or fetched again. For chapters a source lists that are not part of this series. Hide chapter number does the same without deleting the files.": "Их файлы удаляются с сервера, а номера скрываются для всех и больше никогда не показываются и не загружаются. Для глав, которые указывает источник, но которые не относятся к этой серии. «Скрыть номер главы» делает то же самое, не удаляя файлы.",
+  "A chapter somebody has bookmarked, and a chapter in a library you assembled yourself, is kept. Removed chapters, under More, brings a removed chapter back and lets the next check fetch it again.": "Глава с чьей-то закладкой и глава в библиотеке, которую вы собрали сами, остаются. «Удалённые главы» в меню «Ещё» возвращают удалённую главу и позволяют следующей проверке снова её загрузить.",
+  "1 chapter is back. Its file is fetched again at the next check.": "1 глава вернулась. Её файл будет загружен снова при следующей проверке.",
+  "{n} chapters are back. Their files are fetched again at the next check.": "Глав вернулось: {n}. Их файлы будут загружены снова при следующей проверке.",
+  "Chapters you removed from this series: their files were deleted, and they are not listed or fetched. Restore one to list it again and let the next check fetch it.": "Главы, которые вы удалили из этой серии: их файлы удалены, и они не показываются и не загружаются. Восстановите главу, чтобы она снова появилась и следующая проверка её загрузила.",
+  "Could not load the removed chapters": "Не удалось загрузить удалённые главы"
 }

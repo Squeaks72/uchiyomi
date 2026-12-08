@@ -14,7 +14,7 @@ import { archiveWhy } from './archive';
 
 export type SeriesActionId =
   | 'notes' | 'markAllRead' | 'markAllUnread'
-  | 'findMissing' | 'hidden' | 'archive' | 'checkNew' | 'upload'
+  | 'findMissing' | 'hidden' | 'removed' | 'archive' | 'checkNew' | 'upload'
   | 'copyLink' | 'openTab'
   | 'edit' | 'cover' | 'move' | 'newBanner' | 'rename' | 'remove'
   // The fork's: the other sources' cull.
@@ -65,6 +65,8 @@ export interface SeriesActionsInput {
   hasForeign?: boolean;
   /** `series.hiddenChapters`, sent to admins only (#240): how many chapter numbers are hidden, for Show hidden chapters. */
   hiddenChapters?: number;
+  /** `series.removedChapters`, sent to admins only (fork): how many chapter numbers were removed, for Removed chapters. */
+  removedChapters?: number;
   /**
    * Items whose work this page already has running -- a Check for new chapters, an archive being queued, a banner being
    * made: greyed until it ends, as their keys were under the cover.
@@ -106,6 +108,9 @@ export function seriesActionGroups(x: SeriesActionsInput): SeriesActionGroup[] {
     // hidden has no use for it.
     ...(x.isAdmin && (x.hiddenChapters ?? 0) > 0
       ? [{ id: 'hidden' as const, label: tr('Show hidden chapters ({n})', { n: x.hiddenChapters ?? 0 }), hook: 'hidden-chapters', disabled: offline }] : []),
+    // Fork: the way back from Remove from series (hidden AND the files deleted), apart from the hidden-only ones above.
+    ...(x.isAdmin && (x.removedChapters ?? 0) > 0
+      ? [{ id: 'removed' as const, label: tr('Removed chapters ({n})', { n: x.removedChapters ?? 0 }), hook: 'removed-chapters', disabled: offline }] : []),
     ...(x.mayArchive ? [{ id: 'archive' as const, label: tr('Archive slowly'), hook: 'archive-slowly', disabled: offline }] : []),
     ...(x.isAdmin ? [{ id: 'checkNew' as const, label: tr('Check for new chapters'), disabled: offline }] : []),
   ];

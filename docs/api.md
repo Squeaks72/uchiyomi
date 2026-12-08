@@ -2114,6 +2114,7 @@ POST   /api/admin/series/:id/chapters/unlisted
 POST   /api/admin/series/:id/chapters/keep-once
 POST   /api/admin/series/:id/chapters/hide POST   /api/admin/series/:id/chapters/unhide
 GET    /api/admin/series/:id/chapters/hidden
+POST   /api/admin/series/:id/chapters/remove GET    /api/admin/series/:id/chapters/removed
 GET    /api/admin/series/:id/copy-pages
 PUT    /api/admin/books/:id/meta POST   /api/admin/books/:id/confirm-short
 POST   /api/admin/series/:id/restore
@@ -2495,6 +2496,18 @@ lists `{content: [{number, onServer, listed, title}]}`, and `POST /api/admin/ser
 `{all: true}` shows them again at once (`{ok, restored}`). A merge carries the absorbed series' hidden numbers to the
 survivor; a renumber moves each with its post, as read marks move. The series DTO carries `hiddenChapters`, the count,
 for an admin. Audit lines `series.chapters_hide` and `series.chapters_unhide`.
+
+**Removing a chapter from a series** (fork; the hide plus the file). `POST /api/admin/series/:id/chapters/remove
+{numbers[]}` (1–500, effective numbers) deletes the numbers' chapter files by Delete from server's rules -- the download
+folder only, contained paths, the rows kept as tombstones (`pruned_reason` `removed`, held like `deleted`) so reading
+history survives -- and then hides the numbers exactly as `/chapters/hide` does, so nothing lists or fetches them. A
+number with a bookmarked chapter, a file outside the download folder or a range file is not removed at all and comes
+back in `skipped` (`bookmarked`, `not_owned`, `range`, or the file's own reason). Under the series' folder-writer claim
+(**409** `busy`). Answers `{ok, removed, skipped, applied, bytes}`. The numbers are recorded in
+`lib_series.removed_numbers`: `GET /api/admin/series/:id/chapters/removed` lists them (`{content}`, as `/chapters/hidden`
+does; there every entry carries `removed`), the series DTO carries the count as `removedChapters` for an admin (and
+`hiddenChapters` counts the hidden-only rest), and `/chapters/unhide` restores one: shown again, and the removal's
+tombstones turn `missing`, so the next sweep fetches the chapter back. Audit line `series.chapters_remove`.
 
 `GET /api/admin/series/:id/copy-pages?source=&chapter=` answers `{count}`, the number of pages one copy of a chapter has on
 its source, and `GET /img/series/:id/copy-page?source=&chapter=&i=` is one page of it, by index (original bytes,
