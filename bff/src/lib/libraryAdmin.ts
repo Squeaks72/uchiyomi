@@ -447,6 +447,8 @@ export async function deleteChapterFiles(
     req?: FastifyRequest;
     via?: 'autofix';
     runId?: string;
+    /** 2026-12-08: the repair proposal an admin approved (lib/repairProposals.ts), for the audit line. */
+    proposalId?: string;
     journal?: ChapterDeleteJournal;
   },
 ): Promise<DeletedChapters> {
@@ -572,6 +574,7 @@ export async function deleteChapterFiles(
       id, title: row?.title ?? null, bookIds: ids, applied, bytes,
       ...(o.via ? { via: o.via } : {}),
       ...(o.runId ? { runId: o.runId } : {}),
+      ...(o.proposalId ? { proposalId: o.proposalId } : {}),
     },
     req: o.req,
   });

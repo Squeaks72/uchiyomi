@@ -85,6 +85,22 @@ export async function alertIfWorse(before: ReadonlyMap<string, Pick<HistoryRow, 
   return due;
 }
 
+// ── 'nightly': changes waiting for an OK (2026-12-08, lib/repairProposals.ts) ─────────────────────────────────────────
+
+/** Where the proposals are: Health's "Last night" strip. */
+export const PROPOSALS_URL = '/admin/?tab=Health#proposals';
+
+/**
+ * A nightly Fix everything left `n` changes it would not make on its own (merges, deletes, renumbers): one push for the
+ * lot, under the 'nightly' tag, by count alone (a push can land on a lock screen, and a title could be 18+).
+ */
+export async function alertProposals(n: number): Promise<void> {
+  if (n <= 0) return;
+  await send(n === 1 ? 'Last night’s repair has 1 change waiting for your OK' : `Last night’s repair has ${n} changes waiting for your OK`,
+    'It would not merge, delete or renumber on its own. Open Admin → Health to approve or dismiss.', PROPOSALS_URL, 'nightly')
+    .catch(() => {});
+}
+
 // ── 'nightly': failed, interrupted, gated, overdue ────────────────────────────────────────────────────────────────────
 
 interface NightlyRow { id: string; kind: string; status: string; finished_at: Date | null; result: { gate?: string; gateReason?: string } | null }

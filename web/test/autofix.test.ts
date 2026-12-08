@@ -390,8 +390,9 @@ test('the nightly choice: Off, Safe repair or Fix everything, saved as it is pic
   assert.equal(nightlyModeOf({ nightlyMode: 'bogus' }), 'repair');
   assert.equal(nightlyModeOf(undefined), 'repair');
   // What each choice does is said beside it, the one in force brighter, so what Fix everything may do is read before it is
-  // picked -- and a nightly Fix everything is never described as "nothing is deleted or merged".
-  assert.match(row, /data-nightly-help="autofix">\s*\{tr\('Fix everything: also replaces sources, merges, deletes and installs extensions/);
+  // picked -- and a nightly Fix everything is never described as "nothing is deleted or merged". Since 2026-12-08 the
+  // unattended one proposes its merges, deletes and renumbers (bff lib/repairProposals.ts), and the help says where they wait.
+  assert.match(row, /data-nightly-help="autofix">\s*\{tr\('Fix everything: also replaces sources and installs extensions; the merges, deletes and renumbers it finds wait for your OK on Health\./);
 });
 
 /* ================================================================ Free a slot */

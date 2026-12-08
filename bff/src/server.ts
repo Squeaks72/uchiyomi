@@ -818,6 +818,8 @@ async function main() {
         // The safety gate (2026-12-02): Fix everything merges, deletes and renumbers, which nothing undoes, and it runs
         // with nobody watching. Only after a backup that succeeded in the last 26 hours; otherwise the safe repair runs
         // in its place and says why (RepairResult.gate), and the admins are told (lib/healthAlerts.ts checkNightly).
+        // Since 2026-12-08 the unattended Fix everything only PROPOSES its merges, deletes and renumbers (lib/repairProposals.ts);
+        // the gate stays, for its Replace runs and installs, and so an approval made next morning has a backup behind it.
         let gate: NightlyGate | null = null;
         const chosen: unknown = s.rows[0]?.nightly_mode;
         if (s.rows[0]?.repair_enabled !== false && chosen === 'autofix') {

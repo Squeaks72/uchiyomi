@@ -186,6 +186,28 @@ components:
       properties:
         code: { type: string }
         params: { type: object, additionalProperties: true }
+    RepairProposal:
+      type: object
+      description: >-
+        Something the unattended nightly Fix everything would have done that cannot be undone, kept for an admin's OK
+        (since 2026-12-08, fork). `kind` merge (`targets.from`, `targets.into`), renumber (`targets.seriesId`),
+        delete_twice or delete_odd (`targets.seriesId`, `targets.bookIds`). `summary` is one plain sentence;
+        `summarySaid` its code (`proposal.*`), `proposal.hidden` for an admin who may not see the series it names.
+        `status` pending, approved, dismissed, applied, failed or stale; `result` what the approve found (`why` for stale).
+      required: [id, check, kind, targets, summary, createdAt, status]
+      properties:
+        id: { type: string }
+        runId: { type: [string, "null"] }
+        check: { type: string }
+        kind: { type: string, enum: [merge, renumber, delete_twice, delete_odd] }
+        targets: { type: object, additionalProperties: true }
+        summary: { type: string }
+        summarySaid: { type: [object, "null"], additionalProperties: true }
+        createdAt: { type: string, format: date-time }
+        status: { type: string, enum: [pending, approved, dismissed, applied, failed, stale] }
+        decidedBy: { type: [string, "null"] }
+        decidedAt: { type: [string, "null"], format: date-time }
+        result: { type: [object, "null"], additionalProperties: true }
     AutofixRun:
       type: object
       description: >-
@@ -15072,6 +15094,136 @@ paths:
       responses:
         "200":
           description: OK
+        "401":
+          description: Not authenticated
+        "403":
+          description: "Forbidden: token scope, account permission or age limit"
+  /api/admin/repair/proposals:
+    get:
+      tags:
+        - admin
+      summary: "What the nightly left for your OK: merges, deletes and renumbers (since 2026-12-08, fork)."
+      operationId: getApiAdminRepairProposals
+      description: >-
+        Requires an admin account and a token carrying the admin scope. Scopes only ever restrict. Newest first;
+        `status` narrows them. A pending proposal 14 days old turns stale first. The unattended nightly Fix everything
+        proposes what cannot be undone instead of doing it; a Fix everything a person starts still acts at once.
+      security:
+        - bearer: []
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema: { type: string, enum: [pending, approved, dismissed, applied, failed, stale] }
+        - name: limit
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1, maximum: 500 }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  content: { type: array, items: { $ref: '#/components/schemas/RepairProposal' } }
+        "400":
+          description: Bad status or limit
+        "401":
+          description: Not authenticated
+        "403":
+          description: "Forbidden: token scope, account permission or age limit"
+  /api/admin/repair/proposals/{id}/approve:
+    post:
+      tags:
+        - admin
+      summary: "Approve one proposal: re-validated, then carried out (since 2026-12-08, fork)."
+      operationId: postApiAdminRepairProposalsIdApprove
+      description: >-
+        Requires an admin account and a token carrying the admin scope. Scopes only ever restrict. Re-validates first:
+        when the situation moved (a series gone, already fixed, a different copy to keep, a plan that changed) the
+        proposal ends `stale` and nothing is done. Carried out through the same code Fix everything uses, audited as
+        `repair.proposal` with the run's id and the proposal's. 409 `busy` beside a Fix everything, a repair, a Find,
+        a sweep or a download in its folder (it stays pending); 409 `decided` when it was decided already.
+      security:
+        - bearer: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: "`{ok, proposal}`: applied, stale or failed"
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean }
+                  proposal: { $ref: '#/components/schemas/RepairProposal' }
+        "401":
+          description: Not authenticated
+        "403":
+          description: "Forbidden: token scope, account permission or age limit"
+        "404":
+          description: No such proposal
+        "409":
+          description: "`busy` (with `running`) or `decided` (with `proposal`)"
+  /api/admin/repair/proposals/{id}/dismiss:
+    post:
+      tags:
+        - admin
+      summary: "Dismiss one proposal: nothing is done (since 2026-12-08, fork)."
+      operationId: postApiAdminRepairProposalsIdDismiss
+      description: >-
+        Requires an admin account and a token carrying the admin scope. Scopes only ever restrict. The nightly does not
+        propose the same thing again for 30 days. 409 `decided` when it was decided already.
+      security:
+        - bearer: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: "`{ok, proposal}`"
+        "401":
+          description: Not authenticated
+        "403":
+          description: "Forbidden: token scope, account permission or age limit"
+        "404":
+          description: No such proposal
+        "409":
+          description: "`decided` (with `proposal`)"
+  /api/admin/repair/proposals/approve-all:
+    post:
+      tags:
+        - admin
+      summary: "Approve several proposals, oldest first (since 2026-12-08, fork)."
+      operationId: postApiAdminRepairProposalsApproveAll
+      description: >-
+        Requires an admin account and a token carrying the admin scope. Scopes only ever restrict. `ids`, or every
+        pending proposal when absent; each as the single approve. Stops at the first `busy` (the rest stay pending).
+        `{ok, results: [{id, status}], busy?}`.
+      security:
+        - bearer: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                ids: { type: array, items: { type: string }, maxItems: 500 }
+      responses:
+        "200":
+          description: OK
+        "400":
+          description: Bad body
         "401":
           description: Not authenticated
         "403":

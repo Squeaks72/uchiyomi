@@ -762,6 +762,25 @@ it kept none, `autofix.done.triedNone` {n} (`autofix.done.installed` and `autofi
 from before). What a run keeps of the packages it searched in vain, for the next runs (`tried`, naming the series each
 was searched for), is in no route's answer.
 
+**Repair proposals** (since 2026-12-08, fork). The unattended nightly Fix everything (`origin: nightly`) does everything
+that can be undone as before, but no longer merges series, deletes chapters (saved twice, impossible numbers) or
+renumbers: each of those becomes a proposal an admin approves or dismisses, and the run's `summary.needsYou` starts
+with `autofix.needs.proposals` {n} (`{kind: 'open', href: '/admin/?tab=Health#proposals'}`); one push under the
+`nightly` tag says how many wait. A Fix everything a person starts still acts at once. `GET /api/admin/repair/proposals`
+(`?status=pending|approved|dismissed|applied|failed|stale`, `?limit`) answers `{content}`, newest first, each
+`{id, runId, check, kind, targets, summary, summarySaid, createdAt, status, decidedBy, decidedAt, result}` -- `kind`
+`merge` (`targets {from, into}`), `renumber` (`{seriesId}`, only a plan clean when proposed), `delete_twice` or
+`delete_odd` (`{seriesId, bookIds}`); `summary` one plain sentence (`summarySaid` its `proposal.*` code; `proposal.hidden`
+for an admin who may not see the series named). `POST /api/admin/repair/proposals/:id/approve` re-validates and carries
+it out through the same code the run uses, audited as `repair.proposal` with `runId` and `proposalId`: 200
+`{ok, proposal}` ending `applied`, `stale` (the situation moved -- a series gone, already fixed, a different copy to keep,
+a plan that changed -- and nothing was done) or `failed`; 409 `{error: 'busy', running}` beside a Fix everything, a
+repair, a Find, a sweep or a download in its folder (it stays pending); 409 `{error: 'decided', proposal}`; 404.
+`POST /api/admin/repair/proposals/:id/dismiss` likewise (not proposed again for 30 days).
+`POST /api/admin/repair/proposals/approve-all` (`{ids?}`; none: every pending one, oldest first) answers
+`{ok, results: [{id, status}], busy?}`, stopping at the first `busy`. A pending proposal 14 days old turns `stale`, and
+a nightly that finds the same thing again (same kind and targets) keeps the one pending row.
+
 `GET /api/admin/health/summary` (since v0.48.0) is the cheap question the app's header asks: the last report
 boiled down to `{at, worst, count, headline, key, checks}`, answered from what the Health page or the server's
 own six-hourly run stored, never by running the checks. `key` changes only when *which* checks found something
@@ -2020,6 +2039,8 @@ DELETE /api/admin/health/:check/snooze
 POST   /api/admin/health/recheck
 POST   /api/admin/health/autofix  GET    /api/admin/health/autofix
 GET    /api/admin/health/autofix/:runId POST /api/admin/health/autofix/stop
+GET    /api/admin/repair/proposals POST /api/admin/repair/proposals/approve-all
+POST   /api/admin/repair/proposals/:id/approve POST /api/admin/repair/proposals/:id/dismiss
 GET    /api/admin/settings        PATCH  /api/admin/settings
 GET    /api/admin/translate       PUT    /api/admin/translate
 DELETE /api/admin/translate       POST   /api/admin/translate/download

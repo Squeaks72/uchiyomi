@@ -962,6 +962,21 @@ const WORDS: Record<string, (p: P) => string | null> = {
   'autofix.item.deleted': (p) => (num(p, 'n') === 1
     ? tr('Deleted 1 chapter of “{title}”', { title: titled(p, 'title') })
     : tr('Deleted {n} chapters of “{title}”', { n: num(p, 'n'), title: titled(p, 'title') })),
+  'autofix.item.proposed': (p) => (num(p, 'n') === 1
+    ? tr('Left 1 change that cannot be undone for your OK')
+    : tr('Left {n} changes that cannot be undone for your OK', { n: num(p, 'n') })),
+  // A repair proposal's own sentence (bff lib/repairProposals.ts): what approving it does.
+  'proposal.merge': (p) => tr('Merge “{from}” into “{into}”: its chapters move over and “{from}” is removed', { from: titled(p, 'from'), into: titled(p, 'into') }),
+  'proposal.renumber': (p) => (num(p, 'n') === 1
+    ? tr('Renumber “{title}”: new numbers for 1 chapter', { title: titled(p, 'title') })
+    : tr('Renumber “{title}”: new numbers for {n} chapters', { n: num(p, 'n'), title: titled(p, 'title') })),
+  'proposal.deleteTwice': (p) => (num(p, 'n') === 1
+    ? tr('Delete the later copy of 1 chapter saved twice in “{title}”; the complete copy stays', { title: titled(p, 'title') })
+    : tr('Delete the later copy of {n} chapters saved twice in “{title}”; the complete copy stays', { n: num(p, 'n'), title: titled(p, 'title') })),
+  'proposal.deleteOdd': (p) => (num(p, 'n') === 1
+    ? tr('Delete 1 chapter with an impossible number from “{title}”', { title: titled(p, 'title') })
+    : tr('Delete {n} chapters with an impossible number from “{title}”', { n: num(p, 'n'), title: titled(p, 'title') })),
+  'proposal.hidden': () => tr('A change to a series your settings hide'),
   // Why a part of the run was passed over; a reason this build does not know leaves the line in the server's English.
   'autofix.item.skipped': (p) => {
     switch (p.why) {
@@ -1029,6 +1044,10 @@ const WORDS: Record<string, (p: P) => string | null> = {
     ? tr('1 tracker connection needs a look')
     : tr('{n} tracker connections need a look', { n: num(p, 'n') })),
   'autofix.needs.files': (p) => (num(p, 'n') === 1 ? tr('1 chapter file cannot be read') : tr('{n} chapter files cannot be read', { n: num(p, 'n') })),
+  // 2026-12-08: what an unattended nightly left for an OK instead of doing (bff lib/repairProposals.ts).
+  'autofix.needs.proposals': (p) => (num(p, 'n') === 1
+    ? tr('1 change that cannot be undone waits for your OK')
+    : tr('{n} changes that cannot be undone wait for your OK', { n: num(p, 'n') })),
 
   'autofix.clears.cooldown': (p) => tr('{name} is cooling down', { name: str(p, 'name') }),
   'autofix.clears.sweep': (p) => (num(p, 'n') === 1

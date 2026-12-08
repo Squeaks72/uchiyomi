@@ -787,7 +787,7 @@ export function NightlyModeRow({ mode, off, onPick }: { mode: NightlyMode; off: 
             {tr('Safe repair: retries, short chapters, gaps and the Cloudflare helper; nothing is deleted or merged.')}
           </span>
           <span className={`block ${local === 'autofix' ? 'text-fog-300' : ''}`} data-nightly-help="autofix">
-            {tr('Fix everything: also replaces sources, merges, deletes and installs extensions, as Health’s Fix everything does.')}
+            {tr('Fix everything: also replaces sources and installs extensions; the merges, deletes and renumbers it finds wait for your OK on Health.')}
           </span>
         </>
       )}>
