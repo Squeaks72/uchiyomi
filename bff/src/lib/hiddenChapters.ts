@@ -99,6 +99,8 @@ export async function unhideNumbers(
       // NULL, never an empty array, once nothing is hidden (lib/migrate.ts says why).
       const left = drop ? had.filter((n) => !drop.has(numKey(n))) : [];
       await qq('UPDATE lib_series SET hidden_numbers = $2::real[] WHERE id = $1', [seriesId, left.length ? left : null]);
+      // Fork: a number that was REMOVED (lib/removedChapters.ts) comes back fetchable, whichever list restored it.
+      await releaseRemoved(qq, seriesId, restored);
     }
     return { restored: restored.sort((a, b) => a - b) };
   });
@@ -111,6 +113,30 @@ export async function unhideNumbers(
   return r;
 }
 
+/**
+ * Fork (Remove from series, lib/removedChapters.ts): inside unhideNumbers' transaction, the series row locked. Of the numbers
+ * shown again, the ones that were removed leave lib_series.removed_numbers, and the tombstones their removal left
+ * (pruned_reason 'removed', held) become 'missing' -- not held -- so the next sweep fetches each back from the source that
+ * lists it, as it would after Verify. A tombstone the number had before the removal (the read-chapter cleanup's, a Delete
+ * from server) keeps its own reason: Restore undoes the removal, not older choices. Reintroduce by dropping the call:
+ * "Restore lets the sweep fetch it again" in removedChapters.int.test.ts finds the sweep asking for nothing.
+ */
+async function releaseRemoved(qq: Run, seriesId: string, restored: readonly number[]): Promise<void> {
+  const [s] = await qq<{ removed: number[] | null }>('SELECT removed_numbers AS removed FROM lib_series WHERE id = $1', [seriesId]);
+  const had = (s?.removed ?? []).map(Number);
+  if (!had.length) return;
+  const back = new Set(restored.map(numKey));
+  const released = had.filter((n) => back.has(numKey(n)));
+  if (!released.length) return;
+  const left = had.filter((n) => !back.has(numKey(n)));
+  await qq('UPDATE lib_series SET removed_numbers = $2::real[] WHERE id = $1', [seriesId, left.length ? left : null]);
+  await qq(
+    `UPDATE lib_books b SET pruned_reason = 'missing'
+      WHERE b.series_id = $1 AND b.pruned_at IS NOT NULL AND b.pruned_reason = 'removed'
+        AND COALESCE((SELECT ov.number FROM book_overrides ov WHERE ov.book_id = b.id), b.number) = ANY($2::real[])`,
+    [seriesId, released]);
+}
+
 /** One hidden number, as Show hidden chapters lists it. */
 export interface HiddenChapter {
   number: number;
@@ -120,12 +146,14 @@ export interface HiddenChapter {
   listed: boolean;
   /** What the chapter is called: its source's name for it, else the file's title. */
   title: string | null;
+  /** Fork: removed from the series (its files deleted, lib/removedChapters.ts), not only hidden: Removed chapters lists it. */
+  removed: boolean;
 }
 
 /** A series' hidden numbers, lowest first, with what each one is. */
 export async function hiddenChapters(seriesId: string): Promise<HiddenChapter[]> {
-  const rows = await q<{ number: number; books: number; listed: boolean; title: string | null }>(
-    `SELECT h.number,
+  const rows = await q<{ number: number; books: number; listed: boolean; title: string | null; removed: boolean }>(
+    `SELECT h.number, COALESCE(h.number = ANY(s.removed_numbers), false) AS removed,
             (SELECT count(*) FROM lib_books b LEFT JOIN book_overrides ov ON ov.book_id = b.id
               WHERE b.series_id = s.id AND COALESCE(ov.number, b.number) = h.number AND ${rangeEnd('b', 'ov')} IS NULL)::int AS books,
             EXISTS (SELECT 1 FROM series_listing l WHERE l.series_id = s.id AND l.number = h.number) AS listed,
@@ -136,7 +164,7 @@ export async function hiddenChapters(seriesId: string): Promise<HiddenChapter[]>
        FROM lib_series s CROSS JOIN LATERAL unnest(s.hidden_numbers) AS h(number)
       WHERE s.id = $1
       ORDER BY h.number`, [seriesId]);
-  return rows.map((r) => ({ number: Number(r.number), onServer: Number(r.books), listed: r.listed === true, title: r.title?.trim() || null }));
+  return rows.map((r) => ({ number: Number(r.number), onServer: Number(r.books), listed: r.listed === true, title: r.title?.trim() || null, removed: r.removed === true }));
 }
 
 /**
@@ -149,6 +177,10 @@ export async function carryHidden(qq: Run, fromId: string, intoId: string): Prom
   await qq(
     `UPDATE lib_series s SET hidden_numbers = (SELECT array_agg(DISTINCT x ORDER BY x) FROM unnest(s.hidden_numbers || f.hidden_numbers) AS x)
        FROM lib_series f WHERE f.id = $1 AND s.id = $2 AND f.hidden_numbers IS NOT NULL`, [fromId, intoId]);
+  // Fork: and its removed ones stay removed (lib/removedChapters.ts), so the survivor's Removed chapters can restore them.
+  await qq(
+    `UPDATE lib_series s SET removed_numbers = (SELECT array_agg(DISTINCT x ORDER BY x) FROM unnest(s.removed_numbers || f.removed_numbers) AS x)
+       FROM lib_series f WHERE f.id = $1 AND s.id = $2 AND f.removed_numbers IS NOT NULL`, [fromId, intoId]);
 }
 
 /**
@@ -159,9 +191,14 @@ export async function carryHidden(qq: Run, fromId: string, intoId: string): Prom
  * old numbers hidden, which are other posts now, and the chapter hidden as 6 shown as 110.
  */
 export async function moveHidden(qq: Run, seriesId: string, map: ReadonlyMap<number, number>): Promise<void> {
-  const [s] = await qq<{ hidden: number[] | null }>('SELECT hidden_numbers AS hidden FROM lib_series WHERE id = $1 FOR UPDATE', [seriesId]);
+  const [s] = await qq<{ hidden: number[] | null; removed: number[] | null }>(
+    'SELECT hidden_numbers AS hidden, removed_numbers AS removed FROM lib_series WHERE id = $1 FOR UPDATE', [seriesId]);
   const had = (s?.hidden ?? []).map(Number);
   if (!had.length) return;
-  const moved = [...new Set(had.map((n) => map.get(numKey(n))).filter((n): n is number => n !== undefined))].sort((a, b) => a - b);
-  await qq('UPDATE lib_series SET hidden_numbers = $2::real[] WHERE id = $1', [seriesId, moved.length ? moved : null]);
+  const move = (ns: number[]) => [...new Set(ns.map((n) => map.get(numKey(n))).filter((n): n is number => n !== undefined))].sort((a, b) => a - b);
+  const moved = move(had);
+  // Fork: a removed number (lib/removedChapters.ts) moves with its post too, and stays removed.
+  const movedRemoved = move((s?.removed ?? []).map(Number));
+  await qq('UPDATE lib_series SET hidden_numbers = $2::real[], removed_numbers = $3::real[] WHERE id = $1',
+    [seriesId, moved.length ? moved : null, movedRemoved.length ? movedRemoved : null]);
 }

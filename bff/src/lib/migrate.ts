@@ -2690,6 +2690,14 @@ CREATE TABLE IF NOT EXISTS db_errors (
 ALTER TABLE server_settings ADD COLUMN IF NOT EXISTS scan_last_result jsonb;
 ALTER TABLE server_settings ADD COLUMN IF NOT EXISTS scan_last_failure jsonb;
 ALTER TABLE server_settings ADD COLUMN IF NOT EXISTS health_alerts jsonb NOT NULL DEFAULT '{}'::jsonb;
+
+-- Fork: Remove from series (restored 2026-12-08, lib/removedChapters.ts). Of a series' hidden numbers, the ones an admin
+-- REMOVED -- hid and deleted the files of -- rather than only hid: the series page's Removed chapters lists these, Show
+-- hidden chapters the rest. Always a subset of hidden_numbers (a number here that is not hidden any more means nothing,
+-- and every reader intersects), NULL when none, as hidden_numbers is. The tombstones a removal leaves carry
+-- lib_books.pruned_reason 'removed' (held, as 'deleted' is), so Restore can make exactly those fetchable again.
+-- Additive: an older build boots on this schema and sees the numbers as hidden.
+ALTER TABLE lib_series ADD COLUMN IF NOT EXISTS removed_numbers real[];
 `;
 
 // Serialises migrate() across processes. CREATE TABLE IF NOT EXISTS is not safe to run concurrently:

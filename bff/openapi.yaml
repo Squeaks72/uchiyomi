@@ -12463,6 +12463,108 @@ paths:
           description: "Forbidden: token scope, account permission or age limit"
         "404":
           description: Not found, or not visible to this account
+  /api/admin/series/{id}/chapters/remove:
+    post:
+      tags:
+        - admin
+      summary: Remove chapter numbers from a series -- hide them and delete their files.
+      operationId: postApiAdminSeriesIdChaptersRemove
+      description: >-
+        Requires an admin account and a token carrying the admin scope. Scopes only ever restrict. Fork (Remove from
+        series): the chapter files at the numbers are deleted by Delete from server's rules (the download folder only,
+        rows kept as tombstones with `pruned_reason` `removed`), then the numbers are hidden as /chapters/hide hides
+        them -- never listed or fetched again -- and recorded as removed (/chapters/removed). A number with a bookmarked
+        chapter, a file outside the download folder or a range file is not removed and is answered in `skipped`.
+        Restore with /chapters/unhide, which also makes the removal's tombstones fetchable again. Audit line
+        `series.chapters_remove`.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [numbers]
+              properties:
+                numbers:
+                  type: array
+                  minItems: 1
+                  maxItems: 500
+                  items:
+                    type: number
+                    minimum: 0
+                    maximum: 1000000
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, removed, skipped, applied, bytes]
+                properties:
+                  ok:
+                    type: boolean
+                  removed:
+                    type: array
+                    items:
+                      type: number
+                  skipped:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        number:
+                          type: number
+                        reason:
+                          type: string
+                  applied:
+                    type: integer
+                  bytes:
+                    type: integer
+        "400":
+          description: Malformed body or parameter
+        "401":
+          description: Not authenticated
+        "403":
+          description: "Forbidden: token scope, account permission or age limit"
+        "404":
+          description: Not found, or not visible to this account
+        "409":
+          description: "`busy`: another task is changing that series; `merged` or `deleted`; `refused`: the download folder is not writable"
+  /api/admin/series/{id}/chapters/removed:
+    get:
+      tags:
+        - admin
+      summary: The chapter numbers removed from a series, with what each one is.
+      operationId: getApiAdminSeriesIdChaptersRemoved
+      description: >-
+        Requires an admin account and a token carrying the admin scope. Scopes only ever restrict. Fork: what the series
+        page's Removed chapters lists, lowest first, in /chapters/hidden's shape.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+        "403":
+          description: "Forbidden: token scope, account permission or age limit"
+        "404":
+          description: Not found, or not visible to this account
   /api/admin/series/{id}/chapters/unhide:
     post:
       tags:

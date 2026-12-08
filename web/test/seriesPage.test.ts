@@ -480,10 +480,11 @@ test('Hide chapter N: an admin\'s, on both kinds of row and in the select bar, n
   // the red key" fails; by offering it on a range file: "never on a file holding a range" fails.
   const page = code(read('app/series/page.tsx'));
   const row = page.slice(page.indexOf('function ChapterRow('), page.indexOf('function SelectBubble('));
-  assert.match(row, /\.\.\.\(onHide \? \[\{ label: tr\('Hide chapter \{n\}', \{ n: book\.number \}\)/, 'a chapter row offers Hide chapter N');
+  // Named "Hide chapter number N" since Remove from series came back beside it (fork, 2026-12-08): the two say which is which.
+  assert.match(row, /\.\.\.\(onHide \? \[\{ label: tr\('Hide chapter number \{n\}', \{ n: book\.number \}\)/, 'a chapter row offers Hide chapter N');
   assert.match(row, /hook: 'hide-chapter', onSelect: onHide/, 'the walks find it by what it does, in any language');
   const ghost = page.slice(page.indexOf('function GhostRow('), page.indexOf('interface StartedJob'));
-  assert.match(ghost, /\.\.\.\(onHide \? \[\{ label: tr\('Hide chapter \{n\}', \{ n: ghost\.number \}\)/, 'a grey row offers Hide chapter N');
+  assert.match(ghost, /\.\.\.\(onHide \? \[\{ label: tr\('Hide chapter number \{n\}', \{ n: ghost\.number \}\)/, 'a grey row offers Hide chapter N');
   assert.match(ghost, /hook: 'hide-chapter', onSelect: onHide/);
   assert.match(page, /onHide=\{isAdmin && b\.numberEnd == null \? \(\) => setHiding\(\[b\.number\]\) : undefined\}/, 'never on a file holding a range');
   assert.match(page, /onHide=\{isAdmin && r\.ghost\.numberEnd == null \? \(\) => setHiding\(\[r\.ghost\.number\]\) : undefined\}/, 'an admin\'s alone');
@@ -496,9 +497,13 @@ test('Hide chapter N: an admin\'s, on both kinds of row and in the select bar, n
   assert.ok(dialog.length > 100, 'the hide asks first');
   assert.doesNotMatch(dialog, /\bdanger\b/, 'the hide is drawn as a delete');
   assert.match(dialog, /Nothing is deleted/, 'the confirmation says nothing is deleted');
-  // Nothing in it reads like Remove: #240's "Remove from library" and "Remove from series" were the collision.
-  for (const part of [row.slice(row.indexOf('onHide ?')), ghost.slice(ghost.indexOf('onHide ?')), bar, dialog]) {
-    assert.doesNotMatch(part.slice(0, 400), /tr\('Remove/, 'a Hide label says Remove');
+  // Nothing in it reads like Remove: #240's "Remove from library" and "Remove from series" were the collision. The fork's
+  // Remove from series is offered again right beside it (its own item and key, tested below), so each Hide is read up to
+  // its own end: the item's line, the key's </button>.
+  const line = (part: string) => part.slice(0, part.indexOf('\n'));
+  const key = bar.slice(bar.indexOf('data-hide-chapters'));
+  for (const part of [line(row.slice(row.indexOf('onHide ?'))), line(ghost.slice(ghost.indexOf('onHide ?'))), key.slice(0, key.indexOf('</button>')), dialog]) {
+    assert.doesNotMatch(part, /tr\('Remove/, 'a Hide label says Remove');
   }
   // In chunks of the route's 500, and every surface refreshed after.
   const hide = page.slice(page.indexOf('const hideChapters = async'), page.indexOf('const deleteBooks = async'));
@@ -520,7 +525,51 @@ test('Show hidden chapters: from More, the hidden numbers with Restore, through 
   assert.match(dlg, /`\$\{path\}\/unhide`/, 'Restore goes through the unhide route');
   assert.match(dlg, /restore\(\{ numbers: \[h\.number\] \}\)/, 'Restore on each');
   assert.match(dlg, /restore\(\{ all: true \}\)/, 'Restore all');
+  // Restore all names the list's numbers, never `all`, which would restore the removed ones too (fork).
+  assert.match(dlg, /const nums = 'all' in body \? rows\.map\(\(h\) => h\.number\) : body\.numbers;/);
+  assert.match(dlg, /filter\(\(h\) => !h\.removed\)/, 'Show hidden chapters lists the removed ones too');
   assert.match(dlg, /className="btn-key"/, 'the actions are squared keys');
   // By the count: an array dependency made fresh each render re-ran the effect for ever (React #185).
+  assert.match(dlg, /\[list\.isSuccess, count, onClose\]/, 'the self-close effect depends on the array');
+});
+
+// ---- The fork's Remove from series (restored 2026-12-08), beside #240's hide -------------------------------------------
+
+test('Remove from series: an admin\'s, on a chapter row and in the select bar, red, asked first, named apart from Hide', () => {
+  // Reintroduce hide-only (upstream's #240 rebuild, which dropped the fork's purge): every assertion here fails.
+  const page = code(read('app/series/page.tsx'));
+  const row = page.slice(page.indexOf('function ChapterRow('), page.indexOf('function SelectBubble('));
+  assert.match(row, /\.\.\.\(onRemove \? \[\{ label: tr\('Remove from series'\), danger: true, hook: 'remove-from-series', onSelect: onRemove \}\] : \[\]\)/,
+    'a chapter row offers Remove from series');
+  assert.match(page, /onRemove=\{isAdmin && b\.numberEnd == null \? \(\) => setRemoving\(\[b\.number\]\) : undefined\}/, 'an admin\'s, never a range');
+  const bar = page.slice(page.indexOf('data-remove-from-series') - 200, page.indexOf('data-remove-from-series') + 300);
+  assert.ok(bar.includes('isAdmin &&'), 'the select bar\'s Remove from series is an admin\'s');
+  assert.match(bar, /setRemoving\(hideable\)/, 'the bar removes the picked numbers, as Hide does');
+  assert.match(bar, /text-rose-300/, 'it deletes, so it is the red key');
+  // Asked first, the red button, saying how it differs from Hide and where the way back is.
+  const dialog = page.slice(page.indexOf('{removing && ('), page.indexOf('{showRemoved &&'));
+  assert.ok(dialog.length > 100, 'the removal asks first');
+  assert.match(dialog, /\bdanger\b/, 'a removal deletes files: the red button');
+  assert.match(dialog, /Hide chapter number does the same without deleting/, 'the confirmation does not name the gentler Hide');
+  assert.match(dialog, /Removed chapters, under More, brings a removed chapter back/, 'the confirmation does not say where the way back is');
+  // In chunks of the route's 500, with the skipped numbers said, and every surface refreshed after.
+  const fn = page.slice(page.indexOf('const removeFromSeries = async'), page.indexOf('const deleteBooks = async'));
+  assert.match(fn, /\/chapters\/remove`/);
+  assert.match(fn, /i \+= 500/);
+  assert.match(fn, /x\.reason === 'bookmarked'/, 'a bookmarked chapter kept is not said');
+  assert.match(fn, /invalidateChapters\(\)/);
+});
+
+test('Removed chapters: from More, its own count and list, Restore through unhide', () => {
+  const page = code(read('app/series/page.tsx'));
+  assert.match(page, /case 'removed': setShowRemoved\(true\); break;/, 'More opens the list');
+  assert.match(page, /removedChapters: series\?\.removedChapters \?\? 0/, "More is told the series' count");
+  const actions = code(read('lib/seriesActions.ts'));
+  assert.match(actions, /x\.isAdmin && \(x\.removedChapters \?\? 0\) > 0/, 'offered to an admin, while there is one');
+  assert.match(actions, /tr\('Removed chapters \(\{n\}\)', \{ n: x\.removedChapters \?\? 0 \}\)/);
+  const dlg = code(read('components/RemovedChapters.tsx'));
+  assert.match(dlg, /<Modal title=\{tr\('Removed chapters'\)\}/);
+  assert.match(dlg, /`\$\{path\}\/removed`/, 'the list is asked of the removed route');
+  assert.match(dlg, /`\$\{path\}\/unhide`, \{ method: 'POST', json: \{ numbers: nums\.slice\(i, i \+ 500\) \} \}/, 'Restore names numbers, in the route\'s chunks');
   assert.match(dlg, /\[list\.isSuccess, count, onClose\]/, 'the self-close effect depends on the array');
 });

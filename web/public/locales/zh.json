@@ -2,7 +2,7 @@
   "_meta": {
     "language": "zh",
     "note": "Machine-assisted translation, reviewed for tone but not by a native speaker. Corrections are very welcome: edit this file and open a pull request. Keys are the English source strings, so a missing entry falls back to English.",
-    "strings": 6155
+    "strings": 6172
   },
   "1 check found something": "1 项检查发现问题",
   "1 member": "1 位成员",
@@ -6158,5 +6158,22 @@
   "Stop shuffling": "停止随机",
   "No other series in this library": "该书库中没有其他系列",
   "Different series": "换一个系列",
-  "Shuffle which library?": "随机阅读哪个书库？"
+  "Shuffle which library?": "随机阅读哪个书库？",
+  "Hide chapter number {n}": "隐藏章节编号 {n}",
+  "Removed chapters ({n})": "已移除的章节（{n}）",
+  "1 chapter removed from the series.": "已从系列中移除 1 章。",
+  "{n} chapters removed from the series.": "已从系列中移除 {n} 章。",
+  "{n} kept: somebody bookmarked a page in it. Hide chapter number hides it without deleting.": "保留了 {n} 章：有人在其中加了书签。“隐藏章节编号”可在不删除的情况下隐藏它。",
+  "{n} kept: its file is in a library you assembled yourself. Hide chapter number hides it without deleting.": "保留了 {n} 章：其文件位于你自己整理的书库中。“隐藏章节编号”可在不删除的情况下隐藏它。",
+  "{n} could not be removed.": "{n} 章无法移除。",
+  "Remove 1 from series": "从系列中移除 1 章",
+  "Remove {n} from series": "从系列中移除 {n} 章",
+  "Remove chapter {n} from the series?": "要从系列中移除第 {n} 章吗？",
+  "Its file is deleted from the server, and the number is hidden for everyone and never listed or fetched again. For a chapter a source lists that is not part of this series. Hide chapter number does the same without deleting the file.": "其文件将从服务器删除，该编号将对所有人隐藏，并且不再列出或获取。适用于来源列出但不属于本系列的章节。“隐藏章节编号”效果相同，但不删除文件。",
+  "Their files are deleted from the server, and the numbers are hidden for everyone and never listed or fetched again. For chapters a source lists that are not part of this series. Hide chapter number does the same without deleting the files.": "这些文件将从服务器删除，这些编号将对所有人隐藏，并且不再列出或获取。适用于来源列出但不属于本系列的章节。“隐藏章节编号”效果相同，但不删除文件。",
+  "A chapter somebody has bookmarked, and a chapter in a library you assembled yourself, is kept. Removed chapters, under More, brings a removed chapter back and lets the next check fetch it again.": "有人加了书签的章节，以及你自己整理的书库中的章节，会被保留。“更多”下的“已移除的章节”可以恢复已移除的章节，并让下一次检查重新获取它。",
+  "1 chapter is back. Its file is fetched again at the next check.": "1 章已恢复。其文件将在下一次检查时重新获取。",
+  "{n} chapters are back. Their files are fetched again at the next check.": "{n} 章已恢复。其文件将在下一次检查时重新获取。",
+  "Chapters you removed from this series: their files were deleted, and they are not listed or fetched. Restore one to list it again and let the next check fetch it.": "你从本系列移除的章节：它们的文件已删除，不会被列出或获取。恢复一章即可重新列出，并让下一次检查获取它。",
+  "Could not load the removed chapters": "无法加载已移除的章节"
 }

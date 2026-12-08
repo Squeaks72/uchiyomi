@@ -19,6 +19,8 @@ export interface HiddenChapter {
   /** A source the series follows lists it. */
   listed: boolean;
   title: string | null;
+  /** Fork: removed from the series (its files deleted too): listed by Removed chapters (components/RemovedChapters.tsx), not here. */
+  removed?: boolean;
 }
 
 /** What a hidden number is, in a few words: on the server (and how many copies), listed by a source, both, or neither. */
@@ -29,7 +31,7 @@ export function hiddenCaption(h: Pick<HiddenChapter, 'onServer' | 'listed'>): st
 }
 
 /** A title worth showing beside the number: not one that only says the number again ("Chapter 12"), as GhostRow has it. */
-const ownTitle = (t: string | null): string | null => (t && !/^(ch(apter)?\.?\s*)?[\d.]+$/i.test(t) ? t : null);
+export const ownTitle = (t: string | null): string | null => (t && !/^(ch(apter)?\.?\s*)?[\d.]+$/i.test(t) ? t : null);
 
 /**
  * The list, from More's Show hidden chapters: Restore on each, and Restore all. Closes itself once the last one is
@@ -41,7 +43,8 @@ export function HiddenChaptersDialog({ seriesId, onClose, onChanged }: { seriesI
   const [busy, setBusy] = useState(false);
   const path = `/api/admin/series/${encodeURIComponent(seriesId)}/chapters`;
   const list = useQuery({ queryKey: ['series-hidden', seriesId], queryFn: () => api<{ content: HiddenChapter[] }>(`${path}/hidden`) });
-  const rows = list.data?.content ?? [];
+  // The hidden-only numbers: a removed one is Removed chapters' to list and restore.
+  const rows = (list.data?.content ?? []).filter((h) => !h.removed);
   // By the count, never the array: a fresh `[]` every render as a dependency re-ran this for ever (React #185).
   const count = rows.length;
   useEffect(() => { if (list.isSuccess && count === 0) onClose(); }, [list.isSuccess, count, onClose]);
@@ -49,8 +52,14 @@ export function HiddenChaptersDialog({ seriesId, onClose, onChanged }: { seriesI
   const restore = async (body: { numbers: number[] } | { all: true }) => {
     setBusy(true);
     try {
-      const r = await api<{ restored: number[] }>(`${path}/unhide`, { method: 'POST', json: body });
-      const n = r.restored.length;
+      // Restore all names this list's numbers rather than `all`, which would restore the removed ones too -- in the
+      // route's chunks of 500.
+      const nums = 'all' in body ? rows.map((h) => h.number) : body.numbers;
+      let n = 0;
+      for (let i = 0; i < nums.length; i += 500) {
+        const r = await api<{ restored: number[] }>(`${path}/unhide`, { method: 'POST', json: { numbers: nums.slice(i, i + 500) } });
+        n += r.restored.length;
+      }
       toast(n === 1 ? tr('1 chapter is back.') : tr('{n} chapters are back.', { n }), 'success');
       await qc.invalidateQueries({ queryKey: ['series-hidden', seriesId] });
       onChanged();

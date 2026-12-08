@@ -76,6 +76,7 @@ import { PreviewReader } from '@/components/PreviewReader';
 import { CullSourcesDialog } from '@/components/CullSourcesDialog';
 import { foreignSources, type CullPlan } from '@/lib/cullPlan';
 import { HiddenChaptersDialog } from '@/components/HiddenChapters';
+import { RemovedChaptersDialog } from '@/components/RemovedChapters';
 import { CoverPickerSheet } from '@/components/CoverPickerSheet';
 import { GroupAvatar } from '@/components/GroupAvatar';
 import { supplyLine } from '@/lib/supplyLine';
@@ -487,7 +488,7 @@ function ButtonsWrap({ compact, menuOpen, children }: { compact: boolean; menuOp
 /** Shift+click in select mode picks a range; without this the browser also paints a text selection across it. */
 const keepSelection = (e: { shiftKey: boolean; preventDefault: () => void }) => { if (e.shiftKey) e.preventDefault(); };
 
-function ChapterRow({ book, downloaded, sourceNames, primarySource, versions, group, thumbKey, expanded, onToggleCopies, below, onReader, onToggleDownload, onMark, onEdit, onVersions, onCopyPath, onHide, onRefetch, onDelete, onBlock, fresh, selectable, selected, onToggle, compact, lit, talk, onTalk, starred, onStar }: {
+function ChapterRow({ book, downloaded, sourceNames, primarySource, versions, group, thumbKey, expanded, onToggleCopies, below, onReader, onToggleDownload, onMark, onEdit, onVersions, onCopyPath, onHide, onRemove, onRefetch, onDelete, onBlock, fresh, selectable, selected, onToggle, compact, lit, talk, onTalk, starred, onStar }: {
   book: Book;
   /** fork 2026-11-24: this account starred the whole chapter (a page-0 bookmark, routes/personal.ts); the menu stars and unstars it. */
   starred?: boolean;
@@ -518,6 +519,11 @@ function ChapterRow({ book, downloaded, sourceNames, primarySource, versions, gr
    * Absent for everyone else, and for a file holding a range of chapters, which no number hides.
    */
   onHide?: () => void;
+  /**
+   * Admins only (the fork's Remove from series, bff lib/removedChapters.ts): hide the number AND delete its file, so it is
+   * never listed or fetched again -- it asks first. Removed chapters, under More, restores it. Absent as onHide is.
+   */
+  onRemove?: () => void;
   /**
    * Admins only, on a file Uchiyomi downloaded (v0.62.0): the select bar's Fetch again and Delete from server, for this
    * one chapter -- each asks first, as the bar's do. Absent for everyone else, and Delete for a file already deleted.
@@ -567,7 +573,10 @@ function ChapterRow({ book, downloaded, sourceNames, primarySource, versions, gr
     ...(onVersions ? [{ label: tr('Versions'), divider: true, onSelect: onVersions }] : []),
     ...(onEdit ? [{ label: tr('Edit number & title'), divider: true, onSelect: onEdit }] : []),
     ...(onCopyPath ? [{ label: tr('Copy file path'), divider: !onEdit, onSelect: onCopyPath }] : []),
-    ...(onHide ? [{ label: tr('Hide chapter {n}', { n: book.number }), divider: !onEdit && !onCopyPath, hook: 'hide-chapter', onSelect: onHide }] : []),
+    // Two ways to take a number out, named apart: Hide chapter number (upstream's #240, nothing deleted) and Remove from
+    // series (the fork's: the hide plus the file, restored from Removed chapters).
+    ...(onHide ? [{ label: tr('Hide chapter number {n}', { n: book.number }), divider: !onEdit && !onCopyPath, hook: 'hide-chapter', onSelect: onHide }] : []),
+    ...(onRemove ? [{ label: tr('Remove from series'), danger: true, hook: 'remove-from-series', onSelect: onRemove }] : []),
     ...(onRefetch ? [{ label: tr('Fetch again'), divider: true, onSelect: onRefetch }] : []),
     ...(onDelete ? [{ label: tr('Delete from server'), divider: !onRefetch, danger: true, onSelect: onDelete }] : []),
     // The only way to drop a saved copy: the ✓ on the row is a status, never a button, so a stray click cannot undo it.
@@ -828,7 +837,7 @@ function GhostRow({ ghost, sourceNames, primarySource, selectable, selected, onT
   // The actions that apply to a chapter that is not here, on the same menu as a chapter row's (#100).
   const menu = useContextMenu(() => [
     ...(onMark ? [{ label: read ? tr('Mark unread') : tr('Mark read'), onSelect: () => onMark(!read) }] : []),
-    ...(onHide ? [{ label: tr('Hide chapter {n}', { n: ghost.number }), divider: !!onMark, hook: 'hide-chapter', onSelect: onHide }] : []),
+    ...(onHide ? [{ label: tr('Hide chapter number {n}', { n: ghost.number }), divider: !!onMark, hook: 'hide-chapter', onSelect: onHide }] : []),
     ...(onBlock ? [{ label: tr('Block group and remove…'), divider: !onHide, danger: true, hook: 'block-remove', onSelect: onBlock }] : []),
   ], { label: tr('Chapter actions') });
   const hasMenu = !!onMark || !!onHide || !!onBlock;
@@ -1054,7 +1063,7 @@ function SeriesInner() {
   const [pickedGhosts, setPickedGhosts] = useState<Set<string>>(new Set());
   const [acting, setActing] = useState(false);
   // What a confirm acts on: the select bar's subset, or the one chapter a row's ⋯ names (v0.62.0).
-  // 'purge' is the fork's Remove from series: it acts on the picked numbers, so its `books` is always empty.
+  // The fork's Remove from series has its own state (`removing`, by number), as Hide has `hiding`.
   const [confirming, setConfirming] = useState<null | { what: 'delete' | 'refetch'; books: Book[] }>(null);
   // The chosen chapters no source this series follows lists (bff lib/sourceLeftovers.ts): the Delete confirmation warns
   // that nothing can fetch them again. Asked when it opens; a failure warns of nothing rather than block the delete.
@@ -1074,6 +1083,9 @@ function SeriesInner() {
   });
   // #240: the chapter numbers a Hide asks about -- a row's ⋯, or the select bar's -- and More's Show hidden chapters.
   const [hiding, setHiding] = useState<number[] | null>(null);
+  // Fork: the chapter numbers a Remove from series asks about -- a row's ⋯, or the select bar's -- and More's Removed chapters.
+  const [removing, setRemoving] = useState<number[] | null>(null);
+  const [showRemoved, setShowRemoved] = useState(false);
   // #396: the chapters a Block & remove asks about -- a row's ⋯, or the select bar's. `ghosts` are the ones not
   // downloaded (a listed number whose download fails); a deleted chapter shown as a ghost goes with `books`, by its id.
   const [blocking, setBlocking] = useState<{ books: Array<Pick<Book, 'id' | 'number' | 'scanlator'>>; ghosts: Ghost[] } | null>(null);
@@ -2095,6 +2107,35 @@ function SeriesInner() {
     setActing(false);
     setHiding(null);
   };
+  // Fork: Remove from series (bff lib/removedChapters.ts) -- the hide AND the files, by Delete from server's rules. A number
+  // with a bookmarked chapter or a file in a library you assembled yourself is not removed, and the toast says so.
+  const removeFromSeries = async (numbers: number[]) => {
+    setActing(true);
+    const res = { removed: [] as number[], skipped: [] as { number: number; reason: string }[] };
+    try {
+      for (let i = 0; i < numbers.length; i += 500) {
+        const r = await api<typeof res>(`/api/admin/series/${id}/chapters/remove`, { method: 'POST', json: { numbers: numbers.slice(i, i + 500) } });
+        res.removed.push(...r.removed);
+        res.skipped.push(...r.skipped);
+      }
+      const n = res.removed.length;
+      if (n) toast(n === 1 ? tr('1 chapter removed from the series.') : tr('{n} chapters removed from the series.', { n }), 'success');
+      const bookmarked = res.skipped.filter((x) => x.reason === 'bookmarked').length;
+      const notOwned = res.skipped.filter((x) => x.reason === 'not_owned').length;
+      const other = res.skipped.length - bookmarked - notOwned;
+      if (bookmarked) toast(tr('{n} kept: somebody bookmarked a page in it. Hide chapter number hides it without deleting.', { n: bookmarked }), 'info');
+      if (notOwned) toast(tr('{n} kept: its file is in a library you assembled yourself. Hide chapter number hides it without deleting.', { n: notOwned }), 'info');
+      if (other) toast(tr('{n} could not be removed.', { n: other }), 'error');
+      qc.invalidateQueries({ queryKey: ['series-hidden', id] });
+      invalidateChapters();
+      leaveSelect();
+    } catch (e) {
+      toast(msgOf(e, tr('Could not remove that')), 'error');
+      invalidateChapters();
+    }
+    setActing(false);
+    setRemoving(null);
+  };
   const deleteBooks = async (picked: Book[]) => {
     setActing(true);
     const res = { applied: 0, skipped: [] as { id: string; reason: string }[] };
@@ -2320,6 +2361,7 @@ function SeriesInner() {
     isAdmin, mayDownload: canDownload(user), mayUpload: isAdmin || user?.perms?.canUploadManually === true, booksCount: series?.booksCount ?? 0, mayArchive,
     autoHero: !!series?.autoHero, hasFolder: !!series?.folder, hasForeign, offline: authStatus === 'offline', notes: notesCounts,
     hiddenChapters: series?.hiddenChapters ?? 0,
+    removedChapters: series?.removedChapters ?? 0,
     busy: { checkNew: checking, archive: acting, newBanner: busyAdmin },
   });
   const runAction = (a: SeriesActionId) => {
@@ -2330,6 +2372,7 @@ function SeriesInner() {
       case 'upload': router.push(`/upload/?seriesId=${encodeURIComponent(id)}`); break;
       case 'findMissing': setFindingMissing(true); break;
       case 'hidden': setShowHidden(true); break;
+      case 'removed': setShowRemoved(true); break;
       case 'archive': void archiveSlowly(); break;
       case 'checkNew': void checkNow(); break;
       case 'copyLink': void copyLink(); break;
@@ -2482,6 +2525,7 @@ function SeriesInner() {
                 onEdit={isAdmin ? () => setEditChapter(b) : undefined}
                 onCopyPath={isAdmin && b.path ? () => void copyPath(b.path!, toast) : undefined}
                 onHide={isAdmin && b.numberEnd == null ? () => setHiding([b.number]) : undefined}
+                onRemove={isAdmin && b.numberEnd == null ? () => setRemoving([b.number]) : undefined}
                 onRefetch={isAdmin && b.owned ? () => setConfirming({ what: 'refetch', books: [b] }) : undefined}
                 onDelete={isAdmin && b.owned && !b.pruned ? () => setConfirming({ what: 'delete', books: [b] }) : undefined}
                 onBlock={isAdmin && b.owned && b.numberEnd == null ? () => setBlocking({ books: [b], ghosts: [] }) : undefined}
@@ -2752,6 +2796,12 @@ function SeriesInner() {
         {isAdmin && (
           <button disabled={acting || !hideable.length} onClick={() => setHiding(hideable)} data-hide-chapters className="btn-key">
             {hideable.length === 1 ? tr('Hide 1 chapter') : hideable.length ? tr('Hide {n} chapters', { n: hideable.length }) : tr('Hide chapters')}
+          </button>
+        )}
+        {/* Fork: the hide AND the files, by number like the hide -- red, it deletes. */}
+        {isAdmin && (
+          <button disabled={acting || !hideable.length} onClick={() => setRemoving(hideable)} data-remove-from-series className="btn-key text-rose-300">
+            {hideable.length === 1 ? tr('Remove 1 from series') : hideable.length ? tr('Remove {n} from series', { n: hideable.length }) : tr('Remove from series')}
           </button>
         )}
         {isAdmin && (
@@ -3160,6 +3210,26 @@ function SeriesInner() {
         />
       )}
       {showHidden && <HiddenChaptersDialog seriesId={id} onClose={() => setShowHidden(false)} onChanged={invalidateChapters} />}
+      {/* Fork: Remove from series deletes, so the red key; it says how it differs from Hide and where the way back is. */}
+      {removing && (
+        <ConfirmDialog
+          title={removing.length === 1 ? tr('Remove chapter {n} from the series?', { n: removing[0] }) : tr('Remove {n} chapters from the series?', { n: removing.length })}
+          busy={acting}
+          danger
+          confirmLabel={tr('Remove from series')}
+          body={
+            <>
+              <p>{removing.length === 1
+                ? tr('Its file is deleted from the server, and the number is hidden for everyone and never listed or fetched again. For a chapter a source lists that is not part of this series. Hide chapter number does the same without deleting the file.')
+                : tr('Their files are deleted from the server, and the numbers are hidden for everyone and never listed or fetched again. For chapters a source lists that are not part of this series. Hide chapter number does the same without deleting the files.')}</p>
+              <p className="mt-2">{tr('A chapter somebody has bookmarked, and a chapter in a library you assembled yourself, is kept. Removed chapters, under More, brings a removed chapter back and lets the next check fetch it again.')}</p>
+            </>
+          }
+          onConfirm={() => void removeFromSeries(removing)}
+          onClose={() => setRemoving(null)}
+        />
+      )}
+      {showRemoved && <RemovedChaptersDialog seriesId={id} onClose={() => setShowRemoved(false)} onChanged={invalidateChapters} />}
       {coverPicker && <CoverPickerSheet seriesId={id} artVersion={series?.artVersion} onClose={() => setCoverPicker(false)} />}
       {talkFor && (() => {
         const b = books?.content.find((x) => x.id === talkFor);

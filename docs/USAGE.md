@@ -1683,7 +1683,7 @@ order.
 An admin's chapter menu (⋯) also has **Copy file path**: the chapter's file, in full, on the server. The series'
 folder is in *Edit details* (**Folder on the server**), with a Copy beside each path. Since v0.62.0 it has **Fetch
 again** and **Delete from server** too, for that one chapter, on a chapter Uchiyomi downloaded: each asks first, as
-the bar's do (next section). And **Hide chapter *N***, on a chapter row and on a grey row alike (below).
+the bar's do (next section). And **Hide chapter number *N***, on a chapter row and on a grey row alike, and **Remove from series** on a chapter row (below).
 
 ### Deleting a chapter from the server and fetching it again
 
@@ -1719,7 +1719,7 @@ Both ask you to confirm, and both are written to the activity log.
 A source sometimes lists a chapter that is not part of the work at all — a *0.5* from an unrelated title, a number a
 wrong match brought in — and nothing on the source's side takes it away: the grey row stays, every sweep tries to fetch
 it, and Health counts the hole around it. Since v0.76.0 an admin can hide that number from the series (an idea from
-@Squeaks72, #240): **Hide chapter *N*** in a chapter's or a grey row's **⋯**, or **Hide *n* chapters** in the select bar,
+@Squeaks72, #240): **Hide chapter number *N*** in a chapter's or a grey row's **⋯**, or **Hide *n* chapters** in the select bar,
 confirmed once.
 
 A hidden chapter is gone for **everyone**: from the chapter list and its grey rows, the reader's next and previous,
@@ -1734,7 +1734,15 @@ deletes it. A file holding several chapters (*Chapters 1–7*) cannot be hidden 
 (a copy on the server, a number a source lists, or one nothing holds any more), with **Restore** for each and **Restore
 all**. A restored chapter is back on every surface at once, and the next sweep fetches it if it is missing. Merging two
 series keeps what was hidden in either, and renumbering a series by posting order moves a hidden number with its
-post. To get rid of a chapter's file as well, *Delete from server* is still the way.
+post.
+
+**Remove from series** (this server's own) is the hide and the file together: **Remove from series** in a chapter's
+**⋯**, or **Remove *n* from series** in the select bar, confirmed once with the red key. The chapter's file is deleted
+from the server by *Delete from server*'s rules (the download folder only; its row and everyone's reading progress are
+kept) and the number is hidden exactly as above, so it is never listed or fetched again. A chapter somebody bookmarked,
+or one in a library you assembled yourself, is kept, and the toast says so — *Hide chapter number* is the way for those.
+**More → Chapters → Removed chapters (*n*)** lists what was removed, apart from the hidden ones, with **Restore**: the
+chapter is listed again, and the next check fetches its file back.
 
 ### Chapters in another language
 

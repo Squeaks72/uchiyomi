@@ -2,7 +2,7 @@
   "_meta": {
     "language": "fr",
     "note": "Machine-assisted translation, reviewed for tone but not by a native speaker. Corrections are very welcome: edit this file and open a pull request. Keys are the English source strings, so a missing entry falls back to English.",
-    "strings": 6155
+    "strings": 6172
   },
   "1 check found something": "1 vérification a trouvé quelque chose",
   "1 member": "1 membre",
@@ -6158,5 +6158,22 @@
   "Stop shuffling": "Arrêter l’aléatoire",
   "No other series in this library": "Aucune autre série dans cette bibliothèque",
   "Different series": "Une autre série",
-  "Shuffle which library?": "Quelle bibliothèque mélanger ?"
+  "Shuffle which library?": "Quelle bibliothèque mélanger ?",
+  "Hide chapter number {n}": "Masquer le numéro de chapitre {n}",
+  "Removed chapters ({n})": "Chapitres retirés ({n})",
+  "1 chapter removed from the series.": "1 chapitre retiré de la série.",
+  "{n} chapters removed from the series.": "{n} chapitres retirés de la série.",
+  "{n} kept: somebody bookmarked a page in it. Hide chapter number hides it without deleting.": "{n} conservé : quelqu’un y a mis un signet. « Masquer le numéro de chapitre » le masque sans le supprimer.",
+  "{n} kept: its file is in a library you assembled yourself. Hide chapter number hides it without deleting.": "{n} conservé : son fichier est dans une bibliothèque que vous avez constituée vous-même. « Masquer le numéro de chapitre » le masque sans le supprimer.",
+  "{n} could not be removed.": "{n} n’ont pas pu être retirés.",
+  "Remove 1 from series": "Retirer 1 de la série",
+  "Remove {n} from series": "Retirer {n} de la série",
+  "Remove chapter {n} from the series?": "Retirer le chapitre {n} de la série ?",
+  "Its file is deleted from the server, and the number is hidden for everyone and never listed or fetched again. For a chapter a source lists that is not part of this series. Hide chapter number does the same without deleting the file.": "Son fichier est supprimé du serveur, et le numéro est masqué pour tout le monde et n’est plus jamais listé ni récupéré. Pour un chapitre qu’une source liste mais qui ne fait pas partie de cette série. « Masquer le numéro de chapitre » fait de même sans supprimer le fichier.",
+  "Their files are deleted from the server, and the numbers are hidden for everyone and never listed or fetched again. For chapters a source lists that are not part of this series. Hide chapter number does the same without deleting the files.": "Leurs fichiers sont supprimés du serveur, et les numéros sont masqués pour tout le monde et ne sont plus jamais listés ni récupérés. Pour des chapitres qu’une source liste mais qui ne font pas partie de cette série. « Masquer le numéro de chapitre » fait de même sans supprimer les fichiers.",
+  "A chapter somebody has bookmarked, and a chapter in a library you assembled yourself, is kept. Removed chapters, under More, brings a removed chapter back and lets the next check fetch it again.": "Un chapitre qui porte un signet et un chapitre d’une bibliothèque que vous avez constituée vous-même sont conservés. « Chapitres retirés », sous Plus, ramène un chapitre retiré et laisse la prochaine vérification le récupérer.",
+  "1 chapter is back. Its file is fetched again at the next check.": "1 chapitre est de retour. Son fichier est récupéré à la prochaine vérification.",
+  "{n} chapters are back. Their files are fetched again at the next check.": "{n} chapitres sont de retour. Leurs fichiers sont récupérés à la prochaine vérification.",
+  "Chapters you removed from this series: their files were deleted, and they are not listed or fetched. Restore one to list it again and let the next check fetch it.": "Les chapitres que vous avez retirés de cette série : leurs fichiers ont été supprimés, et ils ne sont ni listés ni récupérés. Restaurez-en un pour le lister à nouveau et laisser la prochaine vérification le récupérer.",
+  "Could not load the removed chapters": "Impossible de charger les chapitres retirés"
 }

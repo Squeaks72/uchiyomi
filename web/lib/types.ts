@@ -305,6 +305,8 @@ export interface Series {
   hiddenNotices?: number;
   /** Admins only (#240): how many chapter numbers an admin hid from it, for More's Show hidden chapters. */
   hiddenChapters?: number;
+  /** Admins only (fork, Remove from series): how many chapter numbers an admin removed from it, for More's Removed chapters. */
+  removedChapters?: number;
   /**
    * Admins only (v0.55.3, #147): the rule the notice switches hide by -- true, chapters numbered like 12.5 with 3 pages
    * or fewer; false, every chapter numbered like 12.5. Settings' "Only hide short ones".
@@ -367,7 +369,7 @@ export interface Book {
    * 'rescan_missing' when Rescan found somebody's own file absent, and null for the read cleanup, a chapter's own
    * delete or an older mark. Null or absent while the chapter has its file. The row's chip is worded by it.
    */
-  prunedReason?: 'deleted' | 'missing' | 'rescan_missing' | null;
+  prunedReason?: 'deleted' | 'missing' | 'rescan_missing' | 'removed' | null;
   /**
    * The file lives under the downloads root, i.e. Uchiyomi fetched it and can fetch it again. Only these
    * may be deleted from the server or fetched again: a chapter in a library somebody assembled by hand is
