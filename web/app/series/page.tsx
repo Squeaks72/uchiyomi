@@ -47,7 +47,7 @@ import { CHAPTER_PAGE, clampPage, numberingSpan, pageCount, pageLabel, pageOf, p
 import { setVolumeView, volumeViewOn } from '@/lib/volumes';
 import { VolumeList, volumesQuery } from '@/components/VolumeList';
 import { openRuns, showAllChaptersOn } from '@/lib/showAllChapters';
-import { chapterOrderAsc } from '@/lib/chapterOrder';
+import { chapterOrderAsc, nothingRead, seriesChapterAsc } from '@/lib/chapterOrder';
 import { hideReadOn, setHideReadOn } from '@/lib/hideRead';
 import { buttonsClass, compactChaptersOn, dotHide, rowClass, thumbHide } from '@/lib/compactChapters';
 import { CHAPTER_COL_MIN, CHAPTER_COL_STRETCH, chapterColumnWidth, rowChrome } from '@/lib/chapterColumns';
@@ -1010,12 +1010,27 @@ function SeriesInner() {
   const [editing, setEditing] = useState<EditTab | null>(null);
   const [collecting, setCollecting] = useState(false);
   const [findingMissing, setFindingMissing] = useState(false);
-  // The chapter order is the account's (#408, lib/chapterOrder.ts): a tap is the order for every series, on every device.
-  // Applied at once; a refused save leaves the order on screen and says so -- turning it back under the reader's hand
-  // would be worse -- and the next sign-in reads what the server holds.
-  const asc = chapterOrderAsc(user?.settings);
+  // The chapters: declared here, ahead of the series' own query below, because the order reads them.
+  const { data: books } = useQuery({ ...seriesBooksQuery(id), enabled: !!id });
+  // The chapter order (lib/chapterOrder.ts holds the precedence): this visit's tap, else oldest first for a series with
+  // nothing read in it (the fork's, 570f8e0a -- chapter 1 the top row on the first page), else the account's (#408).
+  // A tap is the order for every series, on every device, as upstream's, and also this visit's, so it wins on an unread
+  // series too. Applied at once; a refused save leaves the order on screen and says so -- turning it back under the
+  // reader's hand would be worse -- and the next sign-in reads what the server holds.
+  const accountAsc = chapterOrderAsc(user?.settings);
+  // Whether the series is unread, decided once per series when its chapters arrive (a ref, so the first list already
+  // has the order and nothing re-pages a render later); reading chapter 1 mid-visit does not turn the list over.
+  const unreadFor = useRef<{ id: string; unread: boolean } | null>(null);
+  if (books && unreadFor.current?.id !== id) unreadFor.current = { id, unread: nothingRead(books.content) };
+  const [tapped, setTapped] = useState<{ id: string; asc: boolean } | null>(null);
+  const asc = seriesChapterAsc({
+    tapped: tapped?.id === id ? tapped.asc : null,
+    unread: unreadFor.current?.id === id && unreadFor.current.unread,
+    account: accountAsc,
+  });
   const flipOrder = () => {
     const chapterOrder = asc ? 'newest' : 'oldest';
+    setTapped({ id, asc: !asc });
     setSettings({ chapterOrder });
     void api('/api/settings', { method: 'PUT', json: { chapterOrder } }).catch(() => toast(tr('Could not save'), 'error'));
   };
@@ -1126,7 +1141,7 @@ function SeriesInner() {
   const wide = useWideViewport();
   useTitleArtPolling(id, series ? [series] : [], refetchTitleArt, authStatus !== 'offline' && wide);
   const { data: libraries } = useLibraries();
-  const { data: books } = useQuery({ ...seriesBooksQuery(id), enabled: !!id });
+  // `books` (the chapters) is asked for above, with the chapter order that reads it.
   // Fork: the series' volumes and arcs, and whether this account waits for whole volumes of it (lib/volumes.ts). The
   // list shows by volume when this device chose so for this series, when a link asked, or -- never chosen -- while the
   // account waits for volumes.
