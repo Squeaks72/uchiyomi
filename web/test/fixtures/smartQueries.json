@@ -63,5 +63,22 @@
         { "authorName": { "operator": "is", "value": "Elf Toon" } }
       ]
     }
+  },
+  {
+    "name": "several libraries are any of them, one leaf each (the Library's multi-select)",
+    "params": "lib=lib_a%2Clib_b&genres=Action&sort=az",
+    "query": { "v": 1, "genres": ["Action"], "lib": "lib_a,lib_b", "sort": "az" },
+    "condition": {
+      "allOf": [
+        { "anyOf": [{ "libraryId": { "operator": "is", "value": "lib_a" } }, { "libraryId": { "operator": "is", "value": "lib_b" } }] },
+        { "genre": { "operator": "is", "value": "Action" } }
+      ]
+    }
+  },
+  {
+    "name": "every library, chosen on purpose, is no condition",
+    "params": "lib=*&sort=az",
+    "query": { "v": 1, "sort": "az" },
+    "condition": null
   }
 ]

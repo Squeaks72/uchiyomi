@@ -365,7 +365,7 @@ components:
         read: { type: string, enum: [UNREAD, IN_PROGRESS, READ] }
         status: { type: string, minLength: 1, maxLength: 40 }
         genres: { type: array, maxItems: 20, items: { type: string, minLength: 1, maxLength: 60 } }
-        lib: { type: string, minLength: 1, maxLength: 120, description: Library id. }
+        lib: { type: string, minLength: 1, maxLength: 2000, description: "Library id, or up to 50 comma-separated (any of them; each up to 120 characters). Absent is every library." }
         src: { type: string, minLength: 1, maxLength: 120, description: "Main source id; '-' is No source." }
         anysrc: { type: string, minLength: 1, maxLength: 120, description: Any source id. }
         author: { type: string, minLength: 1, maxLength: 200, description: "Since v0.100.0, one author by name (authorName in POST /api/series/search)." }

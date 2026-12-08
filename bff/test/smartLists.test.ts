@@ -62,11 +62,16 @@ test('a query the Library could not have written is refused', async () => {
     ['more than 20 genres', { ...ok, genres: Array.from({ length: 21 }, (_, i) => `g${i}`) }],
     ['a genre past 60', { ...ok, genres: ['x'.repeat(61)] }],
     ['a library id past 120', { ...ok, lib: 'x'.repeat(121) }],
+    ['a library id past 120 among several', { ...ok, lib: `lib_a,${'x'.repeat(121)}` }],
+    ['an empty library id among several', { ...ok, lib: 'lib_a,,lib_b' }],
+    ['more than 50 libraries', { ...ok, lib: Array.from({ length: 51 }, (_, i) => `l${i}`).join(',') }],
     ['a source id past 120', { ...ok, src: 'x'.repeat(121) }],
     ['an any-source id past 120', { ...ok, anysrc: 'x'.repeat(121) }],
     ['not an object', 'sort=az'],
   ];
   for (const [why, raw] of refusals) assert.equal(smartQuery.safeParse(raw).success, false, why);
+  // The Library's multi-select (web/lib/librarySelection.ts): several libraries, comma-separated, are one query.
+  assert.ok(smartQuery.safeParse({ ...ok, lib: 'lib_a,lib_b,private_438574a4-af0c-4206-b8f8-fd1d853c1088' }).success, 'several libraries');
 });
 
 test('every Library order has its smart twin, with the same sort string, and no other', async () => {
