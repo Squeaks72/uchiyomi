@@ -41,10 +41,12 @@ test('the empty Library says how to fill it, and only when it is empty for this 
   // v0.60.0: `settled` -- an answer to THIS question that did not fail. The grid keeps the previous answer on screen while
   // a new order, filter or search loads (keepPreviousData), and an error has a state of its own; neither is "empty".
   // `narrowed` -- a filter, or a search: an empty search is "No series match", never "your library is empty".
+  // `defaultsNarrow` -- the plain Library showing only the libraries visible by default (lib/librarySelection.ts): with
+  // others off by default, an empty shelf is not an empty library.
   const lib = code(read('app/library/page.tsx'));
   assert.match(lib, /const settled = !isLoading && !isPlaceholderData && !isError;/, 'an empty grid is read from a placeholder or a failure');
   assert.match(lib, /const narrowed = activeCount > 0 \|\| !!q \|\| !!author;/, 'a search (or, v0.100.0, an author) is not a narrowing');
-  assert.match(lib, /\{settled && total === 0 && !narrowed && \(\s*<EmptyState art=\{ART\.emptyLibrary\} title=\{tr\('Your library is empty\.'\)\}>\s*<LibraryStart \/>\s*<\/EmptyState>/,
+  assert.match(lib, /\{settled && total === 0 && !narrowed && !defaultsNarrow && \(\s*<EmptyState art=\{ART\.emptyLibrary\} title=\{tr\('Your library is empty\.'\)\}>\s*<LibraryStart \/>\s*<\/EmptyState>/,
     'the empty library offers no way to fill it');
   assert.equal((lib.match(/tr\('Your library is empty\.'\)/g) ?? []).length, 1, 'a second, bare "Your library is empty." is back');
   assert.match(lib, /\{settled && !items\.length && narrowed && \(\s*<p [^>]*>\s*\{q \? tr\('No series match “\{query\}”\.', \{ query: q \}\) : tr\('Nothing matches those filters\.'\)\}\s*<\/p>/, 'a filtered empty grid no longer says so');

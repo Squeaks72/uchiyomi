@@ -8,6 +8,7 @@ import { Img } from '@/components/ui';
 import { IcCheck, IcChevronRight } from '@/components/icons';
 import { SourceIcon } from '@/components/SourcePicker';
 import { keys, t as tr } from '@/lib/i18n';
+import { toggleLibrary } from '@/lib/librarySelection';
 
 /**
  * Every way to narrow the library, in one place, as labelled sections.
@@ -257,11 +258,16 @@ function GenreRow({ facet, on, onToggle }: { facet: GenreFacet; on: boolean; onT
   return <FilterOption on={on} onPick={onToggle} lead={mosaic} label={facet.label} count={facet.series ?? null} />;
 }
 
-export function LibraryFilters({ read, status, genres, lib, libs, mainSrc, anySrc, onSet }: {
+export function LibraryFilters({ read, status, genres, libSel, onLibs, defaultsNarrow = false, libs, mainSrc, anySrc, onSet }: {
   read: string;
   status: string;
   genres: string[];
-  lib: string;
+  /** The libraries on the shelf, several at once; [] is every library (lib/librarySelection.ts). */
+  libSel: string[];
+  /** A new selection, which the page writes as the `lib` param. */
+  onLibs: (ids: string[]) => void;
+  /** The shelf shows the libraries visible by default, and some are not: the section says the others are a pick away. */
+  defaultsNarrow?: boolean;
   libs: LibraryRow[];
   /** The `src` URL param: only series ADDED from this source, or NO_SOURCE: the series with no main source. */
   mainSrc: string;
@@ -328,10 +334,15 @@ export function LibraryFilters({ read, status, genres, lib, libs, mainSrc, anySr
       {/* Only when there is a choice to make. This lists what the viewer may actually open -- the endpoint
           filters by their grants -- so it doubles as an honest answer to "what do I have access to". */}
       {libs.length > 1 && (
-        <FilterSection id="lib" fold={fold} title={tr('Library')} picked={libs.find((l) => l.id === lib)?.name}>
-          <FilterOption on={!lib} onPick={() => onSet('lib', '')} lead={<Glyph k="LIBRARY" />} label={tr('All')} />
+        // Several at once (fork, restored 2026-12-08): each library toggles, and All is every one. From All, a pick narrows
+        // to that library alone; unpicking the last one is All again.
+        <FilterSection id="lib" fold={fold} title={tr('Library')}
+          help={defaultsNarrow ? tr('Some libraries show only once you pick them here.') : undefined}
+          picked={libSel.map((id) => libs.find((l) => l.id === id)?.name || id).join(', ') || undefined}>
+          <FilterOption on={!libSel.length} onPick={() => onLibs([])} lead={<Glyph k="LIBRARY" />} label={tr('All')} attrs={{ 'data-library-all': '' }} />
           {libs.map((l) => (
-            <FilterOption key={l.id} on={lib === l.id} onPick={() => onSet('lib', lib === l.id ? '' : l.id)} lead={<Glyph k="LIBRARY" />} label={l.name} />
+            <FilterOption key={l.id} on={libSel.includes(l.id)} onPick={() => onLibs(toggleLibrary(libSel, l.id))} lead={<Glyph k="LIBRARY" />} label={l.name}
+              attrs={{ 'data-library-option': l.id }} />
           ))}
         </FilterSection>
       )}

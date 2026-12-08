@@ -108,7 +108,9 @@ test("a list page's keys: Edit for a picked list, Edit filters for a smart one, 
   // Reintroduce Edit on a smart list: it would offer to remove what its search found back.
   const smart = keys({ kind: 'smart', query: { v: 1, genres: ['Romance'], sort: 'az' } });
   assert.doesNotMatch(smart, /data-list-edit/, 'a smart list has no Edit');
-  assert.match(smart, /href="\/library\?genres=Romance&amp;sort=az&amp;list=L1"[^>]*data-list-filters|data-list-filters[^>]*href="\/library\?genres=Romance&amp;sort=az&amp;list=L1"/, 'Edit filters does not open its search');
+  // `lib=*`: a list with no library is every library, which the address must say now that the plain Library starts with
+  // only the libraries visible by default (lib/librarySelection.ts, restored 2026-12-08).
+  assert.match(smart, /href="\/library\?genres=Romance&amp;lib=\*&amp;sort=az&amp;list=L1"[^>]*data-list-filters|data-list-filters[^>]*href="\/library\?genres=Romance&amp;lib=\*&amp;sort=az&amp;list=L1"/, 'Edit filters does not open its search');
   assert.match(keys({ shared: true }), />Stop sharing</);
   assert.equal(keys({ mine: false, shared: true }), '', "someone else's list is read-only");
   assert.doesNotMatch(keys({}, false), /data-list-edit/, 'nothing to edit in an empty picked list');
