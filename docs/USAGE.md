@@ -2881,7 +2881,13 @@ keeps both, until another chapter of that series is held twice. Fix everything l
 
 **What the nightly never does.** The safe repair never deletes a chapter, never marks one as gone, never merges
 two series and never renumbers anything; with **Every night** set to *Fix everything* the nightly is Fix
-everything, which can. It also never runs beside a chapter sweep: whichever starts second
+everything — but, since 2026-12-08, one that only *proposes* what cannot be undone: each merge, delete of a chapter
+saved twice or numbered impossibly, and safe renumbering it would have done waits on Health's **Last night** strip as
+one plain sentence with **Approve** and **Dismiss** (and **Approve all**, which asks once). One push says how many wait.
+Approving checks the situation again first: when it changed (a series gone, already fixed, a different plan) nothing is
+done and the change reads *Not needed any more*. A proposal nobody decides on within 14 days lapses, and the next night
+proposes it again if it still applies; a dismissed one is not proposed again for 30 days. A *Fix everything* you start
+yourself still does these at once. It also never runs beside a chapter sweep: whichever starts second
 waits ten minutes. Switching it off stops the schedule only — *Run now* and the buttons below keep working.
 Since v0.70.0 a line under Health's header says how the last finished Fix everything went, and when — *Last nightly
 Fix everything 3h ago: 1 needs you* — so a run nobody watched reports at the top of the page, not only in *Recent

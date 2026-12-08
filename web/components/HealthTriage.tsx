@@ -22,6 +22,8 @@ import {
   sinceText, snoozeLabel, snoozedUntilText, trendChip, isSnoozed, ownStatus,
 } from '@/lib/healthTriage';
 import type { HealthCheck, HealthHistoryRow, HealthReport } from '@/lib/types';
+import { stripProposals } from '@/lib/proposals';
+import { Proposals, useProposals } from '@/components/HealthProposals';
 
 /** Whether the server keeps Health's history (2026-12-02): a card carries `since` or `snoozedUntil`, null or not. */
 export const hasHistory = (checks: readonly HealthCheck[]): boolean => checks.some((c) => 'since' in c || 'snoozedUntil' in c);
@@ -197,29 +199,34 @@ export function FoldRow({ kind, label, open, onToggle, children }: {
 /**
  * "Last night", at the top of Health: when the nightly ran and how long it took, what it did (real changes, counted),
  * what it left for you, and the full log -- Recent repairs, at the foot of the page. Plainly when it ran Safe repair
- * because the newest backup was too old for Fix everything, and when it has not run for over a day.
+ * because the newest backup was too old for Fix everything, and when it has not run for over a day. Since 2026-12-08 the
+ * changes it would not make on its own wait here for an OK (Proposals), even when there is no run to show.
  */
 export function LastNightStrip({ onShow }: { onShow: (id: string) => void }) {
   const rr = useRepairRun();
+  const { data: proposals } = useProposals();
   const night = lastNight(rr.runs);
-  if (!night) return null;
-  const missed = nightMissed(night);
-  const gated = backupGated(night);
-  const fix = night.find((r) => r.kind === 'autofix');
+  const strip = stripProposals(proposals);
+  const anyProposals = strip.pending.length + strip.decided.length > 0;
+  if (!night && !anyProposals) return null;
+  const missed = night ? nightMissed(night) : false;
+  const gated = night ? backupGated(night) : false;
+  const fix = night?.find((r) => r.kind === 'autofix');
   const fixRun = fix ? autofixOfRecord(fix) : null;
   const did = fixRun ? doneLines(fixRun.summary).shown.slice(0, 4).map((d) => d.text) : [];
-  const left = fixRun ? needsYouLines(fixRun.summary) : [];
+  // The proposals have their own block below, with their keys: not a line here too.
+  const left = fixRun ? needsYouLines(fixRun.summary).filter((n) => n.check !== 'proposals') : [];
   // The plain repair's own line, where it changed something; "Done" alone says nothing.
-  const plain = night.filter((r) => r.kind !== 'autofix').map((r) => recordLine(r)).filter((l) => l && l !== tr('Done'));
-  const failed = night.find((r) => r.status === 'failed' || r.status === 'interrupted');
+  const plain = (night ?? []).filter((r) => r.kind !== 'autofix').map((r) => recordLine(r)).filter((l) => l && l !== tr('Done'));
+  const failed = night?.find((r) => r.status === 'failed' || r.status === 'interrupted');
   const headline = fixRun ? autofixHeadline(fixRun) : null;
   return (
     <section data-last-night className="card grad-border full px-4 py-3.5" aria-labelledby="last-night-title">
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
         <h2 id="last-night-title" className="text-sm font-semibold text-fog-100">{tr('Last night')}</h2>
-        <a href="#repairs" data-last-night-log className="inline-flex min-h-6 items-center text-xs text-accent hover:underline pointer-coarse:min-h-10">{tr('Full run log')}{'\u00a0'}›</a>
+        {night && <a href="#repairs" data-last-night-log className="inline-flex min-h-6 items-center text-xs text-accent hover:underline pointer-coarse:min-h-10">{tr('Full run log')}{'\u00a0'}›</a>}
       </div>
-      <p className="mt-0.5 text-xs text-fog-400">{nightWhenText(night)}</p>
+      {night && <p className="mt-0.5 text-xs text-fog-400">{nightWhenText(night)}</p>}
       {missed && <p data-last-night-missed className="mt-2 text-sm text-amber-100">{tr('The nightly has not run for over a day.')}</p>}
       {gated && (
         <p data-last-night-gated className="mt-2 text-sm text-amber-100">
@@ -227,12 +234,13 @@ export function LastNightStrip({ onShow }: { onShow: (id: string) => void }) {
         </p>
       )}
       {failed && <p className="mt-2 text-sm text-red-200">{failed.status === 'failed' ? tr('The run failed. The server log has the details.') : tr('Interrupted by a restart')}</p>}
-      {(did.length > 0 || plain.length > 0) ? (
+      {night && ((did.length > 0 || plain.length > 0) ? (
         <ul className="mt-2 space-y-0.5 text-sm text-fog-200" data-last-night-did>
           {did.map((t) => <li key={t} dir="auto">{t}</li>)}
           {plain.map((t, i) => <li key={`p${i}`} dir="auto">{t}</li>)}
         </ul>
-      ) : !failed && <p className="mt-2 text-sm text-fog-300">{tr('It changed nothing.')}</p>}
+      ) : !failed && <p className="mt-2 text-sm text-fog-300">{tr('It changed nothing.')}</p>)}
+      <Proposals />
       {left.length > 0 && (
         <div className="mt-2" data-last-night-left>
           <p className="text-xs font-semibold text-amber-100">{headline?.text ?? tr('Left for you')}</p>
