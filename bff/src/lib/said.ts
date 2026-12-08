@@ -748,6 +748,16 @@ const EN = {
   'autofix.item.noRoom': ({ name }: { name: string }) => `Did not keep ${name}: the source limit is full`,
   'autofix.item.installFailed': ({ name }: { name: string }) => `${name} could not be installed`,
   'autofix.item.deleted': ({ title, n }: { title: string; n: number; seriesIds?: string[] }) => `Deleted ${n} chapter${s(n, '', 's')} of “${title}”`,
+  'autofix.item.proposed': ({ n }: { n: number }) => `Left ${n} change${s(n, '', 's')} that cannot be undone for your OK`,
+  // A repair proposal's own sentence (lib/repairProposals.ts): what approving it does, in one line.
+  'proposal.merge': ({ from, into }: { from: string; into: string }) => `Merge “${from}” into “${into}”: its chapters move over and “${from}” is removed`,
+  'proposal.renumber': ({ title, n }: { title: string; n: number }) =>
+    `Renumber “${title}”: new numbers for ${n} chapter${s(n, '', 's')}`,
+  'proposal.deleteTwice': ({ title, n }: { title: string; n: number }) =>
+    `Delete the later copy of ${n} chapter${s(n, '', 's')} saved twice in “${title}”; the complete copy stays`,
+  'proposal.deleteOdd': ({ title, n }: { title: string; n: number }) => `Delete ${n} chapter${s(n, '', 's')} with an impossible number from “${title}”`,
+  // The same, for an admin whose settings hide the series it names (18+).
+  'proposal.hidden': () => 'A change to a series your settings hide',
   // Why a part of the run was passed over: solver_down | engine_down | no_engine | time | stopped | installs.
   'autofix.item.skipped': ({ why }: { why: string }) => AUTOFIX_SKIPPED[why] ?? why,
 
@@ -790,6 +800,8 @@ const EN = {
   'autofix.needs.disk': ({ n }: { n: number }) => `${n} disk${s(n, '', 's')} or folder${s(n, '', 's')} ${s(n, 'needs', 'need')} a look`,
   'autofix.needs.trackers': ({ n }: { n: number }) => `${n} tracker connection${s(n, '', 's')} ${s(n, 'needs', 'need')} a look`,
   'autofix.needs.files': ({ n }: { n: number }) => `${n} chapter file${s(n, '', 's')} cannot be read`,
+  // 2026-12-08: what an unattended nightly left for an admin's OK instead of doing (lib/repairProposals.ts).
+  'autofix.needs.proposals': ({ n }: { n: number }) => `${n} change${s(n, '', 's')} that cannot be undone ${s(n, 'waits', 'wait')} for your OK`,
 
   // What clears by itself (summary.clears), with when where there is a time.
   'autofix.clears.cooldown': ({ name }: { name: string }) => `${name} is cooling down`,

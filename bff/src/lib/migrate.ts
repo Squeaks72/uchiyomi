@@ -2690,6 +2690,28 @@ CREATE TABLE IF NOT EXISTS db_errors (
 ALTER TABLE server_settings ADD COLUMN IF NOT EXISTS scan_last_result jsonb;
 ALTER TABLE server_settings ADD COLUMN IF NOT EXISTS scan_last_failure jsonb;
 ALTER TABLE server_settings ADD COLUMN IF NOT EXISTS health_alerts jsonb NOT NULL DEFAULT '{}'::jsonb;
+-- Repair proposals (2026-12-08, fork; lib/repairProposals.ts): what an unattended nightly Fix everything would have done
+-- that cannot be undone -- a merge, a delete, a renumber -- kept for an admin's one-tap approval instead of done. One row per
+-- action: the run that proposed it, the Health check and kind, the series/chapters it is about (targets, with target_key
+-- the dedupe key over kind + targets), a plain sentence, what it would do (details), and what became of it.
+CREATE TABLE IF NOT EXISTS repair_proposals (
+  id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  run_id      uuid,
+  check_id    text NOT NULL,
+  kind        text NOT NULL,
+  targets     jsonb NOT NULL DEFAULT '{}'::jsonb,
+  target_key  text NOT NULL,
+  summary     text NOT NULL,
+  details     jsonb NOT NULL DEFAULT '{}'::jsonb,
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  status      text NOT NULL DEFAULT 'pending',
+  decided_by  uuid REFERENCES users(id) ON DELETE SET NULL,
+  decided_at  timestamptz,
+  result      jsonb
+);
+CREATE INDEX IF NOT EXISTS repair_proposals_status ON repair_proposals (status, created_at DESC);
+CREATE INDEX IF NOT EXISTS repair_proposals_key ON repair_proposals (kind, target_key);
+CREATE UNIQUE INDEX IF NOT EXISTS repair_proposals_one_pending ON repair_proposals (kind, target_key) WHERE status = 'pending';
 `;
 
 // Serialises migrate() across processes. CREATE TABLE IF NOT EXISTS is not safe to run concurrently:
