@@ -2,8 +2,10 @@
 // yet is taken from. Pinned against the real updater, with files on disk:
 //
 //   - no order: the primary wins the tie, exactly as before the order existed;
+//   - the series' main source (its endorsed one) goes ahead of any order while it answers (rankSources, 2026-11-18:
+//     mainSourceFirst.test.ts), so the order decides among the others -- here, with the main source not answering;
 //   - an order: the higher-ranked source's copy is taken instead;
-//   - the scanlation group preferences still rank above it;
+//   - the scanlation group preferences still rank above it, the main source included;
 //   - a series' own order replaces the server's;
 //   - nothing already held is fetched again because of an order -- the half of #93 that was not taken;
 //   - the routes keep every id they are given, loaded or not (an order saved while the engine restarts must
@@ -36,6 +38,8 @@ const LIB = 'lib_srcorder';
 const PRIMARY = 'so-primary';
 /** A followed source, which an order can put first. */
 const FOLLOWER = 'so-follower';
+/** A second followed source, after FOLLOWER in the follow order: what an order is pinned against. */
+const THIRD = 'so-third';
 const S = (k: string) => `s_so_${k}`;
 const HELD = Buffer.from('the copy already on disk');
 const PIXEL = Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), Buffer.alloc(400, 7)]);
@@ -45,6 +49,8 @@ const ADMIN = 'so-admin';
 const asked: string[] = [];
 /** The group each source credits its copies to; none by default. */
 const groupOf = new Map<string, string>();
+/** Sources whose chapter list throws this run (did not answer): the main source among them is not put first. */
+const down = new Set<string>();
 
 function source(id: string) {
   return {
@@ -52,6 +58,7 @@ function source(id: string) {
     async search() { return []; },
     async getSeries(sid: string) { return { sourceId: sid, source: id, title: sid }; },
     async listChapters() {
+      if (down.has(id)) throw new Error(`${id} is down`);
       return [1, 2, 3, 4, 5].map((n) => ({
         number: n, title: `Chapter ${n}`, sourceId: `${id}-c${n}`, pages: 5,
         ...(groupOf.has(id) ? { scanlator: groupOf.get(id) } : {}),
@@ -72,12 +79,13 @@ let savedScanlatorPrefs: unknown = null;
 const file = (key: string, n: number) => join(ROOT, S(key), `Chapter ${n}.cbz`);
 
 /** A series added from PRIMARY, following FOLLOWER too, holding chapters 1..`held` as files and rows. */
-async function series(key: string, held = 4, own: string[] | null = null) {
+async function series(key: string, held = 4, own: string[] | null = null, third = false) {
   await q('DELETE FROM lib_series WHERE id = $1', [S(key)]);
   await q(`INSERT INTO lib_series (id, source, title, folder, books_count, library_id, source_id, source_series_id, auto_update, source_prefs)
            VALUES ($1,'T!so',$1,$1,$2,$3,$4,$5,true,$6::jsonb)`,
   [S(key), held, LIB, PRIMARY, `${PRIMARY}-1`, own ? JSON.stringify({ priority: own }) : null]);
   await q(`INSERT INTO series_sources (series_id, source_id, source_series_id) VALUES ($1,$2,$3)`, [S(key), FOLLOWER, `${FOLLOWER}-1`]);
+  if (third) await q(`INSERT INTO series_sources (series_id, source_id, source_series_id) VALUES ($1,$2,$3)`, [S(key), THIRD, `${THIRD}-1`]);
   rmSync(join(ROOT, S(key)), { recursive: true, force: true });
   mkdirSync(join(ROOT, S(key)), { recursive: true });
   for (let n = 1; n <= held; n++) {
@@ -102,6 +110,7 @@ before(async () => {
   await migrate();
   registerAdapter(source(PRIMARY) as any);
   registerAdapter(source(FOLLOWER) as any);
+  registerAdapter(source(THIRD) as any);
   await q(`INSERT INTO libraries (id, name, path) VALUES ($1,'SrcOrder',$1) ON CONFLICT (id) DO NOTHING`, [LIB]);
   savedScanlatorPrefs = (await q('SELECT scanlator_prefs FROM server_settings WHERE id = 1'))[0]?.scanlator_prefs ?? null;
   globalThis.fetch = (async () => new Response(PIXEL, { status: 200, headers: { 'content-type': 'image/png' } })) as typeof fetch;
@@ -111,10 +120,11 @@ beforeEach(async () => {
   if (!DSN) return;
   asked.length = 0;
   groupOf.clear();
+  down.clear();
   await order([]);
   await q('UPDATE server_settings SET scanlator_prefs = $1::jsonb WHERE id = 1', [JSON.stringify(savedScanlatorPrefs)]);
   // A cooldown left by one test would skip a listing in the next and pass "was not asked" for the wrong reason.
-  await q('DELETE FROM source_health WHERE source_id = ANY($1::text[])', [[PRIMARY, FOLLOWER]]);
+  await q('DELETE FROM source_health WHERE source_id = ANY($1::text[])', [[PRIMARY, FOLLOWER, THIRD]]);
 });
 
 after(async () => {
@@ -124,7 +134,7 @@ after(async () => {
   await order([]).catch(() => {});
   await q('UPDATE server_settings SET scanlator_prefs = $1::jsonb WHERE id = 1', [JSON.stringify(savedScanlatorPrefs)]).catch(() => {});
   await q('DELETE FROM lib_series WHERE library_id = $1', [LIB]).catch(() => {});
-  await q('DELETE FROM source_health WHERE source_id = ANY($1::text[])', [[PRIMARY, FOLLOWER]]).catch(() => {});
+  await q('DELETE FROM source_health WHERE source_id = ANY($1::text[])', [[PRIMARY, FOLLOWER, THIRD]]).catch(() => {});
   await q('DELETE FROM libraries WHERE id = $1', [LIB]).catch(() => {});
   await q('DELETE FROM users WHERE username = $1', [ADMIN]).catch(() => {});
 });
@@ -136,34 +146,49 @@ test('with no order, the source the series was added from wins the tie, as it al
   assert.deepEqual(asked, [`${PRIMARY}:5`]);
 });
 
-test('a new chapter comes from the higher-ranked source', { skip }, async () => {
+test('the main source goes ahead of an order while it answers', { skip }, async () => {
   await order([FOLLOWER]);
-  await series('ranked');
+  await series('main');
+  const r = await updateSeries(S('main'), 10);
+  // The main source is the endorsed one: a preferred source ahead of it downloaded the chapter that the endorse pass then
+  // downloaded again from the main one. Reintroduce by dropping `main` from rankSources in updateSeries' `chooseOpts`:
+  // FOLLOWER:5 is asked.
+  assert.deepEqual(asked, [`${PRIMARY}:5`]);
+  assert.equal(r.added, 1);
+});
+
+test('a new chapter comes from the higher-ranked source', { skip }, async () => {
+  // The main source does not answer, so the order decides between the two followers. Without it FOLLOWER (first in the
+  // follow order) would be asked.
+  down.add(PRIMARY);
+  await order([THIRD]);
+  await series('ranked', 4, null, true);
   const r = await updateSeries(S('ranked'), 10);
-  // Reintroduce by going back to the follow order alone in updateSeries' `chooseOpts`: PRIMARY:5 is asked.
-  assert.deepEqual(asked, [`${FOLLOWER}:5`]);
+  // Reintroduce by going back to the follow order alone in updateSeries' `chooseOpts`: FOLLOWER:5 is asked.
+  assert.deepEqual(asked, [`${THIRD}:5`]);
   assert.equal(r.added, 1);
 });
 
 test('the scanlation group preferences still rank above the source order', { skip }, async () => {
-  await order([FOLLOWER]);
-  groupOf.set(PRIMARY, 'Zzso Good Group');
-  groupOf.set(FOLLOWER, 'Zzso Other Group');
+  await order([PRIMARY]);
+  groupOf.set(PRIMARY, 'Zzso Other Group');
+  groupOf.set(FOLLOWER, 'Zzso Good Group');
   await q('UPDATE server_settings SET scanlator_prefs = $1::jsonb WHERE id = 1',
     [JSON.stringify({ priority: ['Zzso Good Group'], blocked: [], patienceDays: 0 })]);
   await series('groups');
   await updateSeries(S('groups'), 10);
-  // The order prefers FOLLOWER, the group ranking prefers PRIMARY's copy, and the group ranking decides.
-  // Reintroduce by moving sourceRank ahead of the group rank in lib/releases.ts `releaseOrder`: FOLLOWER:5.
-  assert.deepEqual(asked, [`${PRIMARY}:5`]);
+  // The order and the main-source rule both prefer PRIMARY, the group ranking prefers FOLLOWER's copy, and the group
+  // ranking decides. Reintroduce by moving sourceRank ahead of the group rank in lib/releases.ts `releaseOrder`: PRIMARY:5.
+  assert.deepEqual(asked, [`${FOLLOWER}:5`]);
 });
 
 test("a series' own order replaces the server's", { skip }, async () => {
+  down.add(PRIMARY);
   await order([FOLLOWER]);
-  await series('own', 4, [PRIMARY]);
+  await series('own', 4, [THIRD], true);
   await updateSeries(S('own'), 10);
   // Reintroduce by reading only the server's order (dropping `own` in effectiveSourcePriority): FOLLOWER:5.
-  assert.deepEqual(asked, [`${PRIMARY}:5`]);
+  assert.deepEqual(asked, [`${THIRD}:5`]);
 });
 
 test('nothing already held is fetched again because of an order', { skip }, async () => {

@@ -7,6 +7,7 @@
 // the series lists now -- before anything is written. POST /api/admin/series/:id/attach-source has no overlap gate, but it
 // asks the source what the pick is called: when that is not the series' title or one of its other names it says so
 // (`title_differs`), and only then does the footer offer Attach anyway, which sends `force`.
+import { sourceWithLang } from '@/lib/sourceLabel';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api, ApiError } from '@/lib/api';
@@ -44,7 +45,7 @@ function useDebounced<T>(value: T, ms: number) {
   return v;
 }
 
-export function MigrateSourceSheet({ id, title, attached, mainId, listed, onDone, onClose }: {
+export function MigrateSourceSheet({ id, title, attached, mainId, listed, colored = false, onDone, onClose }: {
   id: string;
   title: string;
   /** Source ids the series already uses (main first): marked in the rails, and the main decides which buttons show. */
@@ -52,6 +53,12 @@ export function MigrateSourceSheet({ id, title, attached, mainId, listed, onDone
   mainId: string | null;
   /** How many chapters the series lists now, for the comparison. */
   listed: number | null;
+  /**
+   * Pick the series' COLORED EDITION instead of a source to attach: any title on any source, the ones the series already follows included
+   * (the colored edition is its own entry, often on the same site as the original). The pick is saved as the edition's pointer, not as a
+   * followed source (PUT /api/admin/series/:id/colored-source).
+   */
+  colored?: boolean;
   /** The attach went through: the page refetches. */
   onDone: () => void;
   onClose: () => void;
@@ -92,7 +99,7 @@ export function MigrateSourceSheet({ id, title, attached, mainId, listed, onDone
   );
   const allIds = allSources.map((s) => s.id);
   // Sources the series already uses are left out until asked for: they are the ones it cannot gain a new entry from.
-  const fresh = allIds.filter((x) => !attached.includes(x));
+  const fresh = colored ? allIds : allIds.filter((x) => !attached.includes(x));
   const pickedIds = selected ?? (fresh.length ? fresh : allIds);
   const only = sourcesParam(selected ?? pickedIds, allIds);
   const toggleSource = (sid: string) => {
@@ -126,6 +133,17 @@ export function MigrateSourceSheet({ id, title, attached, mainId, listed, onDone
     setBusy(true);
     setRefusal(null);
     setDiffers(null);
+    if (colored) {
+      // The colored edition's own name is stored for display only (the attach route below is never sent one: it asks the source).
+      const shownName = pick.title;
+      try {
+        await api(`/api/admin/series/${encodeURIComponent(id)}/colored-source`, { method: 'PUT', json: { ref: { source: pick.source, sourceSeriesId: pick.sourceId, title: shownName } } });
+        toast(tr('Colored edition set'), 'success');
+        onDone();
+      } catch (e) { setRefusal(msgOf(e, tr('Could not set the colored edition'))); }
+      setBusy(false);
+      return;
+    }
     try {
       await api(`/api/admin/series/${encodeURIComponent(id)}/attach-source`, {
         json: { source: pick.source, sourceSeriesId: pick.sourceId, as, ...(as === 'main' ? { old: keepOld ? 'keep' : 'drop' } : {}), ...(force ? { force: true } : {}) },
@@ -140,6 +158,7 @@ export function MigrateSourceSheet({ id, title, attached, mainId, listed, onDone
   };
 
   const buttons = attachButtons(mainId);
+  // In colored mode nothing is 'attached' or 'main': every source's rail is a candidate, with no marker.
   const groups = data?.content ?? [];
   const delta = detail.data && listed != null ? detail.data.count - listed : null;
   const preview = matchPreview(detail.data);
@@ -150,31 +169,31 @@ export function MigrateSourceSheet({ id, title, attached, mainId, listed, onDone
         <Img src={pick.coverUrl ? sourceCover(pick.source, pick.coverUrl) : ''} alt="" fallbackSrc={pick.coverUrl || undefined} className="h-16 w-11 shrink-0 rounded" />
         <div className="min-w-0 flex-1">
           <p className="line-clamp-2 text-sm text-fog-100" dir="auto">{pick.title}</p>
-          {detail.data?.author && <p className="line-clamp-2 text-[11px] text-fog-400" dir="auto">{tr('by {author}', { author: detail.data.author })}</p>}
-          {preview.facts && <p className="truncate text-[11px] text-fog-500">{preview.facts}</p>}
-          <p className="truncate text-[11px] text-fog-400">
+          {detail.data?.author && <p className="line-clamp-2 text-xs text-fog-400" dir="auto">{tr('by {author}', { author: detail.data.author })}</p>}
+          {preview.facts && <p className="truncate text-xs text-fog-500">{preview.facts}</p>}
+          <p className="truncate text-xs text-fog-400">
             {pick.name}{detail.isFetching ? ` · ${tr('checking…')}` : detail.data ? ` · ${bookCountText(detail.data.count)}` : ''}
           </p>
           {delta != null && listed != null && (
-            <p className={`text-[11px] ${delta >= 0 ? 'text-emerald-400' : 'text-amber-400'}`}>
+            <p className={`text-xs ${delta >= 0 ? 'text-emerald-400' : 'text-amber-400'}`}>
               {tr('This series lists {n} now', { n: listed })}
             </p>
           )}
         </div>
       </div>
-      {preview.summary && <details key={`${pick.source}:${pick.sourceId}`} className="text-[11px] leading-relaxed text-fog-400">
+      {preview.summary && <details key={`${pick.source}:${pick.sourceId}`} className="text-xs leading-relaxed text-fog-400">
         <summary className="cursor-pointer text-accent">{tr('More')}</summary>
         <p className="max-h-32 overflow-y-auto" data-lenis-prevent>{preview.summary}</p>
       </details>}
-      {refusal && <p role="alert" className="text-[11px] leading-relaxed text-amber-300" data-migrate-refusal>{refusal}</p>}
+      {refusal && <p role="alert" className="text-xs leading-relaxed text-amber-300" data-migrate-refusal>{refusal}</p>}
       {differs && (
         <button type="button" onClick={() => act(differs, true)} disabled={busy} className="btn-key w-full" data-migrate-anyway>
           {tr('Attach anyway')}
         </button>
       )}
-      {buttons.main && mainId && (
-        <label className="flex items-center gap-2 text-[11px] text-fog-400">
-          <input type="checkbox" checked={keepOld} onChange={(e) => setKeepOld(e.target.checked)} className="accent-[rgb(var(--accent))]" />
+      {!colored && buttons.main && mainId && (
+        <label className="flex items-center gap-2 text-xs text-fog-400">
+          <input type="checkbox" checked={keepOld} onChange={(e) => setKeepOld(e.target.checked)} className="pointer-coarse:size-5 pointer-coarse:shrink-0 accent-[rgb(var(--accent))]" />
           {tr('Keep the current main source as a backup')}
         </label>
       )}
@@ -182,6 +201,11 @@ export function MigrateSourceSheet({ id, title, attached, mainId, listed, onDone
           "Cancel"), never spill out of a fixed-height key. */}
       <div className="flex gap-2">
         <button type="button" onClick={() => { setPick(null); setRefusal(null); setDiffers(null); }} disabled={busy} className={`btn-key ${GROW}`}>{tr('Cancel')}</button>
+        {colored ? (
+          <button type="button" onClick={() => act('follower')} disabled={busy} className={`btn-key btn-key-primary ${GROW}`} data-migrate-colored>
+            {busy ? tr('Working…') : tr('Use as the colored edition')}
+          </button>
+        ) : <>
         {buttons.follower && (
           <button type="button" onClick={() => act('follower')} disabled={busy} className={`btn-key ${GROW}`} data-migrate-follow>
             {tr('Add as extra source')}
@@ -190,24 +214,25 @@ export function MigrateSourceSheet({ id, title, attached, mainId, listed, onDone
         <button type="button" onClick={() => act('main')} disabled={busy} className={`btn-key btn-key-primary ${GROW}`} data-migrate-main>
           {busy ? tr('Working…') : buttons.follower ? tr('Move here') : tr('Use this source')}
         </button>
+        </>}
       </div>
     </div>
   ) : undefined;
 
   return (
-    <Sheet title={tr('Add or move source')} onClose={onClose} overBottomNav footer={footer}>
+    <Sheet title={colored ? tr('Colored edition') : tr('Add or move source')} onClose={onClose} overBottomNav footer={footer}>
       <div className="sticky top-0 z-10 -mx-4 mb-3 bg-ink-950/90 px-4 pb-2 pt-1 backdrop-blur-xs">
         <div className="flex items-center gap-2 rounded-xl border border-ink-700 bg-ink-900/60 px-3 py-2 focus-within:border-accent">
           <IcSearch aria-hidden width={17} height={17} className="text-fog-500" />
           <input ref={inputRef} value={term} onChange={(e) => setTerm(e.target.value)} placeholder={tr('Search sources…')} aria-label={tr('Search sources…')}
             autoCapitalize="none" autoComplete="off" enterKeyHint="search" className="w-full bg-transparent text-sm text-fog-50 outline-hidden focus-visible:outline-accent focus-visible:outline-offset-0 placeholder:text-fog-500" data-migrate-term />
-          {term && <button type="button" onClick={() => setTerm('')} className="text-fog-500" aria-label={tr('Clear')}><IcX aria-hidden width={15} height={15} /></button>}
+          {term && <button type="button" onClick={() => setTerm('')} className="text-fog-500 pointer-coarse:-my-2 pointer-coarse:-me-2 pointer-coarse:grid pointer-coarse:h-9 pointer-coarse:w-9 pointer-coarse:place-items-center" aria-label={tr('Clear')}><IcX aria-hidden width={15} height={15} /></button>}
         </div>
         {terms.length > 1 && (
           <div className="mt-1.5 flex flex-wrap gap-1.5">
             {terms.map((t) => (
               <button key={t} type="button" onClick={() => setTerm(t)} aria-pressed={t === term.trim()}
-                className={`chip max-w-full truncate text-[11px] ${t === term.trim() ? 'chip-active' : ''}`}>{t}</button>
+                className={`chip max-w-full truncate text-xs ${t === term.trim() ? 'chip-active' : ''}`}>{t}</button>
             ))}
           </div>
         )}
@@ -222,22 +247,22 @@ export function MigrateSourceSheet({ id, title, attached, mainId, listed, onDone
           </button>
           {choosing && (
             <div className="mt-2 rounded-xl border border-ink-700 bg-ink-900/40 p-2">
-              <div className="mb-1 flex gap-3 px-1 text-[11px]">
-                <button type="button" onClick={() => setSelected(allIds)} className="text-accent" data-migrate-sources-all>{tr('Select all')}</button>
-                <button type="button" onClick={() => setSelected([])} className="text-accent" data-migrate-sources-none>{tr('Select none')}</button>
+              <div className="mb-1 flex gap-3 px-1 text-xs">
+                <button type="button" onClick={() => setSelected(allIds)} className="text-accent pointer-coarse:px-1 pointer-coarse:py-2" data-migrate-sources-all>{tr('Select all')}</button>
+                <button type="button" onClick={() => setSelected([])} className="text-accent pointer-coarse:px-1 pointer-coarse:py-2" data-migrate-sources-none>{tr('Select none')}</button>
               </div>
               <div className="max-h-56 overflow-y-auto" data-lenis-prevent>
                 {allSources.map((s) => (
                   <label key={s.id} className="flex items-center gap-2 rounded-lg px-1 py-1.5 text-xs text-fog-200">
-                    <input type="checkbox" checked={pickedIds.includes(s.id)} onChange={() => toggleSource(s.id)} className="accent-[rgb(var(--accent))]" />
+                    <input type="checkbox" checked={pickedIds.includes(s.id)} onChange={() => toggleSource(s.id)} className="pointer-coarse:size-5 pointer-coarse:shrink-0 accent-[rgb(var(--accent))]" />
                     <SourceIcon id={s.id} name={s.name} size={16} />
-                    <span className="truncate">{s.name}{s.lang ? ` (${s.lang.toUpperCase()})` : ''}</span>
+                    <span className="truncate">{sourceWithLang(s.name, s.lang)}</span>
                     {attached.includes(s.id) && <Marker main={s.id === mainId} />}
                   </label>
                 ))}
               </div>
               {selected && selected.length === 0 && (
-                <p className="px-1 pt-1 text-[11px] text-amber-300">{tr('Pick at least one source to search them; searching all for now.')}</p>
+                <p className="px-1 pt-1 text-xs text-amber-300">{tr('Pick at least one source to search them; searching all for now.')}</p>
               )}
             </div>
           )}
@@ -270,7 +295,7 @@ export function MigrateSourceSheet({ id, title, attached, mainId, listed, onDone
             <div key={g.source}>
               <p className="mb-1.5 flex items-center gap-1.5 px-0.5 text-xs font-semibold text-fog-300">
                 <SourceIcon id={g.source} name={g.name} size={16} />
-                <span className="truncate">{g.name}{g.lang ? ` (${g.lang.toUpperCase()})` : ''}</span>
+                <span className="truncate">{sourceWithLang(g.name, g.lang)}</span>
                 {attached.includes(g.source) && <Marker main={g.source === mainId} />}
               </p>
               <SourceSearchPages source={g.source} query={debounced} initial={g.results}
@@ -287,7 +312,7 @@ export function MigrateSourceSheet({ id, title, attached, mainId, listed, onDone
                           className={`aspect-[2/3] w-24 rounded-lg border ${selected ? 'border-accent ring-2 ring-accent' : 'border-ink-700'}`} />
                         {selected && <span className="absolute end-1 top-1 grid size-5 place-items-center rounded-full bg-accent text-black"><IcCheck aria-hidden width={12} height={12} /></span>}
                       </span>
-                      <p className="mt-1 line-clamp-2 text-[11px] leading-tight text-fog-300" dir="auto">{r.title}</p>
+                      <p className="mt-1 line-clamp-2 text-xs leading-tight text-fog-300" dir="auto">{r.title}</p>
                     </button>
                   );
                 })}
@@ -304,6 +329,6 @@ export function MigrateSourceSheet({ id, title, attached, mainId, listed, onDone
 /** A source the series already uses, marked as a squared tag (no capsules for statuses: noPills.test.ts). */
 function Marker({ main }: { main: boolean }) {
   return main
-    ? <span className="shrink-0 rounded-[4px] border border-accent/40 px-1.5 text-[10px] leading-4 text-accent">{tr('main')}</span>
-    : <span className="shrink-0 rounded-[4px] border border-ink-700 px-1.5 text-[10px] leading-4 text-fog-300">{tr('attached')}</span>;
+    ? <span className="shrink-0 rounded-[4px] border border-accent/40 px-1.5 text-xs leading-4 text-accent">{tr('main')}</span>
+    : <span className="shrink-0 rounded-[4px] border border-ink-700 px-1.5 text-xs leading-4 text-fog-300">{tr('attached')}</span>;
 }

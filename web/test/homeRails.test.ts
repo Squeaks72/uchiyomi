@@ -25,7 +25,7 @@ test("the registry is the owner's order, one entry per rail Home draws", () => {
     'continue', 'forYou', 'because', 'newEpisodes', 'favorites', 'lists', 'pickUp', 'recentlyAdded', 'popular', 'gems', 'top10',
   ]);
   assert.deepEqual(HOME_RAILS.map((r) => r.label), [
-    'Keep reading', 'For you', 'Because you read…', 'New episodes', 'Your favorites', 'Your lists', 'Pick back up',
+    'Keep reading', 'For you', 'Because you read…', 'New in series you follow', 'Following', 'Your lists', 'Pick back up',
     'Recently added', 'Most popular in your library', 'Hidden gems', 'Top 10 in your library',
   ]);
   assert.equal(new Set(D).size, D.length, 'a key is in the registry twice');
@@ -107,7 +107,7 @@ test('Home draws its rails by key, in the reader\'s order, and a hidden rail ask
   assert.doesNotMatch(home.slice(home.indexOf('const rail ='), home.indexOf('return (\n    <PullToRefresh')), /<section className="pt-4"/,
     'one rail still says pt-4 for itself, wherever it is moved');
   // The key is on the greeting's line, beside the 18+ reveal.
-  assert.match(home, /<AdultToggle className="shrink-0" alsoWhen=\{adultFilter\} \/>\s*<HomeCustomize \/>/);
+  assert.match(home, /<HomeCustomize \/>/);
 });
 
 test('the Customize sheet: one place for rails, the Lists page still the one place for lists', () => {
@@ -130,7 +130,8 @@ test('the Customize sheet: one place for rails, the Lists page still the one pla
   assert.match(src, /q\.next = \{ v \};\s*if \(q\.busy\) return;/, 'a second change starts a second request beside the first');
   assert.match(src, /catch \{\s*q\.next = undefined;\s*setSettings\(\{ homeRails: q\.good \}\);\s*toast\(tr\('Could not save'\), 'error'\);/);
   // Reset stores nothing, the default.
-  assert.match(src, /onClick=\{\(\) => change\(orderRails\(null, HOME_RAIL_KEYS\)\)\} disabled=\{plain\}/);
+  assert.match(src, /const reset = \(\) => \{\s*change\(orderRails\(null, HOME_RAIL_KEYS\)\);/);
+  assert.match(src, /onClick=\{reset\} disabled=\{plain\}/);
 });
 
 test('the account keeps homeRails: the settings PUT stores any key a newer client writes', () => {

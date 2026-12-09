@@ -18,7 +18,9 @@
 // archive read while it is still being unpacked has no entry table yet, and a failure is stamped for good.
 import { join } from 'path';
 import { stat } from 'fs/promises';
-import { q, pool } from './db';
+import { q } from './db';
+import { tryJobLock } from './jobLock';
+import { waitQuiet } from './quietGate';
 import { fingerprintChapter } from './fingerprint';
 import { LIBRARY_ROOT, onUnprintedFiles } from './library';
 import { catalogRootUnavailable } from './catalogRootGuard';
@@ -118,15 +120,9 @@ export async function fingerprintOne(b: Row, o: { skipYoung?: boolean } = {}): P
  * passes' (scheduledPass), see fingerprintOne.
  */
 export async function runFingerprintBackfill(opts: { max?: number; skipYoung?: boolean } = {}): Promise<FingerprintProgress> {
-  const client = await pool.connect();
-  let held = false;
-  try {
-    const got = await client.query<{ ok: boolean }>('SELECT pg_try_advisory_lock($1) AS ok', [FP_LOCK]);
-    held = !!got.rows[0]?.ok;
-    if (!held) return fpState; // someone else is on it
-  } finally {
-    if (!held) client.release();
-  }
+  // On the job-lock connection, not a pooled one held for the whole pass (lib/jobLock.ts).
+  const release = await tryJobLock(FP_LOCK);
+  if (!release) return fpState; // someone else is on it
 
   fpState.running = true;
   fpState.startedAt = Date.now();
@@ -154,6 +150,8 @@ export async function runFingerprintBackfill(opts: { max?: number; skipYoung?: b
     // every batch again -- a pass that never ends.
     let after = '';
     for (;;) {
+      // Give way to the backup, a repair or a full sweep between batches, and carry on after (lib/quietGate.ts).
+      if (!(await waitQuiet({ onPause: (why) => console.log(`[fingerprint] paused while the ${why} runs`) }))) break;
       const batch = await q<Row>(
         `SELECT id, root, file FROM lib_books WHERE fp_at IS NULL AND pruned_at IS NULL AND id > $2
             AND COALESCE(root, $3) <> ALL($4::text[]) ORDER BY id LIMIT $1`,
@@ -179,8 +177,7 @@ export async function runFingerprintBackfill(opts: { max?: number; skipYoung?: b
     fpState.running = false;
     fpState.finishedAt = Date.now();
     fpState.ms = fpState.finishedAt - (fpState.startedAt ?? fpState.finishedAt);
-    await client.query('SELECT pg_advisory_unlock($1)', [FP_LOCK]).catch(() => {});
-    client.release();
+    await release();
     if (fpState.done || fpState.failed || fpState.young) {
       console.log(
         `[fingerprint] ${fpState.done} fingerprinted, ${fpState.failed} unreadable, ${fpState.ms}ms`

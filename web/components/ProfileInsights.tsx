@@ -68,16 +68,16 @@ function Card({ id, title, span = '', children }: { id: string; title: string; s
 }
 
 const Sub = ({ children }: { children: React.ReactNode }) => (
-  <p className="mb-1.5 text-[11px] uppercase tracking-widest text-fog-500">{children}</p>
+  <p className="mb-1.5 text-xs uppercase tracking-widest text-fog-500">{children}</p>
 );
 
 /** The Studio's squared tile: a figure, what it is, and a line under it. */
 function Tile({ label, value, hint }: { label: string; value: string | number; hint?: string }) {
   return (
     <div className="min-w-0 rounded-xl border border-ink-700/70 bg-ink-850/50 px-2.5 py-2">
-      <p className="truncate text-[10px] text-fog-500">{label}</p>
+      <p className="truncate text-xs text-fog-500">{label}</p>
       <p className="truncate font-display text-base font-semibold tabular-nums text-fog-100">{value}</p>
-      {hint && <p className="truncate text-[10px] text-fog-500">{hint}</p>}
+      {hint && <p className="truncate text-xs text-fog-500">{hint}</p>}
     </div>
   );
 }
@@ -140,7 +140,7 @@ function Mix({ data }: { data: InsightsPayload }) {
       <div role="group" aria-label={tr('Genre and source mix')} className="-mt-1 mb-3 flex gap-1.5">
         {(['genre', 'source'] as const).map((k, i) => (
           <button key={k} type="button" onClick={() => setBy(k)} aria-pressed={by === k}
-            className={`chip text-[11px] ${by === k ? 'border-accent/50 text-accent' : 'text-fog-400'}`}>
+            className={`chip text-xs ${by === k ? 'border-accent/50 text-accent' : 'text-fog-400'}`}>
             {tr(MIX_BY[i])}
           </button>
         ))}
@@ -148,7 +148,7 @@ function Mix({ data }: { data: InsightsPayload }) {
       {rows.length === 0 ? <p className="py-3 text-xs text-fog-500">{tr('Nothing finished this month yet.')}</p> : (
         <>
           <Bars wideHint max={100} items={rows.map((r) => ({ label: r.label, value: r.share, hint: `${r.share}% · ${pts(r.deltaPts)}` }))} />
-          <p className="mt-2 text-[11px] text-fog-500">
+          <p className="mt-2 text-xs text-fog-500">
             {tr('Each one’s share of this month’s chapters, and the change in points since last month.')}
             {by === 'genre' ? ` ${tr('A chapter counts toward every genre of its series.')}` : ''}
           </p>
@@ -177,7 +177,7 @@ function Funnel({ data, now }: { data: InsightsPayload; now: number }) {
           : f.dropPct != null ? tr('You usually stop around chapter {n}, about {pct}% of the way in.', { n: f.dropMedian, pct: f.dropPct })
             : tr('You usually stop around chapter {n}.', { n: f.dropMedian })}
       </p>
-      <p className="mt-1 text-[11px] text-fog-500">{tr('Dropped: chapters left, and nothing read in two months.')}</p>
+      <p className="mt-1 text-xs text-fog-500">{tr('Dropped: chapters left, and nothing read in two months.')}</p>
     </Card>
   );
 }

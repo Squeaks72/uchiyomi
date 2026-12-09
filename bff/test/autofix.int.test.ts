@@ -539,7 +539,10 @@ test('Fix everything: one run over a library with something wrong on every card'
     // v0.72.0. Reintroduce by leaving the Chapter files card out of summarise: the end reads no line for it.
     const checks: string[] = run.summary.needsYou.map((n: any) => n.check);
     assert.ok(checks.includes('files'), `the unreadable file is Needs you: ${checks.join(', ')}`);
-    const LAST = new Set(['files', 'disk', 'trackers']);
+    // 2026-12-02: and the operator's cards Health round 2 added (backups, the database's disk, jobs, alerts...), named by
+    // the stray loop after them.
+    const { EXTRA_CHECKS } = await import('../src/lib/healthKit');
+    const LAST = new Set<string>(['files', 'disk', 'trackers', ...EXTRA_CHECKS]);
     const first = checks.findIndex((c) => LAST.has(c));
     assert.ok(checks.slice(first).every((c) => LAST.has(c)), `after what a person decides: ${checks.join(', ')}`);
     const files = run.summary.needsYou.find((n: any) => n.check === 'files');
@@ -974,7 +977,9 @@ test('the nightly runs Fix everything when Settings chose it, and the safe repai
   const tick = src.slice(src.indexOf('SELECT repair_enabled, nightly_mode FROM server_settings'), src.indexOf('setRepairNext(Date.now() + next)'));
   assert.ok(tick.length > 0, 'the tick reads the nightly choice with the switch, every time');
   assert.match(tick, /nightly_mode === 'autofix'[\s\S]*startAutofix\(null, \{ origin: 'nightly'/, 'and starts Fix everything, as nobody, when it is chosen');
-  assert.match(tick, /runRepair\(app\.log\)/, 'the safe repair otherwise, as before');
+  // 2026-12-02: with the backup gate's reason when the safe repair runs in place of Fix everything (healthRound2.int.test.ts).
+  assert.match(tick, /runRepair\(app\.log, gate \? \{ gate \} : \{\}\)/, 'the safe repair otherwise, as before');
+  assert.match(tick, /nightly_mode === 'autofix' && !gate/, 'Fix everything only when the backup gate let it through');
   assert.ok(tick.indexOf("repair_enabled === false") < tick.indexOf("nightly_mode === 'autofix'"), 'the nightly switch still turns either off');
 });
 
@@ -987,7 +992,9 @@ test('a nightly Fix everything runs the repair steps it does not drive itself (v
   const { readFileSync } = await import('node:fs');
   const { REPAIR_STEPS } = await import('../src/lib/repair');
   const { AUTOFIX_REPAIR_STEPS, AFTER_NIGHTLY_AUTOFIX } = await import('../src/lib/autofix');
-  assert.deepEqual([...AFTER_NIGHTLY_AUTOFIX], ['groups', 'names', 'directions', 'details']);
+  // The fork's run drives the group upgrades, borrowed names and reading directions itself (autofix.ts chapters()), so
+  // after a nightly Fix everything only the details are left -- not those three a second time.
+  assert.deepEqual([...AFTER_NIGHTLY_AUTOFIX], ['details']);
   const auto = readFileSync(join(__dirname, '..', 'src', 'lib', 'autofix.ts'), 'utf8');
   const driven = [...auto.matchAll(/repairForAutofix\([^,]+,\s*\{\s*only:\s*\[([^\]]*)\]/g)]
     .flatMap((m) => [...m[1].matchAll(/'([a-z]+)'/g)].map((x) => x[1]));
@@ -995,6 +1002,6 @@ test('a nightly Fix everything runs the repair steps it does not drive itself (v
   assert.deepEqual([...AUTOFIX_REPAIR_STEPS, ...AFTER_NIGHTLY_AUTOFIX].sort(), [...REPAIR_STEPS].sort(), 'between them, every step');
   const src = readFileSync(join(__dirname, '..', 'src', 'server.ts'), 'utf8');
   const tick = src.slice(src.indexOf('SELECT repair_enabled, nightly_mode FROM server_settings'), src.indexOf('setRepairNext(Date.now() + next)'));
-  assert.match(tick, /await autofixSettled\(\);\s*(\/\/[^\n]*\n\s*)*const rest = runRepair\(app\.log, \{ only: \[\.\.\.AFTER_NIGHTLY_AUTOFIX\] \}\);\s*if \(rest\) await rest;/,
+  assert.match(tick, /await autofixSettled\(\);\s*(\/\/[^\n]*\n\s*)*const rest = runRepair\(app\.log, \{ only: \[\.\.\.AFTER_NIGHTLY_AUTOFIX\] \}\);\s*const restResult[^\n]*rest \? await rest/,
     'after the nightly Fix everything settles, the rest of the repair runs');
 });

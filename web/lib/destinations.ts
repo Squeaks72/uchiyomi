@@ -26,7 +26,7 @@ const LABELS = keys(
   // The settings pages by their old tab's name, and what was the Tasks tab.
   'Settings', 'Tasks',
   // Pages and cards people ask for by name, besides the consoles' pages and settings (generated below).
-  'Cloudflare solver', 'Version', 'Import a list', 'Rescan everything',
+  'Cloudflare helper', 'Version', 'Import a list', 'Rescan everything',
   // The profile's cards.
   'Badges', 'Reading studio', 'Weekly goal', 'Progress tracking',
   'External readers (OPDS)', 'API tokens', 'Change password', 'Two-factor authentication', 'Active sessions',
@@ -71,7 +71,7 @@ const PAGES: readonly Destination[] = [
   { key: 'admin-tasks', label: 'Tasks', where: ADMIN_MAINTENANCE, href: '/admin/?tab=maintenance&section=tasks', admin: true,
     keywords: ['jobs', 'scheduled', 'run now'] },
   // Health's cards, by the check they show (`check-<id>`, app/admin/page.tsx Health).
-  { key: 'solver', label: 'Cloudflare solver', where: ADMIN_HEALTH, href: '/admin/?tab=health&section=check-solver', admin: true,
+  { key: 'solver', label: 'Cloudflare helper', where: ADMIN_HEALTH, href: '/admin/?tab=health&section=check-solver', admin: true,
     keywords: ['flaresolverr', 'byparr', 'trawl', 'captcha', 'cloudflare'] },
   { key: 'version', label: 'Version', where: ADMIN_HEALTH, href: '/admin/?tab=health&section=check-update', admin: true,
     keywords: ['update', 'upgrade', 'release', 'changelog', 'about'] },

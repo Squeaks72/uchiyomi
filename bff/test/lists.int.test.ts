@@ -239,6 +239,33 @@ test('a smart list holds what its search finds: no hand edits, no turning into a
   assert.equal(capped.items.length, 1);
 });
 
+test('a list saved from several libraries holds any of them, as the Library asked (fork multi-select, 2026-12-08)', { skip }, async () => {
+  // The Library's Library filter picks several libraries (web/lib/librarySelection.ts) and Save as list stores them as one
+  // comma-separated `lib`. Reintroduce the single id (`libraryId is "lib_lst_a,lib_lst_b"`): the list is empty.
+  const both = await create('lst-owner', { name: 'Lst Two libraries', query: { v: 1, genres: [GENRE], lib: `${LIB_A},${LIB_B}`, sort: 'az' } });
+  const owner = await call('lst-owner', 'GET', `/api/collections/${both.id}`);
+  assert.deepEqual(idsOf(owner), ['s_lst_a1', 's_lst_a2', 's_lst_b1'], 'not the two libraries, and only them');
+  assert.equal(owner.json().total, 3);
+  // Paged, it still counts all of them.
+  const page = (await call('lst-owner', 'GET', `/api/collections/${both.id}?limit=1`)).json();
+  assert.equal(page.items.length, 1);
+  assert.equal(page.total, 3);
+  // Still each viewer's own view: a member granted only A sees A's, never B's because the list names B.
+  await call('lst-owner', 'PATCH', `/api/collections/${both.id}`, { shared: true });
+  assert.deepEqual(idsOf(await call('lst-lib', 'GET', `/api/collections/${both.id}`)), ['s_lst_a1', 's_lst_a2']);
+  // A list saved with one library, as every list before the multi-select was, reads as it did.
+  const one = await create('lst-owner', { name: 'Lst One library', query: { v: 1, genres: [GENRE], lib: LIB_B, sort: 'az' } });
+  assert.deepEqual(idsOf(await call('lst-owner', 'GET', `/api/collections/${one.id}`)), ['s_lst_b1']);
+  // The search the Library itself sends for a pick of several: any of them, with the right total and pages.
+  const { content } = await import('../src/lib/backend');
+  const { SYSTEM_CTX } = await import('../src/lib/visibility');
+  const cond = { allOf: [{ anyOf: [LIB_A, LIB_X].map((value) => ({ libraryId: { operator: 'is', value } })) }, { genre: { operator: 'is', value: GENRE } }] };
+  const first = await content.searchSeries(SYSTEM_CTX, { condition: cond }, 0, 2, 'metadata.titleSort,asc');
+  const second = await content.searchSeries(SYSTEM_CTX, { condition: cond }, 1, 2, 'metadata.titleSort,asc');
+  assert.equal(first.totalElements, 3);
+  assert.deepEqual([...first.content, ...second.content].map((s: any) => s.id).sort(), ['s_lst_a1', 's_lst_a2', 's_lst_x1']);
+});
+
 test('GET /api/collections without a scope is what it always was', { skip }, async () => {
   await create('lst-owner', { name: 'Lst Smart hidden', query: { v: 1, sort: 'az' } });
   const picks = await create('lst-owner', { name: 'Lst Raw count' });
@@ -250,7 +277,8 @@ test('GET /api/collections without a scope is what it always was', { skip }, asy
   assert.ok(rows.every((r) => !r.name.includes('Smart hidden') && !r.name.includes('Someone else')), JSON.stringify(rows.map((r) => r.name)));
   const raw = rows.find((r) => r.id === picks.id);
   assert.equal(Number(raw.item_count), 1, 'the stored count, an 18+ title in it included, as before');
-  assert.deepEqual(Object.keys(raw).sort(), ['accent', 'id', 'item_count', 'name', 'sort_order']);
+  // Plus the fork's `description` (the owner's note on the list, collections.description), added to every list shape.
+  assert.deepEqual(Object.keys(raw).sort(), ['accent', 'description', 'id', 'item_count', 'name', 'sort_order']);
 });
 
 test("a list's card gets its first covers: the viewer's own view, in the list's order, four at most", { skip }, async () => {

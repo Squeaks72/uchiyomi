@@ -9,9 +9,9 @@
 //
 // That duplication is the measure of the risk. Per-library access does not get to become a 24th copy: it is
 // one more clause on `visible()`, and every caller inherits it because they all go through here.
+import { chosenVersion } from './bookVersionsRead';
 import { q, one } from './db';
 import { noticeBook } from './noticeChapters';
-import { genresByIdOf } from './autoDetailsSql';
 
 export interface ViewCtx {
   /** Only trusted background code receives SYSTEM_CTX. Authentication never creates this capability. */
@@ -102,7 +102,7 @@ export function visible(alias: string, ctx: ViewCtx, p: Params): string {
       (SELECT l2.age_rating FROM libraries l2 WHERE l2.id = ${alias}.library_id))`;
     // Unrated stays visible on purpose. Treating NULL as adults-only would empty most libraries the first
     // time anyone set a cap, and a parent would reasonably read that as the app being broken.
-    // ⚠️ Nothing lifts the cap but the rating itself. "Always show" (`series_overrides.adult_exempt`) is a shelf
+    // ⚠️ Nothing lifts the cap but the rating itself. "Always show" (`series_overrides.adult_exempt`, since removed) was a shelf
     // switch, read by `browsable()` only: it decides what the 18+ switch tidies away, never who may open a
     // series, and an admin who wants a capped account to read one title rates that title lower. PR #130 let it
     // lift the cap here too; that part was left out of v0.50.0. Reintroduce by OR-ing the flag in: "a capped
@@ -298,43 +298,15 @@ export function browsable(alias: string, ctx: ViewCtx, p: Params): string {
   // interpolate the result into queries whose parameter arrays are hand-written, so a bound parameter would
   // emit a `$N` nothing ever binds -- and `q()` would either throw or, worse, collide with the caller's own
   // $1. ADULT_RATING is a code constant, never user input, so interpolating it is safe.
-  // "Always show" (`series_overrides.adult_exempt`) is one series' explicit answer, and it outranks every
-  // 18+ rule below -- its library's rating, its own rating and its genres alike. It is display only: `base`
-  // above is `visible()`, so an account whose age cap is below the series' rating still never lists it.
-  const exempt = `COALESCE((SELECT o_ex0.adult_exempt FROM series_overrides o_ex0 WHERE o_ex0.series_id = ${alias}.id), false)`;
-  const parts = [base, `(${exempt} OR NOT EXISTS (
-    SELECT 1 FROM libraries l_ad WHERE l_ad.id = ${alias}.library_id AND l_ad.age_rating >= ${ADULT_RATING}))`];
-  // The SERIES' own rating, as `visible()` resolves it (admin override, then what the scan read). Only the
-  // library's rating was consulted above, so rating a single series 18+ in an ordinary library did nothing to
-  // any listing: it stayed on Home's Continue Reading, in Library and in every rail while "Show 18+" was off.
-  parts.push(`(${exempt} OR COALESCE(
-    (SELECT o_ar.age_rating FROM series_overrides o_ar WHERE o_ar.series_id = ${alias}.id),
-    ${alias}.age_rating, 0) < ${ADULT_RATING})`);
-  // Genres the admin has named as adult, READ HERE, IN SQL, from server_settings -- never interpolated. This
-  // function cannot bind (see above), and an admin-entered list is not a code constant, so the list stays
-  // in the database and the query only names the column. That also makes the rule hold for EVERY context
-  // that hides 18+, including one built without the lists (the notification digest's), and folds case once,
-  // with `lower(btrim())` on both sides, the same fold the genre overview applies. The first branch is
-  // uncorrelated, so Postgres evaluates it once per query: with no genre configured, no row pays for the rest.
-  // An admin override of a series' genres wins over what the scan read, as the age rating does in `visible()`,
-  // and an `adult_exempt` override lets one series through. The genres are the ones the series SHOWS
-  // (lib/autoDetailsSql.ts): since v0.73.0 that includes genres the server filled in for a series with none of its
-  // own, so a series whose filled-in genres name an adult genre is hidden like one that was scanned with it.
-  // Reintroduce by reading the override and the scan alone: "filled-in genres are judged by the 18+ filter" in
-  // autoDetails.int.test.ts lists the series while Show 18+ is off.
-  parts.push(`(
-    NOT EXISTS (SELECT 1 FROM server_settings s_ad
-                 WHERE s_ad.id = 1 AND jsonb_typeof(s_ad.adult_genres) = 'array' AND jsonb_array_length(s_ad.adult_genres) > 0)
-    OR NOT (
-      EXISTS (
-        SELECT 1 FROM unnest(${genresByIdOf(alias)}) AS g_ad
-        WHERE lower(btrim(g_ad)) IN (
-          SELECT lower(btrim(x_ad)) FROM server_settings s2_ad, jsonb_array_elements_text(s2_ad.adult_genres) AS x_ad
-           WHERE s2_ad.id = 1 AND jsonb_typeof(s2_ad.adult_genres) = 'array')
-      )
-      AND NOT ${exempt}
-    )
-  )`);
+  // A series that is IN the library is judged by its library alone: the library is curated and filed by the
+  // admin, so its rating is the one answer to "is this 18+?". The series' own rating and its genres are NOT
+  // consulted here -- a title's genres decide nothing once it has been filed (an ecchi-tagged series in a
+  // general library was vanishing from the library while "Show 18+" was off). Those per-title signals still
+  // judge what is not yet in the library: Discover's sources and search results (`sourceBrowsableFor`).
+  // No per-series override: to show a series while Show 18+ is off, file it in a library that is not rated 18+.
+  // (`series_overrides.adult_exempt` is no longer read; the column is left in place.)
+  const parts = [base, `NOT EXISTS (
+    SELECT 1 FROM libraries l_ad WHERE l_ad.id = ${alias}.library_id AND l_ad.age_rating >= ${ADULT_RATING})`];
   return parts.join(' AND ');
 }
 
@@ -492,7 +464,9 @@ export function adultFilterConfigured(ctx: ViewCtx): boolean {
 export function sourceBrowsableFor(src: { id?: string; isNsfw?: boolean } | null | undefined, ctx: ViewCtx): boolean {
   if (!sourceAllowedFor(src, ctx.maxAgeRating)) return false;
   if (!ctx.hideAdultLibraries) return true;
-  if (src?.isNsfw || sourceRatedAdult(src)) return false;
+  // Not `isNsfw` (2026-11-18): most general aggregators declare themselves NSFW for hosting some adult titles, and hiding every one left
+  // almost nothing to search. Their results are judged one by one instead (lib/adultResults.ts); only a source rated adult goes whole.
+  if (sourceRatedAdult(src)) return false;
   // Rated Adult only by the admin even though its extension does not say so, as this request read the list. The list is
   // lowercased on the way in, so the comparison is too.
   return !(src?.id && (ctx.adultSources ?? []).includes(String(src.id).toLowerCase()));
@@ -525,13 +499,6 @@ export async function viewCtxFor(
   // Through the server's switch too (#406), for the callers that decide without a request's query: OPDS's own
   // Show 18+, /api/adult-filter's question.
   const hideAdultLibraries = !!opts?.hideAdult && adultHiding;
-  // Komga mode has its own libraries and its own restrictions, enforced by Komga. Do not pretend to enforce
-  // a model this backend does not have. Only an EXPLICIT 'komga' takes this branch: with `!== 'owned'` an
-  // unset or misspelled variable handed every account an unrestricted context on the path that governs page
-  // bytes and OPDS downloads. Fail closed, into the restricted model below.
-  if (process.env.LIBRARY_BACKEND === 'komga') {
-    return { userId, libraryIds: null, maxAgeRating: null, hideAdultLibraries: false, adultGenres: [], adultSources: [] };
-  }
   // Loaded even for an admin: the 18+ switch is a surfacing preference everyone has, not a restriction
   // only capped accounts carry, and an admin is exactly who turns it on to tidy their own home screen.
   const { genres: adultGenres, sources: adultSources } = hideAdultLibraries
@@ -583,10 +550,10 @@ export async function viewCtxFor(
  * the two: "no such chapter" and "not yours" should look identical from outside. The page count and series come along
  * for OPDS page streaming, which records where a reader got to (routes/opds.ts).
  */
-export async function visibleBookFile(bookId: string, ctx: ViewCtx): Promise<{ file: string; root: string; pages: number; series_id: string } | null> {
+export async function visibleBookFile(bookId: string, ctx: ViewCtx, opts: { canonical?: boolean } = {}): Promise<{ file: string; root: string; pages: number; series_id: string; version?: string } | null> {
   const p = new Params();
   const id = p.add(bookId);
-  return (await one<{ file: string; root: string; pages: number; series_id: string }>(
+  const row = (await one<{ file: string; root: string; pages: number; series_id: string }>(
     `SELECT b.file, b.root, b.pages, b.series_id FROM lib_books b
        JOIN lib_series s ON s.id = b.series_id
       WHERE b.id = ${id} AND ${visible('s', ctx, p)}
@@ -594,6 +561,13 @@ export async function visibleBookFile(bookId: string, ctx: ViewCtx): Promise<{ f
         AND NOT ${noticeBook('b.id')}`,
     p.values as any[],
   )) ?? null;
+  if (!row) return null;
+  // The source this account chose for the series (lib/bookVersions.ts): its copy of this chapter, when one is kept. Every
+  // page, file and thumbnail route resolves a chapter here, so the choice reaches the reader, OPDS and Mihon at once.
+  // `version` names the copy, for the caches that are keyed by chapter and would otherwise hand back the endorsed pages.
+  // `canonical`: the caller makes something shared from the file (a series cover), which must never be made from one account's copy.
+  const chosen = opts.canonical ? null : await chosenVersion(ctx.userId, bookId);
+  return chosen ? { ...row, file: chosen.file, root: chosen.root, pages: chosen.pages || row.pages, version: chosen.sourceId } : row;
 }
 
 /** The same question for a series id: may this viewer see it at all? */

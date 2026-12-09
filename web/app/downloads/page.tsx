@@ -114,7 +114,7 @@ export default function DownloadsPage() {
             <div className="h-1.5 overflow-hidden rounded-[2px] bg-ink-700">
               <div className="h-full bg-accent" style={{ width: `${Math.min(100, (usage.usage / usage.quota) * 100)}%` }} />
             </div>
-            <p className="mt-1 text-[11px] text-fog-500">{tr('{used} of {total} device storage used', { used: bytes(usage.usage), total: bytes(usage.quota) })}</p>
+            <p className="mt-1 text-xs text-fog-500">{tr('{used} of {total} device storage used', { used: bytes(usage.usage), total: bytes(usage.quota) })}</p>
           </div>
         )}
       </header>
@@ -134,7 +134,10 @@ export default function DownloadsPage() {
             ? tr('Tap the download icon on any chapter — or turn on Keep favorites offline under Profile → Settings → Downloads — to read offline. Perfect for flights and commutes.')
             : tr('Nothing is saved on this device, and there is no connection to fetch anything with. Reconnect and download a chapter to read it here.')}
           cta={/* no cta offline: it points at the library, which is built entirely from the server */
-            online ? { href: '/library', label: tr('Browse library') } : undefined} />
+            online ? { href: '/library', label: tr('Browse library') } : undefined}>
+          {/* The switch the sentence above names is one tap away rather than a path to remember. */}
+          <Link href="/profile/?tab=Settings&section=downloads" className="btn-key text-sm">{tr('Open Settings')}</Link>
+        </EmptyState>
       ) : (
         // One card per series, side by side on a wide screen (.board), each with its cover. Every chapter is ONE link to
         // the reader: the browser walk counts them and clicks one by its address offline (e2e/run.mjs).

@@ -206,8 +206,10 @@ test('the Library tile shows the line under its title, and nothing without one',
   const popular = seen(tile(sortValue(rated(), 'popular')));
   assert.match(popular, /Walk Tale<\/p><p data-sort-value="popularity" title="312K on AniList" class="[^"]*text-fog-500[^"]*"><svg [^>]*aria-hidden="true"[^>]*>[\s\S]*?<\/svg><span class="min-w-0 truncate">312K readers<\/span><\/p>/);
   const score = tile(sortValue(rated(), 'score'));
-  assert.match(score, /Walk Tale<\/p><p data-sort-value="score" title="84% on AniList" class="[^"]*"><svg [^>]*role="img" aria-label="AniList score"[^>]*>[\s\S]*?<\/svg><span class="min-w-0 truncate">84<\/span><\/p>/,
-    'the score has no star, or the star does not name it');
+  // 2026-12-02: AniList's mark is a boxed "AL", not a star -- stars are the reader's own rating.
+  assert.match(score, /Walk Tale<\/p><p data-sort-value="score" title="84% on AniList" class="[^"]*"><span role="img" aria-label="AniList score" data-anilist-mark[^>]*>AL<\/span><span class="min-w-0 truncate">84<\/span><\/p>/,
+    'the score has no AniList mark, or the mark does not name it');
+  assert.doesNotMatch(/<p data-sort-value="score"[\s\S]*?<\/p>/.exec(score)?.[0] ?? '', /<svg/, 'AniList\'s score is drawn as a star again');
   // The reader's own stars and the words-only kinds: no icon, and no hover repeating the line.
   assert.match(tile(sortValue(rated(), 'rating')), /Walk Tale<\/p><p data-sort-value="rating" class="[^"]*"><span class="min-w-0 truncate">★ 4\/5<\/span><\/p>/);
   // A plain string is still a line, for a rail's own fact.
@@ -217,7 +219,7 @@ test('the Library tile shows the line under its title, and nothing without one',
   assert.doesNotMatch(tile(null), /data-sort-value/, 'an empty line');
   // Home's card takes the same kind of line.
   const card = (note?: Note) => mounted(createElement(SeriesCard, { series: rated(), note }));
-  assert.match(card(sortValue(rated(), 'score')), /Walk Tale\s*<\/p><p data-card-note="score" title="84% on AniList" class="[^"]*"><svg [^>]*role="img" aria-label="AniList score"[^>]*>[\s\S]*?<\/svg><span class="min-w-0 truncate">84<\/span><\/p>/);
+  assert.match(card(sortValue(rated(), 'score')), /Walk Tale\s*<\/p><p data-card-note="score" title="84% on AniList" class="[^"]*"><span role="img" aria-label="AniList score" data-anilist-mark[^>]*>AL<\/span><span class="min-w-0 truncate">84<\/span><\/p>/);
   assert.match(card('84% on AniList'), /Walk Tale\s*<\/p><p data-card-note="true" class="[^"]*"><span class="min-w-0 truncate">84% on AniList<\/span><\/p>/);
   assert.doesNotMatch(card(''), /data-card-note/);
   // And the Library hands each tile its order's value.
@@ -230,7 +232,7 @@ test('Home: "Most popular in your library" after Recently added, saying AniList\
   // Home would hold a title over nothing, or a skeleton that never fills -- "the rail shows without a list" fails.
   const home = code(read('app/page.tsx'));
   const rail = slice(home, "case 'popular':", '</section>');
-  assert.match(rail, /<SectionTitle action=\{<Link href="\/library\?sort=popular" className="text-xs text-accent">\{tr\('See all'\)\}<\/Link>\}>\{tr\('Most popular in your library'\)\}<\/SectionTitle>/,
+  assert.match(rail, /<SectionTitle action=\{<Link href="\/library\?sort=popular" className="text-xs text-accent pointer-coarse:-my-3 pointer-coarse:py-3 pointer-coarse:ps-3">\{tr\('See all'\)\}<\/Link>\}>\{tr\('Most popular in your library'\)\}<\/SectionTitle>/,
     'See all does not open the Library sorted by popularity, as New episodes and Recently added open theirs');
   assert.match(rail, /\{data!\.popular!\.map\(\(s\) => <SeriesCard key=\{s\.id\} series=\{s\} note=\{sortValue\(s, 'score'\)\} \/>\)\}/,
     'the cards are not the other rails\' SeriesCard, or do not say AniList\'s score');

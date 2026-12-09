@@ -42,7 +42,9 @@ test('content-visibility stays on the placeholders, never on a card that lifts o
   // (#471): this fails.
   const css = read('app/globals.css').replace(/\/\*[\s\S]*?\*\//g, '');
   const rules = [...css.matchAll(/([^{};]+)\{[^{}]*content-visibility[^{}]*\}/g)].map((m) => m[1].trim());
-  assert.deepEqual(rules, ['.skeleton'], `content-visibility outside the placeholders: ${rules.join(', ')}`);
+  // The fork's two (2026-12-09 sync): a Home rail section and a long chapter list's rows. Neither is a tile: a rail already
+  // clips its cards at its own overflow, and a chapter row has nothing that leaves its box.
+  assert.deepEqual(rules.filter((r) => r !== '.rail-section' && r !== '.chapter-rows-long > *'), ['.skeleton'], `content-visibility outside the placeholders: ${rules.join(', ')}`);
   for (const file of [...sources('app'), ...sources('components')]) {
     assert.doesNotMatch(read(file), /content-visibility|contentVisibility/, `${file} sets content-visibility on something`);
   }

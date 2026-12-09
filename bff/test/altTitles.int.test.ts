@@ -360,7 +360,11 @@ test('borrowed chapter names come from a donor whose own page calls the work by 
   const r = await borrowNamesFor(S('b'), { force: true });
   // Reintroduce by passing no names into PrimaryFacts (borrowNames.ts): the donor reads title_differs, no_donor.
   assert.equal(r.donor, ALT, JSON.stringify(r));
-  assert.equal(r.named, 8);
+  // The eight held chapters on their rows, and the four only listed (9-12) in the overlay (fork, 2026-11-11:
+  // series_borrowed_names) -- never a held number twice.
+  assert.equal(r.named, 12);
+  const overlay = await q('SELECT number::float8 AS n FROM series_borrowed_names WHERE series_id = $1 ORDER BY number', [S('b')]);
+  assert.deepEqual(overlay.map((x: any) => Number(x.n)), [9, 10, 11, 12], 'a held chapter was named in the listing overlay too');
 });
 
 test('the fill scan searches under the other names, exactly', { skip }, async () => {

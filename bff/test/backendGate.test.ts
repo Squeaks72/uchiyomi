@@ -40,17 +40,19 @@ test('the scheduled check and the nightly repair start on an install that never 
   // The gate itself: both blocks in server.ts are `if (OWNED)`, and OWNED is true with the variable unset.
   const server = readFileSync(join(SRC, 'server.ts'), 'utf8');
   const sweep = server.indexOf('runSweep({ maxNew: 5 }');
-  const repair = server.indexOf('runRepair(app.log)');
+  const repair = server.indexOf('runRepair(app.log, gate ? { gate } : {})');
   assert.ok(sweep > 0 && repair > 0, 'the sweep or repair tick moved; update this test');
   // The gate is the `if (` that opens the block holding the call's own `tick`.
   const openerOf = (at: number) => {
     const head = server.slice(0, at);
-    const i = head.lastIndexOf('const tick = async');
-    const gate = head.slice(0, i).lastIndexOf('if (');
+    // The block's own opener is the last `if (` at main()'s indent before the tick: helpers declared inside the block (the repair
+    // hour's timer) carry deeper-indented ifs of their own.
+    const i = Math.max(head.lastIndexOf('const tick = async'), head.lastIndexOf('async function tick'));
+    const gate = head.slice(0, i).lastIndexOf('\n  if (') + 3;
     return head.slice(gate, head.indexOf(')', gate) + 1);
   };
   assert.equal(openerOf(sweep), 'if (OWNED)', `the sweep is gated by ${openerOf(sweep)}`);
   assert.equal(openerOf(repair), 'if (OWNED)', `the repair is gated by ${openerOf(repair)}`);
   const backend = readFileSync(join(SRC, 'lib', 'backend.ts'), 'utf8');
-  assert.match(backend, /export const OWNED = process\.env\.LIBRARY_BACKEND !== 'komga';/);
+  assert.match(backend, /export const OWNED = true;/, 'the backend is the owned library, whatever LIBRARY_BACKEND says');
 });

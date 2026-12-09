@@ -39,19 +39,22 @@
  *   The record is a row of repair_runs, kind `autofix` -- no new table -- with the summary and the log as said codes
  *   (lib/said.ts `autofix.*`), which the web words: never English from the server.
  */
+import { fileState } from './extraCopies';
 import { randomUUID } from 'node:crypto';
 import type { FastifyRequest } from 'fastify';
 import { q, one } from './db';
 import { runtime } from './runtime';
 import { logAudit } from './audit';
-import { say, saidOf, type Part, type Said } from './said';
+import { notifyAdmins } from './push';
+import { say, saidOf, own, type Part, type Said } from './said';
 import { SYSTEM_CTX, visibleToAll, type ViewCtx } from './visibility';
 import { beginRun, endRun, stopRequested, type RunCard } from './downloadJobs';
 import { repairState, repairForAutofix, REPAIR_STEPS, type AutofixDrive, type RepairCurrent, type RepairResult, type RepairStep } from './repair';
 import { findRunning, findRunSettled, findState, startFind, stopFind, FIND_BUSY_WAIT_MS, type FindResult } from './findSources';
 import { persistScan, DL_ROOT } from './library';
 import { updateSeries, runsInside } from './updater';
-import { renumberRunning, folderBusy } from './numbering';
+import { renumberRunning, folderBusy, planFor } from './numbering';
+import type { RenumberMode } from './postingOrder';
 import { getSource, isSwAdapterId, SW_PREFIX } from './sources';
 import { mangadexLangOf } from './sources/mangadexLangs';
 import { solverPing, solverUrl } from './sources/flaresolverr';
@@ -73,7 +76,7 @@ import { switchMainSource } from './mainSource';
 import { carries, standingOf, standingRows, standingsOf, EXTENSION_OFF, EXTENSION_OFF_BY, type StandingRow } from './sourceStanding';
 import { currentFailures } from './sourceEvidence';
 import {
-  runHealthChecks, sourceTrouble, frozenSeries, duplicateSeries, savedTwiceGroups, impossibleLimit, gapsAnswered, plausibleNumbers,
+  runHealthChecks, recheckCheck, sourceTrouble, frozenSeries, duplicateSeries, savedTwiceGroups, impossibleLimit, gapsAnswered, plausibleNumbers,
   type HealthCheck, type HealthItem, type HealthReport, type StoredGaps,
 } from './health';
 import { gapsOf, splitAtFloor } from './fill';
@@ -92,6 +95,12 @@ import { normGroup } from './releases';
 import type { RunOrigin } from './repairRuns';
 import { clearRunDigest, pruneRuns } from './repairRuns';
 import { wantQuiet } from './finishDownloads';
+import {
+  propose, expireProposals, claimProposal, unclaimProposal, settleProposal, dismissProposal, pendingIds, getProposal,
+  type ProposalKind, type ProposalRow, type ProposalTargets,
+} from './repairProposals';
+import { alertProposals } from './healthAlerts';
+import { englishOf } from './said';
 
 // ── the shapes on the wire (SP/v491/V0550-API.md §1) ──────────────────────────────────────────────────────────────
 
@@ -99,22 +108,24 @@ export const PHASES = ['preflight', 'scan', 'solver', 'sources', 'duplicates', '
 export type AutofixPhase = (typeof PHASES)[number];
 
 /**
- * The repair steps a run drives itself: `count` (the files phase), `solver` (its own phase) and the three chapters()
- * runs. Every `repairForAutofix(..., { only })` below names steps from this list.
+ * The repair steps a run drives itself: `count` (the files phase), `solver` (its own phase) and the chapters() run --
+ * failures, short and gaps, and (the fork's own fix, before upstream's v0.60.1) the opt-in group upgrades, borrowed
+ * names and reading directions, so a Fix everything pressed by hand does them too. Every `repairForAutofix(..., { only })`
+ * below names steps from this list, and only those: a step driven here and also listed in AFTER_NIGHTLY_AUTOFIX ran
+ * twice a night.
  */
-export const AUTOFIX_REPAIR_STEPS: readonly RepairStep[] = ['count', 'solver', 'failures', 'short', 'gaps'];
+export const AUTOFIX_REPAIR_STEPS: readonly RepairStep[] = ['count', 'solver', 'failures', 'short', 'gaps', 'groups', 'names', 'directions'];
 /**
- * ...and the rest -- the opt-in group upgrades and borrowed names, and learning reading directions -- which a NIGHTLY
- * Fix everything runs after it as a plain repair (server.ts). The plain nightly runs all eight; an install whose nightly
- * was Fix everything never ran these three at all (v0.60.1, found in Squeaks72's fork). Reintroduce by dropping the
- * follow-up from server.ts's repair tick: "a nightly Fix everything runs the repair steps it does not drive itself" in
- * autofix.int.test.ts fails.
+ * ...and the rest -- since v0.73.0 the missing details -- which a NIGHTLY Fix everything runs after it as a plain
+ * repair (server.ts). An install whose nightly was Fix everything once never ran the steps a run did not drive
+ * (v0.60.1). Reintroduce by dropping the follow-up from server.ts's repair tick: "a nightly Fix everything runs the
+ * repair steps it does not drive itself" in autofix.int.test.ts fails.
  */
 export const AFTER_NIGHTLY_AUTOFIX: readonly RepairStep[] = REPAIR_STEPS.filter((s) => !AUTOFIX_REPAIR_STEPS.includes(s));
 
 export type DoneKind = 'replaced' | 'retired' | 'tested' | 'unblocked' | 'linked' | 'merged' | 'renumbered' | 'fetched' | 'refetched'
   | 'shortFixed' | 'shortConfirmed' | 'failuresCleared' | 'installed' | 'uninstalled' | 'deletedTwice' | 'deletedOdd' | 'scanned'
-  | 'resumedRenumber' | 'solverReset' | 'engineConnected';
+  | 'resumedRenumber' | 'solverReset' | 'engineConnected' | 'groupsUpgraded' | 'named' | 'directions';
 export type NeedsYouAction = { kind: 'open'; href: string } | { kind: 'health'; check: string } | { kind: 'settings'; key: string };
 export type AutofixStatus = 'running' | 'done' | 'stopped' | 'failed' | 'interrupted';
 
@@ -249,6 +260,13 @@ interface Run {
    */
   restingAtEnd: Map<string, string | null>;
   limitedRows: Map<string, number>;
+  /**
+   * 2026-12-08 (lib/repairProposals.ts): the unattended nightly PROPOSES what cannot be undone -- merges, renumbers,
+   * deletes -- instead of doing it; a run a person started does it (they are the approval). `proposals`: the pending
+   * rows this run left (new ones and ones it found again), for the summary's Needs you and the morning push.
+   */
+  propose: boolean;
+  proposals: Set<string>;
 }
 
 let active: Run | null = null;
@@ -322,6 +340,7 @@ export function startAutofix(
     stop: false, card, log: o.log, budget: { left: AUTOFIX_SEARCHES }, engine: 'none', solver: 'none', timeUp: false,
     counts: {}, items: {}, counted: 0, replacedNames: [], replacing: [], keptPkgs: [], removedPkgs: [], installs: 0, installed: [], tried: [], noRoom: [], lines: [],
     finished: new Set(), cut: new Set(), numberingBusy: 0, restingAtEnd: new Map(), limitedRows: new Map(),
+    propose: (o.origin ?? (by ? 'manual' : 'nightly')) === 'nightly', proposals: new Set(),
   };
   active = a;
   // The audit line is written when the run ends, long after the request: its IP and user agent are taken now.
@@ -377,7 +396,7 @@ function drive(a: Run): AutofixDrive {
       a.repairCur = cur;
       const words: Partial<Record<RepairStep, Part>> = {
         count: say('autofix.now.scanning'), failures: say('autofix.now.failures'), short: say('autofix.now.short'), gaps: say('autofix.now.gaps'),
-        solver: say('autofix.now.solver'),
+        solver: say('autofix.now.solver'), groups: say('autofix.now.groups'), names: say('autofix.now.names'), directions: say('autofix.now.directions'),
       };
       const p = step ? words[step] : null;
       a.current = p ? { said: saidOf(p) } : a.current;
@@ -389,6 +408,8 @@ function drive(a: Run): AutofixDrive {
 async function runAll(a: Run, from?: FastifyRequest): Promise<void> {
   let status: AutofixStatus = 'done';
   await recordStart(a);
+  // Proposals no one decided on in PROPOSAL_DAYS turn stale first: this run proposes again what still applies.
+  if (a.propose) await expireProposals().catch(() => 0);
   const steps: Record<Exclude<AutofixPhase, 'recheck'>, (a: Run) => Promise<void>> = {
     preflight, scan, solver, sources, duplicates, numbering, chapters, extensions, files,
   };
@@ -427,6 +448,7 @@ async function runAll(a: Run, from?: FastifyRequest): Promise<void> {
     status = 'failed';
     console.warn(`[autofix] the run failed: ${(e as Error)?.message || e}`);
   } finally {
+    if (a.proposals.size) note(a, say('autofix.item.proposed', { n: a.proposals.size }));
     const summary = report ? summarise(a, report) : null;
     a.card.done = PHASES.length;
     a.current = null;
@@ -439,9 +461,24 @@ async function runAll(a: Run, from?: FastifyRequest): Promise<void> {
         done: Object.fromEntries(Object.entries(a.counts).filter(([, n]) => n)),
         installed: a.keptPkgs.map((p) => p.name), removed: a.removedPkgs,
         green: summary?.green ?? false, needsYou: summary?.needsYou.map((n) => n.check) ?? [],
+        ...(a.proposals.size ? { proposals: [...a.proposals] } : {}),
       },
       req: from,
     }).catch(() => {});
+    // The nightly has nobody watching it: a run that ends with something only a person can fix says so, by count alone
+    // (a push body can land on a lock screen, and a series name could be 18+).
+    // What waits for an OK has a push of its own (the 'nightly' tag, lib/healthAlerts.ts alertProposals): counted here
+    // apart from the cards, so one change is never told twice.
+    const cards = summary?.needsYou.filter((x) => x.check !== PROPOSALS_CHECK) ?? [];
+    if (a.origin === 'nightly' && a.proposals.size) void alertProposals(a.proposals.size).catch(() => {});
+    if (a.origin === 'nightly' && cards.length) {
+      const n = cards.length;
+      void notifyAdmins(
+        n === 1 ? 'Fix everything left 1 card for you' : `Fix everything left ${n} cards for you`,
+        'The nightly run is done. Open Health to see what needs a decision.',
+        '/admin/?tab=Health', 'autofix',
+      ).catch(() => {});
+    }
     if (active === a) active = null;
     runtime.autofixing = false;
     scheduleHealthSummaryRefresh();
@@ -947,33 +984,64 @@ async function mergeCopies(a: Run, ids: readonly string[]): Promise<void> {
       continue;
     }
     if (await mergeRefusal(other.id, keep.id)) continue;
-    // `runtime.repairing` keeps a sweep out, but a bulk deletion may already own either folder. Claim the same shared
-    // writer lock as routes/Rescan so Autofix never moves book ownership while that worker is unlinking a chapter.
-    const live = await q<{ id: string; folder: string }>(
-      'SELECT id, folder FROM lib_series WHERE id = ANY($1::text[])', [[other.id, keep.id]],
-    );
-    const fromNow = live.find((r) => r.id === other.id);
-    const intoNow = live.find((r) => r.id === keep.id);
-    const claim = fromNow && intoNow
-      ? claimWriterFolders([fromNow.folder, intoNow.folder], folderBusy,
-        () => runsInside(other.id) > 0 || runsInside(keep.id) > 0)
-      : null;
-    if (!claim) continue;
-    try {
-      // Each chapter both had, kept once (v0.57.0, lib/extraCopies.ts): the run holds both folders, as the route does.
-      const r = await mergeSeries(other.id, keep.id, { keepOnce: { userId: a.by, via: 'autofix', runId: a.id } });
-      await logAudit('series.merge', {
-        userId: a.by, detail: { from: other.id, fromTitle: other.title, into: keep.id, intoTitle: keep.title, ...r, via: 'autofix', runId: a.id },
-      });
-      did(a, 'merged', 1, say('autofix.item.merged', { from: other.title, into: keep.title, seriesIds: [other.id, keep.id] }));
-    } catch (e) {
-      // Another BFF can win after the optimistic health check. The transaction's locked recheck makes that a clean
-      // refusal, not a half-merge or a failed Autofix run.
-      if (!(e instanceof MergeConflictError)) throw e;
-    } finally {
-      claim.release();
+    // The unattended nightly asks first (lib/repairProposals.ts): a merge is not undone. Reintroduce by merging here:
+    // "the nightly proposes a merge and does not merge" in repairProposals.int.test.ts finds the copy merged away.
+    if (a.propose) {
+      await proposeAction(a, 'duplicates', 'merge', { from: other.id, into: keep.id },
+        say('proposal.merge', { from: other.title, into: keep.title }), { fromTitle: other.title, intoTitle: keep.title, chapters: other.books });
+      continue;
     }
+    const r = await mergePair({ userId: a.by, runId: a.id }, other, keep);
+    if (r === 'merged') did(a, 'merged', 1, say('autofix.item.merged', { from: other.title, into: keep.title, seriesIds: [other.id, keep.id] }));
   }
+}
+
+/** Who an irreversible action is done for: the run's admin (null: nobody pressed), the run, and the proposal approved. */
+interface ActCtx { userId: string | null; runId: string | null; proposalId?: string }
+const audited = (c: ActCtx) => ({ ...(c.runId ? { runId: c.runId } : {}), ...(c.proposalId ? { proposalId: c.proposalId } : {}) });
+
+/**
+ * Merge `other` into `keep`, holding both folders: what a manual run does for a pair, and what an approved proposal does
+ * (applyProposal) -- one path. `busy` when a download or a deletion owns either folder, `refused` when the merge's own
+ * locked recheck said no.
+ */
+async function mergePair(c: ActCtx, other: Pick<Copy, 'id' | 'title'>, keep: Pick<Copy, 'id' | 'title'>): Promise<'merged' | 'busy' | 'refused'> {
+  // `runtime.repairing` keeps a sweep out, but a bulk deletion may already own either folder. Claim the same shared
+  // writer lock as routes/Rescan so Autofix never moves book ownership while that worker is unlinking a chapter.
+  const live = await q<{ id: string; folder: string }>(
+    'SELECT id, folder FROM lib_series WHERE id = ANY($1::text[])', [[other.id, keep.id]],
+  );
+  const fromNow = live.find((r) => r.id === other.id);
+  const intoNow = live.find((r) => r.id === keep.id);
+  const claim = fromNow && intoNow
+    ? claimWriterFolders([fromNow.folder, intoNow.folder], folderBusy,
+      () => runsInside(other.id) > 0 || runsInside(keep.id) > 0)
+    : null;
+  if (!claim) return 'busy';
+  try {
+    // Each chapter both had, kept once (v0.57.0, lib/extraCopies.ts): the run holds both folders, as the route does.
+    const r = await mergeSeries(other.id, keep.id, { keepOnce: { userId: c.userId, via: 'autofix', ...(c.runId ? { runId: c.runId } : {}) } });
+    await logAudit('series.merge', {
+      userId: c.userId, detail: { from: other.id, fromTitle: other.title, into: keep.id, intoTitle: keep.title, ...r, via: 'autofix', ...audited(c) },
+    });
+    return 'merged';
+  } catch (e) {
+    // Another BFF can win after the optimistic health check. The transaction's locked recheck makes that a clean
+    // refusal, not a half-merge or a failed Autofix run.
+    if (!(e instanceof MergeConflictError)) throw e;
+    return 'refused';
+  } finally {
+    claim.release();
+  }
+}
+
+/**
+ * Leave an irreversible action for an admin's OK (lib/repairProposals.ts), as the unattended nightly does in place of it.
+ * Its sentence is kept in English (the row's `summary`, for API clients) and as a code the web words (`details.said`).
+ */
+async function proposeAction(a: Run, check: string, kind: ProposalKind, targets: ProposalTargets, p: Part, details: Record<string, unknown> = {}): Promise<void> {
+  const r = await propose({ runId: a.id, check, kind, targets, summary: englishOf(saidOf(p)) ?? p.text, details: { ...details, said: saidOf(p) } });
+  if (r) a.proposals.add(r.id);
 }
 
 // ── 6. numbering ────────────────────────────────────────────────────────────────────────────────────────────────
@@ -984,8 +1052,8 @@ async function mergeCopies(a: Run, ids: readonly string[]): Promise<void> {
  * one (updateSeries `confirmRenumber: 'clean'`). Any other plan waits for the admin, and so does a hint: Needs you.
  */
 async function numbering(a: Run): Promise<void> {
-  const rows = await q<{ id: string; title: string; folder: string }>(
-    `SELECT s.id, s.title, s.folder FROM lib_series s
+  const rows = await q<{ id: string; title: string; folder: string; mode: RenumberMode }>(
+    `SELECT s.id, s.title, s.folder, s.numbering_pending AS mode FROM lib_series s
       WHERE s.numbering_pending IS NOT NULL AND s.renumber_plan IS NULL AND ${visibleToAll('s')} ORDER BY s.title`).catch(() => []);
   if (!rows.length) return;
   await held(async () => {
@@ -994,11 +1062,31 @@ async function numbering(a: Run): Promise<void> {
       // A download or a check inside it: not judged now, so neither applied nor a person's -- the next run's.
       if (folderBusy(s.folder) || runsInside(s.id) > 0) { a.numberingBusy++; continue; }
       now(a, say('autofix.now.renumbering'), { title: s.title, seriesIds: [s.id], done: i, of: rows.length });
+      // The unattended nightly asks first (lib/repairProposals.ts): only a plan clean NOW is proposed -- the same rule
+      // as the apply -- and the apply builds it again and refuses one that changed (applyProposal). Reintroduce by
+      // renumbering here: "the nightly proposes a clean renumber and renames nothing" in repairProposals.int.test.ts.
+      if (a.propose) {
+        const plan = await planFor(s.id, s.mode).catch(() => null);
+        if (plan?.plan.clean) {
+          const n = plan.plan.moves.filter((m) => m.via !== 'none').length;
+          await proposeAction(a, 'numbering', 'renumber', { seriesId: s.id }, say('proposal.renumber', { title: s.title, n }),
+            { title: s.title, mode: s.mode, moves: n, plan: planPrint(plan.plan) });
+        } else note(a, say('autofix.item.notRenumbered', { title: s.title, seriesIds: [s.id] }));
+        continue;
+      }
       const r = await updateSeries(s.id, 0, { confirmRenumber: 'clean' }).catch(() => null);
       if (r?.renumber?.state === 'applied') did(a, 'renumbered', 1, say('autofix.item.renumbered', { title: s.title, seriesIds: [s.id] }));
       else note(a, say('autofix.item.notRenumbered', { title: s.title, seriesIds: [s.id] }));
     }
   });
+}
+
+/** A plan's fingerprint: every move, as from → to and its file. Two plans that would do the same thing print the same. */
+function planPrint(plan: { moves: Array<{ bookId: string; from: number; to: number; file: string; via: string }>; parked: Array<{ bookId: string; to: number }> }): string {
+  return JSON.stringify([
+    plan.moves.map((m) => [m.bookId, m.from, m.to, m.file, m.via]).sort(),
+    plan.parked.map((m) => [m.bookId, m.to]).sort(),
+  ]);
 }
 
 // ── 7. chapters ─────────────────────────────────────────────────────────────────────────────────────────────────
@@ -1015,9 +1103,13 @@ async function chapters(a: Run): Promise<void> {
   // fetched or hunted through it (repair.ts AutofixDrive.resting). Reintroduce by driving without it: "a 429 failure is
   // not retried by the run" in autofix.int.test.ts finds its row reset and the site asked.
   const rest = await restingSources();
-  const r: RepairResult = await held(() => repairForAutofix(a.log, { only: ['failures', 'short', 'gaps'], userId: a.by },
+  const r: RepairResult = await held(() => repairForAutofix(a.log,
+    { only: ['failures', 'short', 'gaps', 'groups', 'names', 'directions'], userId: a.by },
     { ...drive(a), resting: (id) => rest.has(id) }));
   a.repairCur = null;
+  did(a, 'groupsUpgraded', r.groups.replaced);
+  did(a, 'named', r.names.named);
+  did(a, 'directions', r.directions.learned);
   did(a, 'failuresCleared', r.failures.reset);
   did(a, 'refetched', r.failures.retried?.added ?? 0);
   did(a, 'shortFixed', r.short.replaced);
@@ -1350,63 +1442,129 @@ async function settle(a: Run, inst: Installed, missed: string[] = []): Promise<v
  * delete's own guards hold (libraryAdmin.ts deleteChapterFiles: the download folder only, never a bookmarked chapter).
  * Then the chapters with an impossible number, the same way. What is skipped is Needs you.
  */
+/**
+ * True only when every one of these rows is a live, whole chapter whose file is on the disk NOW. The database columns alone
+ * (pages, missing_pages, pruned_at) can be stale -- an unmounted or failed disk, a cleanup in flight -- and deleting the later
+ * copy on that word could remove the only real file, so the file itself is looked at (the same fileState the held-twice path uses).
+ */
+async function wholeOnDisk(ids: string[]): Promise<boolean> {
+  if (!ids.length) return false;
+  const rows = await q<{ id: string; root: string | null; file: string; pages: number; missing: number[] | null; pruned: boolean }>(
+    'SELECT id, root, file, pages, missing_pages AS missing, pruned_at IS NOT NULL AS pruned FROM lib_books WHERE id = ANY($1::text[])', [ids]).catch(() => []);
+  if (rows.length !== ids.length) return false;
+  for (const r of rows) {
+    if (r.pruned || r.pages <= 0 || (r.missing?.length ?? 0) > 0 || !r.root) return false;
+    const st = await fileState({ id: r.id, seriesId: '', root: r.root, file: r.file, number: 0, partial: false, pages: r.pages });
+    if (st.kind !== 'present' || st.size <= 0) return false;
+  }
+  return true;
+}
+
+type TwiceSeries = Awaited<ReturnType<typeof savedTwiceGroups>>[number];
+
+/**
+ * The later copies one series' saved-twice groups may lose, and the earlier copies that must stay whole for it: only
+ * where the kept copy is complete -- every file of the earlier group counted, whole, on the disk now, and at least as long
+ * as the later group -- and the later copy is in the download folder. What the files phase deletes, and what an approved
+ * proposal checks again before it deletes (applyProposal).
+ */
+async function twiceCandidates(series: TwiceSeries): Promise<Array<{ later: string[]; earlier: string[] }>> {
+  const out: Array<{ later: string[]; earlier: string[] }> = [];
+  for (const g of series.groups) {
+    const facts = new Map((await q<{ id: string; pages: number; missing: number[] | null; root: string | null; pruned: boolean }>(
+      'SELECT id, pages, missing_pages AS missing, root, pruned_at IS NOT NULL AS pruned FROM lib_books WHERE id = ANY($1::text[])',
+      [[...g.earlier, ...g.later].map((b) => b.id)]).catch(() => [])).map((r) => [r.id, r]));
+    const earlier = g.earlier.map((b) => facts.get(b.id));
+    const later = g.later.map((b) => facts.get(b.id));
+    if (earlier.some((b) => !b || b.pruned || b.pages <= 0 || (b.missing?.length ?? 0) > 0)) continue;
+    if (later.some((b) => !b || b.root !== DL_ROOT)) continue;
+    const kept = earlier.reduce((n, b) => n + (b?.pages ?? 0), 0);
+    const gone = later.reduce((n, b) => n + (b?.pages ?? 0), 0);
+    // Reintroduce by dropping it: "a later copy is deleted only when the kept copy is complete" in autofix.int.test.ts
+    // deletes the longer later copy.
+    if (kept < gone) continue;
+    if (!(await wholeOnDisk(g.earlier.map((b) => b.id)))) continue;
+    out.push({ later: g.later.map((b) => b.id), earlier: g.earlier.map((b) => b.id) });
+  }
+  return out;
+}
+
+/**
+ * Delete these later copies, holding the series' folder, once the earlier copies they depend on are looked at again:
+ * the manual run's path and an approved proposal's. The number deleted, or `busy` when a run or a deletion owns the folder.
+ */
+async function deleteTwice(c: ActCtx, seriesId: string, ids: string[], earlierIds: string[]): Promise<number | 'busy'> {
+  const row = await getSeriesRow(seriesId);
+  const claim = row && !row.deleted_at && !row.merged_into
+    ? claimWriterFolders([row.folder], folderBusy, () => runsInside(seriesId) > 0) : null;
+  if (!claim) return 'busy';
+  try {
+    // The folder is ours now: look once more, so a cleanup that ran between the first look and the claim cannot have
+    // taken the copy this delete depends on.
+    if (!(await wholeOnDisk([...new Set(earlierIds)]))) return 0;
+    const r = await deleteChapterFiles(seriesId, ids, { userId: c.userId, via: 'autofix', ...audited(c) });
+    return 'applied' in r ? r.applied : 0;
+  } finally { claim.release(); }
+}
+
+/** A series' chapters past its impossible-number limit, never one at a number an admin hid (#240). Null: no limit. */
+async function oddBooks(seriesId: string): Promise<string[] | null> {
+  const have = await haveNumbers(seriesId).catch(() => [] as number[]);
+  const limit = impossibleLimit(have);
+  if (limit === null) return null;
+  return (await q<{ id: string }>(
+    `SELECT b.id FROM lib_books b LEFT JOIN book_overrides o ON o.book_id = b.id
+      WHERE b.series_id = $1 AND b.pruned_at IS NULL AND COALESCE(o.number, b.number) > $2
+        AND NOT ${atHiddenNumber('b')}`, [seriesId, limit]).catch(() => [])).map((b) => b.id);
+}
+
+/** Delete these chapters, holding the series' folder: the manual run's path and an approved proposal's. */
+async function deleteOdd(c: ActCtx, seriesId: string, ids: string[]): Promise<number | 'busy'> {
+  const row = await getSeriesRow(seriesId);
+  const claim = row && !row.deleted_at && !row.merged_into
+    ? claimWriterFolders([row.folder], folderBusy, () => runsInside(seriesId) > 0) : null;
+  if (!claim) return 'busy';
+  try {
+    const r = await deleteChapterFiles(seriesId, ids, { userId: c.userId, via: 'autofix', ...audited(c) });
+    return 'applied' in r ? r.applied : 0;
+  } finally { claim.release(); }
+}
+
 async function files(a: Run): Promise<void> {
   await held(async () => {
     now(a, say('autofix.now.files'));
     for (const series of await savedTwiceGroups().catch(() => [])) {
       if (halted(a)) return;
-      const ids: string[] = [];
-      for (const g of series.groups) {
-        const facts = new Map((await q<{ id: string; pages: number; missing: number[] | null; root: string | null; pruned: boolean }>(
-          'SELECT id, pages, missing_pages AS missing, root, pruned_at IS NOT NULL AS pruned FROM lib_books WHERE id = ANY($1::text[])',
-          [[...g.earlier, ...g.later].map((b) => b.id)]).catch(() => [])).map((r) => [r.id, r]));
-        const earlier = g.earlier.map((b) => facts.get(b.id));
-        const later = g.later.map((b) => facts.get(b.id));
-        if (earlier.some((b) => !b || b.pruned || b.pages <= 0 || (b.missing?.length ?? 0) > 0)) continue;
-        if (later.some((b) => !b || b.root !== DL_ROOT)) continue;
-        const kept = earlier.reduce((n, b) => n + (b?.pages ?? 0), 0);
-        const gone = later.reduce((n, b) => n + (b?.pages ?? 0), 0);
-        // Reintroduce by dropping it: "a later copy is deleted only when the kept copy is complete" in autofix.int.test.ts
-        // deletes the longer later copy.
-        if (kept < gone) continue;
-        ids.push(...g.later.map((b) => b.id));
-      }
+      const groups = await twiceCandidates(series);
+      const ids = groups.flatMap((g) => g.later);
+      const earlierIds = groups.flatMap((g) => g.earlier);
       if (!ids.length) continue;
       now(a, say('autofix.now.files'), { title: series.title, seriesIds: [series.seriesId] });
-      const row = await getSeriesRow(series.seriesId);
-      const claim = row && !row.deleted_at && !row.merged_into
-        ? claimWriterFolders([row.folder], folderBusy, () => runsInside(series.seriesId) > 0) : null;
-      if (!claim) continue;
-      try {
-        const r = await deleteChapterFiles(series.seriesId, ids, { userId: a.by, via: 'autofix', runId: a.id });
-        if ('applied' in r && r.applied) {
-          did(a, 'deletedTwice', r.applied, say('autofix.item.deleted', { title: series.title, n: r.applied, seriesIds: [series.seriesId] }));
-        }
-      } finally { claim.release(); }
+      // The unattended nightly asks first (lib/repairProposals.ts). Reintroduce by deleting here: "the nightly proposes
+      // its deletes and deletes nothing" in repairProposals.int.test.ts finds the later copy gone.
+      if (a.propose) {
+        await proposeAction(a, 'saved-twice', 'delete_twice', { seriesId: series.seriesId, bookIds: ids },
+          say('proposal.deleteTwice', { title: series.title, n: groups.length }), { title: series.title, earlierIds, chapters: groups.length });
+        continue;
+      }
+      const n = await deleteTwice({ userId: a.by, runId: a.id }, series.seriesId, ids, earlierIds);
+      if (n !== 'busy' && n) did(a, 'deletedTwice', n, say('autofix.item.deleted', { title: series.title, n, seriesIds: [series.seriesId] }));
     }
     // Impossible numbers: the Health check's own findings (an ignored one is left), every such chapter of each series.
-    const report = await runHealthChecks().catch(() => null);
-    const odd = report?.checks.find((c) => c.id === 'outliers')?.items.filter((i) => !i.info && i.seriesId) ?? [];
+    const oddCheck = await recheckCheck('outliers').catch(() => null);
+    const odd = oddCheck?.items.filter((i) => !i.info && i.seriesId) ?? [];
     for (const it of odd) {
       if (halted(a)) return;
-      const have = await haveNumbers(it.seriesId!).catch(() => [] as number[]);
-      const limit = impossibleLimit(have);
-      if (limit === null) continue;
-      // Never a chapter at a number an admin hid (#240): hidden is left exactly as it is, and the card leaves it out too.
-      const books = await q<{ id: string }>(
-        `SELECT b.id FROM lib_books b LEFT JOIN book_overrides o ON o.book_id = b.id
-          WHERE b.series_id = $1 AND b.pruned_at IS NULL AND COALESCE(o.number, b.number) > $2
-            AND NOT ${atHiddenNumber('b')}`, [it.seriesId, limit]).catch(() => []);
-      if (!books.length) continue;
+      const books = await oddBooks(it.seriesId!);
+      if (!books?.length) continue;
       now(a, say('autofix.now.files'), { title: it.title, seriesIds: [it.seriesId!] });
-      const row = await getSeriesRow(it.seriesId!);
-      const claim = row && !row.deleted_at && !row.merged_into
-        ? claimWriterFolders([row.folder], folderBusy, () => runsInside(it.seriesId!) > 0) : null;
-      if (!claim) continue;
-      try {
-        const r = await deleteChapterFiles(it.seriesId!, books.map((b) => b.id), { userId: a.by, via: 'autofix', runId: a.id });
-        if ('applied' in r && r.applied) did(a, 'deletedOdd', r.applied, say('autofix.item.deleted', { title: it.title, n: r.applied, seriesIds: [it.seriesId!] }));
-      } finally { claim.release(); }
+      if (a.propose) {
+        await proposeAction(a, 'outliers', 'delete_odd', { seriesId: it.seriesId!, bookIds: books },
+          say('proposal.deleteOdd', { title: it.title, n: books.length }), { title: it.title });
+        continue;
+      }
+      const n = await deleteOdd({ userId: a.by, runId: a.id }, it.seriesId!, books);
+      if (n !== 'busy' && n) did(a, 'deletedOdd', n, say('autofix.item.deleted', { title: it.title, n, seriesIds: [it.seriesId!] }));
     }
   });
 }
@@ -1430,7 +1588,7 @@ async function recheckReport(a: Run): Promise<HealthReport> {
 const DONE_ORDER: DoneKind[] = [
   'replaced', 'installed', 'merged', 'fetched', 'refetched', 'shortFixed', 'renumbered', 'deletedTwice', 'deletedOdd', 'linked',
   'retired', 'unblocked', 'failuresCleared', 'shortConfirmed', 'resumedRenumber', 'engineConnected', 'solverReset', 'uninstalled',
-  'tested', 'scanned',
+  'groupsUpgraded', 'named', 'directions', 'tested', 'scanned',
 ];
 
 /** A list of names as the done lines carry it: the first three, and how many more. */
@@ -1458,9 +1616,22 @@ function doneLines(a: Run): AutofixSummary['done'] {
   return out;
 }
 
+/** The checks `summarise` reads by name; an amber one outside this set is said by the fallback at its end. */
+export const SUMMARISED = new Set([
+  'solver', 'extension-engine', 'folders-twice', 'extension-cap', 'library-scan', 'downloads-missing', 'files', 'covers', 'details',
+  'disk', 'trackers', 'frozen-series', 'sources', 'duplicates', 'numbering', 'outliers', 'saved-twice', 'short-chapters',
+  'chapter-failures', 'chapter-gaps',
+]);
+
+/** The amber cards `summarise` has no line of its own for. */
+export const strayChecks = (checks: readonly HealthCheck[]): HealthCheck[] => checks.filter((c) => c.status !== 'ok' && !SUMMARISED.has(c.id));
+
 /** A finding row: an item that is not `info`. */
 const findings = (c: HealthCheck | undefined): HealthItem[] => (c && c.status !== 'ok' ? c.items.filter((i) => !i.info) : []);
 const healthKey = (check: string): NeedsYouAction => ({ kind: 'health', check });
+/** The Needs you line for the proposals a nightly left, and where it leads: Health's "Last night" strip. */
+export const PROPOSALS_CHECK = 'proposals';
+export const PROPOSALS_HREF = '/admin/?tab=Health#proposals';
 
 /**
  * What is left after the run, from Health as it reads now, sorted into what only a person can do (Needs you: one line
@@ -1479,6 +1650,9 @@ function summarise(a: Run, report: HealthReport): AutofixSummary {
   const needsYou: AutofixSummary['needsYou'] = [];
   const clears: AutofixSummary['clears'] = [];
   const need = (check: string, p: Part, action: NeedsYouAction = healthKey(check)) => needsYou.push({ check, said: saidOf(p), action });
+  // 2026-12-08: what the unattended nightly left for an OK instead of doing (lib/repairProposals.ts), first -- each is one
+  // tap on Health's "Last night" strip.
+  if (a.proposals.size) need(PROPOSALS_CHECK, say('autofix.needs.proposals', { n: a.proposals.size }), { kind: 'open', href: PROPOSALS_HREF });
   // One line per thing: a source cooling down is named by its Source health row and by its failed chapters' row, and is
   // said once, with its cooldown's end if either knows it. Reintroduce by pushing every line: "a 429 failure is not
   // retried by the run" in autofix.int.test.ts finds af-nato cooling down twice.
@@ -1632,7 +1806,158 @@ function summarise(a: Run, report: HealthReport): AutofixSummary {
 
   if (leftover) clear(say('autofix.clears.nextRun', { n: leftover }));
 
+  // Any amber card this function has no line for -- one added later -- is a person's, said with the card's own summary,
+  // so the end never reads "All green" over it. Reintroduce by dropping this loop: "an amber card nobody names is
+  // Needs you" in autofixStray.test.ts finds none.
+  for (const c of strayChecks(report.checks)) need(c.id, c.summarySaid?.[0] ? own(c.summarySaid[0], c.summary) : say('autofix.needs.other', { title: c.title }));
+
   const green = clears.length === 0;
   // Run again is worth it while a run has something left to change; a cooldown, the sweep or Needs you alone is not that.
   return { green, again: leftover > 0, done: doneLines(a), clears, needsYou };
+}
+
+// ── repair proposals: approve, dismiss (2026-12-08, lib/repairProposals.ts) ─────────────────────────────────────────
+
+export type ApplyOutcome =
+  | { ok: true; proposal: ProposalRow }
+  | { busy: AutofixBusy | 'folder' }
+  | { notFound: true }
+  | { decided: ProposalRow };
+
+/**
+ * Re-validate one approved proposal and, when it still holds exactly as proposed, carry it out through the very function
+ * the run would have used. What moved since -- a series gone or merged, the finding fixed or ignored, a different copy now
+ * the one to keep, a plan no longer the same, a chapter no longer eligible -- is `stale`, and nothing is done: never
+ * something other than what was approved. `busy`: a download or a run owns a folder now; the row goes back to pending.
+ */
+async function carryOut(p: ProposalRow, c: ActCtx): Promise<{ status: 'applied' | 'stale' | 'failed'; result: Record<string, unknown> } | 'busy'> {
+  const stale = (why: string) => ({ status: 'stale' as const, result: { why } });
+  const t = p.targets;
+  if (p.kind === 'merge') {
+    if (!t.from || !t.into) return stale('gone');
+    const copies = await copiesOf([t.from, t.into]);
+    if (copies.length < 2) return stale('gone');
+    const dupes = await duplicateSeries(await loadIgnores());
+    const still = dupes.items.some((i) => !i.info && !i.ignored && !i.actions?.includes('link_editions')
+      && i.seriesIds?.includes(t.from!) && i.seriesIds?.includes(t.into!));
+    if (!still) return stale('fixed');
+    copies.sort((x, y) => keepOrder(factsOf(x), factsOf(y)));
+    if (copies[0].id !== t.into) return stale('keep_changed');
+    const [keep, other] = copies;
+    if (!(await sameSeries(keep, other))) return stale('not_same');
+    if (await mergeRefusal(other.id, keep.id)) return stale('refused');
+    const r = await mergePair(c, other, keep);
+    if (r === 'busy') return 'busy';
+    return r === 'merged' ? { status: 'applied', result: { merged: 1 } } : stale('refused');
+  }
+  if (p.kind === 'renumber') {
+    if (!t.seriesId) return stale('gone');
+    const s = await one<{ id: string; folder: string; mode: RenumberMode | null; plan: boolean }>(
+      `SELECT s.id, s.folder, s.numbering_pending AS mode, s.renumber_plan IS NOT NULL AS plan FROM lib_series s
+        WHERE s.id = $1 AND ${visibleToAll('s')}`, [t.seriesId]).catch(() => null);
+    if (!s || !s.mode || s.plan) return stale(!s ? 'gone' : 'fixed');
+    if (s.mode !== p.details.mode) return stale('changed');
+    if (folderBusy(s.folder) || runsInside(s.id) > 0 || renumberRunning(s.id)) return 'busy';
+    const plan = await planFor(s.id, s.mode).catch(() => null);
+    if (!plan) return { status: 'failed', result: { why: 'source_unreachable' } };
+    if (!plan.plan.clean || planPrint(plan.plan) !== p.details.plan) return stale('plan_changed');
+    const r = await updateSeries(s.id, 0, { confirmRenumber: 'clean' }).catch(() => null);
+    // The renumber audits itself (series.renumber); applyProposal's repair.proposal line carries the run and the proposal.
+    if (r?.renumber?.state === 'applied') return { status: 'applied', result: { renumbered: 1 } };
+    if (r?.renumber?.state === 'busy') return 'busy';
+    return stale('plan_changed');
+  }
+  if (p.kind === 'delete_twice') {
+    if (!t.seriesId || !t.bookIds?.length) return stale('gone');
+    const series = (await savedTwiceGroups().catch(() => [])).find((x) => x.seriesId === t.seriesId);
+    if (!series) return stale('fixed');
+    const groups = await twiceCandidates(series);
+    const want = new Set(t.bookIds);
+    // Only the groups the proposal named, each whole: a group half in it is a different delete.
+    const mine = groups.filter((g) => g.later.some((id) => want.has(id)));
+    const covered = new Set(mine.flatMap((g) => g.later));
+    if (covered.size !== want.size || ![...want].every((id) => covered.has(id))) return stale('changed');
+    const n = await deleteTwice(c, t.seriesId, [...want], mine.flatMap((g) => g.earlier));
+    if (n === 'busy') return 'busy';
+    return n ? { status: 'applied', result: { deleted: n } } : stale('guarded');
+  }
+  if (p.kind === 'delete_odd') {
+    if (!t.seriesId || !t.bookIds?.length) return stale('gone');
+    const check = await recheckCheck('outliers').catch(() => null);
+    if (!check?.items.some((i) => !i.info && !i.ignored && i.seriesId === t.seriesId)) return stale('fixed');
+    const now = new Set((await oddBooks(t.seriesId)) ?? []);
+    if (!t.bookIds.every((id) => now.has(id))) return stale('changed');
+    const n = await deleteOdd(c, t.seriesId, t.bookIds);
+    if (n === 'busy') return 'busy';
+    return n ? { status: 'applied', result: { deleted: n } } : stale('guarded');
+  }
+  return { status: 'failed', result: { why: 'unknown_kind' } };
+}
+
+/**
+ * Approve a proposal: claimed (pending → approved, so two presses apply once), re-validated and carried out under the
+ * cross-job lock, then `applied`, `stale` or `failed`, and audited with the run that proposed it and the proposal's id.
+ * Refused `busy` beside a Fix everything, a repair, a Find or a sweep (as Fix everything itself is), and when a download
+ * or a deletion owns the folder: the proposal stays pending.
+ */
+export async function applyProposal(id: string, userId: string | null, o: { req?: FastifyRequest } = {}): Promise<ApplyOutcome> {
+  const before = await getProposal(id).catch(() => null);
+  if (!before) return { notFound: true };
+  if (before.status !== 'pending') return { decided: before };
+  const busy = busyWith();
+  if (busy) return { busy };
+  const p = await claimProposal(id, userId);
+  if (!p) {
+    const now = await getProposal(id).catch(() => null);
+    return now ? { decided: now } : { notFound: true };
+  }
+  const c: ActCtx = { userId, runId: p.run_id, proposalId: p.id };
+  let out: Awaited<ReturnType<typeof carryOut>>;
+  try {
+    out = await held(() => carryOut(p, c));
+  } catch (e) {
+    out = { status: 'failed', result: { why: 'error', error: String((e as Error)?.message || e).slice(0, 300) } };
+  }
+  if (out === 'busy') {
+    await unclaimProposal(p.id).catch(() => {});
+    return { busy: 'folder' };
+  }
+  const row = (await settleProposal(p.id, out.status, out.result)) ?? p;
+  await logAudit('repair.proposal', {
+    userId, req: o.req,
+    detail: { proposalId: p.id, runId: p.run_id, kind: p.kind, check: p.check_id, targets: p.targets, decision: 'approve', status: out.status, result: out.result },
+  });
+  scheduleHealthSummaryRefresh();
+  return { ok: true, proposal: row };
+}
+
+/** Dismiss a pending proposal: nothing is done, and it is not proposed again for a while (DISMISS_QUIET_DAYS). */
+export async function dismissRepairProposal(id: string, userId: string | null, o: { req?: FastifyRequest } = {}): Promise<{ ok: true; proposal: ProposalRow } | { notFound: true } | { decided: ProposalRow }> {
+  const row = await dismissProposal(id, userId);
+  if (!row) {
+    const now = await getProposal(id).catch(() => null);
+    return now ? { decided: now } : { notFound: true };
+  }
+  await logAudit('repair.proposal', {
+    userId, req: o.req,
+    detail: { proposalId: row.id, runId: row.run_id, kind: row.kind, check: row.check_id, targets: row.targets, decision: 'dismiss' },
+  });
+  return { ok: true, proposal: row };
+}
+
+/**
+ * Approve several, one after another, oldest first: `ids`, or every pending one. Stops at the first `busy` -- the rest
+ * stay pending -- and says what became of each it reached.
+ */
+export async function approveProposals(ids: string[] | null, userId: string | null, o: { req?: FastifyRequest } = {}): Promise<{
+  results: Array<{ id: string; status: string }>; busy?: AutofixBusy | 'folder';
+}> {
+  const list = ids?.length ? [...new Set(ids)] : await pendingIds();
+  const results: Array<{ id: string; status: string }> = [];
+  for (const id of list) {
+    const r = await applyProposal(id, userId, o);
+    if ('busy' in r) return { results, busy: r.busy };
+    results.push({ id, status: 'ok' in r ? r.proposal.status : 'notFound' in r ? 'not_found' : r.decided.status });
+  }
+  return { results };
 }

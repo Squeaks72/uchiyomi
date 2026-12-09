@@ -18,6 +18,14 @@ test('a single tap may not act before a double can still arrive', () => {
   // The invariant the bug broke. Reintroduce by making the delay shorter than the window -- 260 against
   // 300, as it was -- and this fails with the exact overlap that let both actions run.
   assert.ok(singleTapDelay() >= TAP_WINDOW_MS, 'a tap must wait out the whole double-tap window');
+  assert.ok(singleTapDelay('chrome') >= TAP_WINDOW_MS, 'a tap in the middle must wait out the whole double-tap window');
+});
+
+test('a tap on an edge acts at once: only the middle can be half of a double', () => {
+  // Reintroduce the wait everywhere: every page turn by tap lags 300 ms behind the finger.
+  for (const zone of ['back', 'forward', 'prev', 'next'] as const) assert.equal(singleTapDelay(zone), 0, zone);
+  const r = readTap({ from: at(1000, 100), to: at(1030, 100), width: 1000, lastTapAt: 0, doubleDetect: true });
+  assert.equal(r.kind === 'single' && r.after, 0);
 });
 
 test('the second tap of a pair zooms and nothing else', () => {
@@ -117,7 +125,7 @@ test('Automatic is the reader as it was: the thirds when paged, the controls in 
   }
   // And readTap with no layout given is Automatic in paged mode.
   const r = readTap({ from: at(1000, 100), to: at(1030, 100), width: 1000, lastTapAt: 0, doubleDetect: true });
-  assert.deepEqual(r, { kind: 'single', zone: 'back', after: singleTapDelay() });
+  assert.deepEqual(r, { kind: 'single', zone: 'back', after: singleTapDelay('back') });
 });
 
 test('Edges are the thirds in both modes', () => {
@@ -143,7 +151,7 @@ test('the L shape and the Kindle-style map are Mihon\'s, and in reading order', 
   assert.equal(grid('edges'), 'BMF/BMF/BMF');
   // readTap hands its height and layout on.
   const r = readTap({ from: { x: 450, y: 850, t: 1000 }, to: { x: 450, y: 850, t: 1030 }, width: 900, height: 900, layout: 'lshape', lastTapAt: 0, doubleDetect: true });
-  assert.deepEqual(r, { kind: 'single', zone: 'next', after: singleTapDelay() });
+  assert.deepEqual(r, { kind: 'single', zone: 'next', after: singleTapDelay('next') });
 });
 
 test('the reader turns a physical zone through the track\'s direction and a reading-order zone as it is', () => {

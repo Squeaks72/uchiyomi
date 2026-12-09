@@ -38,8 +38,8 @@ test('the reader captions a missing page in both renderers, and the caption is n
   // too. The guard followed the code: the column hands each row its source's name, and the row draws the caption.
   const rowFile = code(read('components/ReaderPage.tsx'));
   const vertical = between(src, "{prefs.mode === 'vertical' ? (", 'hide-scrollbar flex h-screen-d snap-x', 'the vertical renderer');
-  // `<AnimatePresence>` is where the chrome starts; the CHROME comment itself is stripped with the rest.
-  const paged = between(src, 'hide-scrollbar flex h-screen-d snap-x', '<AnimatePresence>', 'the paged renderer');
+  // `{chrome && (` is where the chrome starts (it was `<AnimatePresence>` until the bars lost their motion, 2026-12-02).
+  const paged = between(src, 'hide-scrollbar flex h-screen-d snap-x', '{chrome && (', 'the paged renderer');
   const row = between(rowFile, 'export const ReaderPageRow = memo(', '\n});\n', 'ReaderPageRow');
   assert.match(vertical, /<ReaderPageRow [\s\S]*?missingSource=\{p\.missing \? sourceNameOf\(chapters\[p\.ci\]\?\.sourceId\) : null\}/, 'the vertical column does not name the source to a missing page\'s row');
   assert.match(row, /item\.missing && !collapsed && <MissingCaption number=\{item\.number\} source=\{missingSource\} \/>/, 'the vertical column draws no caption on a missing page');
@@ -81,7 +81,7 @@ test('the reader names the source from what it already has, and asks /api/source
   assert.match(src, /const unnamedMissingSource = chapters\.some\(\(c\) => !!c\.sourceId && !seriesSourceNames\[c\.sourceId\] && c\.pages\.some\(\(p\) => p\.missing\)\)/, 'the gate no longer keys on an unnamed source with a missing page');
   // The flag and the source id both have to survive loadChapter, or the caption never renders online. (v0.77.0: the page
   // list is read by pageList, which carries #229's `join` beside them, and since v0.89.0 #262's `mark`.)
-  assert.match(src, /junk: p\.junk, missing: p\.missing, removed: p\.removed, restorable: p\.restorable, contentVersion: p\.contentVersion, join: p\.join, mark: p\.mark \}\)\)/, 'loadChapter drops the missing flag from the page list');
+  assert.match(src, /junk: p\.junk, missing: p\.missing, removed: p\.removed, restorable: p\.restorable, contentVersion: p\.contentVersion, join: p\.join, mark: p\.mark(?:, panels: p\.panels)? \}\)\)/, 'loadChapter drops the missing flag from the page list');
   assert.match(src, /sourceId: b\.sourceId \?\? null,/, 'loadChapter drops the book\'s sourceId');
 });
 
@@ -97,11 +97,11 @@ test('a chapter row says how many pages are missing, as an amber chip before the
   assert.match(cap, /missing === 1 \? tr\('1 page missing'\) : tr\('\{n\} pages missing', \{ n: missing \}\)/, 'the chip text or its singular is gone');
   assert.match(cap, /if \(!parts\.length && !pruned && !short\) return null;/, 'a caption that is only the chip is not drawn');
   assert.match(cap, /\.\.\.\(short \? \[short\] : \[\]\), \.\.\.plain\]\.join\(' · '\)/, 'the chip text is not in the hover title');
-  assert.match(cap, /\{short && <span className="me-1 rounded-full border border-amber-500\/40 bg-amber-500\/10 px-1\.5 text-\[10px\] leading-4 text-amber-300">\{short\}<\/span>\}\s*\{parts\.map/, 'the chip is not an amber chip before the caption parts');
+  assert.match(cap, /\{short && <span className="me-1 rounded-full border border-amber-500\/40 bg-amber-500\/10 px-1\.5 text-xs leading-4 text-amber-300">\{short\}<\/span>\}\s*\{parts\.map/, 'the chip is not an amber chip before the caption parts');
   assert.doesNotMatch(cap, /<button/, 'RowCaption renders a button inside the row opener');
   // And ChapterRow feeds it from the DTO.
   const row = between(page, 'function ChapterRow(', 'function GhostRow(', 'ChapterRow');
-  assert.match(row, /<RowCaption group=\{book\.scanlator\} via=\{altSource\} versions=\{versions\} pruned=\{prunedWords\(book\)\} missing=\{book\.missingPages\?\.length\}(?: talk=\{talk\})? \/>/, 'ChapterRow does not pass the book\'s missingPages to the caption');
+  assert.match(row, /<RowCaption via=\{altSource\} versions=\{onToggleCopies \? undefined : versions\} pruned=\{prunedWords\(book\)\} missing=\{book\.missingPages\?\.length\}(?: talk=\{talk\})? \/>/, 'ChapterRow does not pass the book\'s missingPages to the caption');
 });
 
 // ---- offline ----

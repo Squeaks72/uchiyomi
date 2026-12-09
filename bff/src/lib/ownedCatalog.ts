@@ -1,5 +1,6 @@
 // Owned catalog backend: a drop-in for the `komga` client, returning Komga-shaped series/book DTOs from
 // the lib_* tables. enrichSeries/booksForUser in catalog.ts then add per-user state exactly as before.
+import { chosenVersion } from './bookVersionsRead';
 import { q, one } from './db';
 import { cbzPageDims, DL_ROOT, LIBRARY_ROOT, pagesInNameOrder, persistScan } from './library';
 import { ViewCtx, Params, visible, browsable, ADULT_RATING } from './visibility';
@@ -27,7 +28,7 @@ function page<T>(content: T[], total: number, p: number, size: number): Page<T> 
 // ⚠️ Every name here must ALSO be produced by the inner SELECT of `seriesSrcWith` below, which enumerates
 // its columns explicitly. Adding one to only one of the two makes EVERY series read fail with "column does
 // not exist" -- the series page, the library grid, search, the home rails, OPDS, all of it.
-const SERIES_COLS = 'id, title, summary, status, genres, author, age_rating, reading_direction, books_count, cover_book_id, web, created_at, latest_mtime, auto_update, library_id, library_pinned, is_private, source_chapters, source_missing, source_checked_at, source_id, lang, work_id';
+const SERIES_COLS = 'id, title, summary, status, genres, author, age_rating, reading_direction, books_count, cover_book_id, web, created_at, latest_mtime, auto_update, library_id, library_pinned, is_private, source_chapters, source_missing, source_checked_at, source_id, lang, work_id, series_type, adult';
 
 /**
  * The one place a series is read from.
@@ -62,7 +63,11 @@ const seriesSrcWith = (gate: Gate, ctx: ViewCtx, p: Params, alias: string) => `(
          s.source_chapters, s.source_missing, s.source_checked_at,
          -- v0.52.0: the language a series is in (stated, else its main source's -- lib/seriesLang.ts) and the work
          -- it is an edition of (lib/editions.ts), which the Library collapses to one card.
-         s.source_id, s.lang, s.work_id
+         s.source_id, s.lang, s.work_id,
+         -- manga / manhwa / manhua / webtoon / comic, the admin's word over what was learned (lib/seriesType.ts); the card's type badge.
+         COALESCE(o.series_type, s.series_type) AS series_type,
+         -- 18+ the way browsable() judges it: its library is rated 18+, or the series is. The cover blur (web Appearance) goes by it.
+         (COALESCE(o.age_rating, s.age_rating) >= 18 OR EXISTS (SELECT 1 FROM libraries l_nb WHERE l_nb.id = s.library_id AND l_nb.age_rating >= 18)) AS adult
     FROM lib_series s LEFT JOIN series_overrides o ON o.series_id = s.id
     LEFT JOIN ${AUTO_DETAILS} sad ON sad.series_id = s.id
    WHERE ${gate('s', ctx, p)}
@@ -127,6 +132,9 @@ function seriesDto(r: any) {
     id: r.id,
     libraryId: r.library_id ?? 'lib',
     isPrivate: r.is_private === true,
+    // Every viewer (the card's type badge): NULL reads as unknown, which the card draws nothing for.
+    seriesType: r.series_type ?? 'unknown',
+    adult: r.adult === true,
     // Whether an admin filed this series into that library by hand. Shown so the edit modal can say
     // "automatic" honestly rather than implying every placement was a decision someone made.
     libraryPinned: r.library_pinned === true,
@@ -421,6 +429,7 @@ export async function resolveAuthorNames(cond: unknown): Promise<unknown> {
 
 /** Exposed for tests: the translator is pure apart from the params it pushes. */
 export const _condSql = condSql;
+export const _sortSql = sortSql;
 
 /**
  * @param perUser whether the `mine`/`fav` joins are present in the FROM clause. The per-user sorts name
@@ -439,6 +448,12 @@ function sortSql(sort?: string, perUser = false): string {
     return `(SELECT CASE WHEN r.quiet_after > now() AND sv.auto_update THEN r.next_at END FROM series_radar r WHERE r.series_id = sv.id) ${dir} NULLS LAST, title ASC`;
   }
   if (/random/i.test(field)) return 'random()';
+  // The viewer's own stars (the `rate` CTE). Unrated series go last in either direction: "lowest rated" is
+  // the ones you scored low, not the ones you never scored.
+  if (/rating/i.test(field)) return perUser ? `rt.stars ${dir} NULLS LAST, title ASC` : `title ${dir}`;
+  // When the viewer last read in the series (`mine.last_at`); never-read series go last.
+  if (/lastread/i.test(field)) return perUser ? `m.last_at ${dir} NULLS LAST, title ASC` : `title ${dir}`;
+  if (/chapters|books/i.test(field)) return `books_count ${dir}, title ASC`;
   if (/title|name/i.test(field)) return `title ${dir}`;
   if (/created|added/i.test(field)) return `created_at ${dir}`;
   if (/updated|date|modified/i.test(field)) return `latest_mtime ${dir}`;
@@ -478,6 +493,8 @@ function sortSql(sort?: string, perUser = false): string {
  * userId is always $1 when present, because condSql pushes its own parameters as it walks the tree.
  * Built per query, not once: the notice fragment in it is a constant while nothing hides (lib/noticeChapters.ts).
  */
+const PER_USER_JOINS = 'LEFT JOIN mine m ON m.series_id = sv.id LEFT JOIN fav f ON f.series_id = sv.id LEFT JOIN rate rt ON rt.series_id = sv.id';
+
 const mineCte = () => `WITH mine AS (
   SELECT series_id,
          count(*) FILTER (WHERE completed)::int     AS done,
@@ -491,6 +508,8 @@ const mineCte = () => `WITH mine AS (
    GROUP BY series_id
 ), fav AS (
   SELECT series_id FROM favorites WHERE user_id = $1
+), rate AS (
+  SELECT series_id, stars FROM ratings WHERE user_id = $1
 )`;
 
 /**
@@ -499,8 +518,9 @@ const mineCte = () => `WITH mine AS (
  * over the ALREADY filtered set, so a search that matches only the Spanish title shows the Spanish edition, and a
  * viewer who may browse one edition sees that one. `total` counts works, so the grid's paging agrees with its cards.
  * The outer query reads the per-user CTEs again by the chosen row's id, but only when the order names them:
- * `sortSql` is the only thing that reads `m` and `f` out there, and in the usual title order the joins are a
- * nested loop over every series nobody looks at (51 M comparisons on this library).
+ * `sortSql` is the only thing that reads `m`, `f` and `rt` out there (a filter already applied inside is not applied
+ * twice), and in the usual title order the joins are a nested loop over every series nobody looks at (51 M
+ * comparisons on this library).
  *
  * Reintroduce by returning the plain search: "the Library shows one card per work" in editions.int.test.ts finds
  * two cards, and none for a title only the Spanish edition carries if the window runs before the filter.
@@ -511,7 +531,7 @@ async function collapsedSearch(cte: string, from: string, where: string, p: Para
     clone(p).values as any[],
   ))?.c ?? 0;
   const mine = perUser ? 'm.last_at DESC NULLS LAST, ' : '';
-  const joins = perUser && /(^|[\s(])[mf]\./.test(order) ? 'LEFT JOIN mine m ON m.series_id = sv.id LEFT JOIN fav f ON f.series_id = sv.id' : '';
+  const joins = perUser && /(^|[\s(])(m|f|rt)\./.test(order) ? PER_USER_JOINS : '';
   const rows = await q(
     `${cte} SELECT ${SERIES_COLS} FROM (
        SELECT sv.*, row_number() OVER (PARTITION BY COALESCE(sv.work_id::text, sv.id) ORDER BY ${mine}sv.created_at, sv.id) AS edition_pick
@@ -571,8 +591,8 @@ const total = async (ctx: ViewCtx, where = 'TRUE', p = new Params(), cte = '', f
 
 export const owned = {
   libraries: async (ctx: ViewCtx) => {
-    const rows = await q<{ id: string; name: string; age_rating: number | null; owner_user_id: string | null }>(
-      'SELECT id, name, age_rating, owner_user_id FROM libraries ORDER BY sort_order, name');
+    const rows = await q<{ id: string; name: string; age_rating: number | null; owner_user_id: string | null; default_visible: boolean; kind: string | null; auto_genres: string[] | null }>(
+      'SELECT id, name, age_rating, owner_user_id, default_visible, kind, auto_genres FROM libraries ORDER BY sort_order, name');
     // A restricted viewer is told about the libraries they hold, not all of them: the list itself would
     // otherwise leak the existence and names of everything they cannot open.
     const held = rows.filter(r => (ctx.system || !r.owner_user_id || r.owner_user_id === ctx.userId)
@@ -587,7 +607,10 @@ export const owned = {
     // `adult` rides along rather than being filtered out here: the web app needs to know an 18+ library
     // EXISTS in order to offer the button that reveals it, and it hides those tabs itself while the filter
     // is on. What must not leak is the CONTENT, and that is `browsable()`'s job, not this list's.
-    return allowed.map((r) => ({ id: r.id, name: r.name, adult: (r.age_rating ?? 0) >= ADULT_RATING }));
+    return allowed.map((r) => ({ id: r.id, name: r.name, adult: (r.age_rating ?? 0) >= ADULT_RATING, defaultVisible: r.id === 'lib' || r.default_visible,
+      // What the library holds (Admin → Libraries "When adding with Automatic"): the cover tag says Ecchi / Hentai /
+      // Pornhwa from it (web lib/contentTag.ts), since the admin's filing is a better word for a series than its format.
+      kind: r.kind ?? null, autoGenres: r.auto_genres ?? [], private: !!r.owner_user_id }));
   },
 
   /**
@@ -798,7 +821,7 @@ export const owned = {
     if (wantsUser) p.add(ctx.userId); // mineCte reads $1
     const src = browseSrc(ctx, p);
     const from = wantsUser
-      ? `${src} LEFT JOIN mine m ON m.series_id = sv.id LEFT JOIN fav f ON f.series_id = sv.id`
+      ? `${src} ${PER_USER_JOINS}`
       : src;
 
     const condition = body?.condition ? await resolveAuthorNames(body.condition) : undefined;
@@ -887,6 +910,17 @@ export const owned = {
       p.values as any[],
     );
     if (!r) return [];
+    // The source this account chose for the series, when its copy of this chapter is kept (lib/bookVersionsRead.ts): that
+    // file's own pages, measured here and cached nowhere -- page_dims, the cleanup marks and the placeholder marks all belong
+    // to the endorsed file, and a copy from another source can have a different number of pages. Only the content version
+    // rides along, which the page route checks against its own file.
+    const chosen = await chosenVersion(ctx.userId, id);
+    if (chosen) {
+      const abs = path.join(chosen.root || LIBRARY_ROOT, chosen.file);
+      const cv = await pageFileVersion(abs).catch(() => undefined);
+      const own = await cbzPageDims(abs).catch(() => [] as Array<{ name: string; width: number | null; height: number | null }>);
+      return own.map((pd, i) => ({ number: i + 1, fileName: pd.name, mediaType: mediaType(pd.name), width: pd.width, height: pd.height, sizeBytes: null, ...(cv ? { contentVersion: cv } : {}) }));
+    }
     // The read-chapter cleanup deleted the file. page_dims is a CACHE and it outlives the pages it describes,
     // so without this the reader would open a pruned chapter, lay out the right number of pages, and 404
     // every single one of them. No pages is the truth.

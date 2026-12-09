@@ -64,7 +64,7 @@ const TASK_IDS = (() => {
 test('every destination lands where it says: a real page, one of its pages, and a card that page draws', () => {
   // Reintroduce a section without its id (drop `id="notice-chapters"` from AdminSettings.tsx), or a page that is gone
   // (`?tab=providers`): the destination is named here by its key.
-  assert.ok(PAGES_OF['/admin/'].length === 13 && PAGES_OF['/profile/'].length === 8, 'the consoles\' pages were not read');
+  assert.ok(PAGES_OF['/admin/'].length === 13 && PAGES_OF['/profile/'].length === 9, 'the consoles\' pages were not read');
   for (const d of DESTINATIONS) {
     const u = new URL(d.href, 'http://x');
     assert.ok(['/admin/', '/profile/', '/admin/import/'].includes(u.pathname), `${d.key}: ${u.pathname} is not a page this lists`);
@@ -113,7 +113,7 @@ test('it covers every page of both consoles, every setting, the profile\'s cards
   }
   assert.ok(DESTINATIONS.some((d) => d.href === '/admin/import/' && d.label === 'Import a list'), 'the import page is not a destination');
   for (const name of ['Check for updates', 'Notice chapters', '18+ filter', 'Source order', 'Slow archive', 'Nightly backup', 'Delete read chapters',
-    'Scanlation groups', 'Cloudflare solver', 'Version', 'Rescan everything', 'Weekly goal', 'Translate pages', 'Tasks', 'Settings']) {
+    'Scanlation groups', 'Cloudflare helper', 'Version', 'Rescan everything', 'Weekly goal', 'Translate pages', 'Tasks', 'Settings']) {
     assert.ok(DESTINATIONS.some((d) => d.label === name), `"${name}" is not found by name`);
   }
   // The names a section had before v0.86.0 still find where it went (lib/settingsIndex.admin.ts SETTINGS_NAME_ALIASES), and
@@ -223,7 +223,8 @@ test('the palette lists them after the series under their own heading, and goes 
   // Reintroduce the palette without destinations, or `router.push` for every row: these fail by name.
   const pal = code(read('components/CommandPalette.tsx'));
   assert.match(pal, /const places = useMemo\(\(\) => findDestinations\(q, \{ admin: isAdmin, desktop: isDesktop\(\) \}\), \[q, isAdmin\]\);/, 'the palette does not ask for destinations');
-  assert.match(pal, /\.\.\.results\.map\(\(s\) => \(\{ kind: 'series' as const, series: s \}\)\),\s*\.\.\.places\.map\(\(p\) => \(\{ kind: 'place' as const, place: p \}\)\),\s*\.\.\.shownActions\.map/,
+  // 2026-12-02: the "See all results" row follows the series.
+  assert.match(pal, /\.\.\.results\.map\(\(s\) => \(\{ kind: 'series' as const, series: s \}\)\),\s*\.\.\.\(results\.length > 0 \? \[\{ kind: 'all' as const, term: q\.trim\(\) \}\] : \[\]\),\s*(?:\.\.\.\(wholeTitle \? chapterRows : \[\]\),\s*)?\.\.\.places\.map\(\(p\) => \(\{ kind: 'place' as const, place: p \}\)\),\s*\.\.\.shownActions\.map/,
     'the destinations are not between the series and the actions');
   assert.match(pal, /\{rows\[i - 1\]\?\.kind !== 'place' && <p [^>]*>\{tr\('Pages and settings'\)\}<\/p>\}/, 'the destinations have no heading of their own');
   assert.match(pal, /\{rows\[i - 1\]\?\.kind !== 'action' && <p [^>]*>\{tr\('Actions'\)\}<\/p>\}/, 'the Actions heading is placed by the series count alone');

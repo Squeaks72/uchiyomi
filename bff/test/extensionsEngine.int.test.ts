@@ -347,7 +347,7 @@ test('the extension engine, as Admin → Extensions and Health see it', { skip: 
       assert.match(engineRow!.summary, /its Cloudflare helper is not answering/i);
       // Manga Ball is still seen failing behind Cloudflare (the test before this one): a finding, not a greyed line.
       assert.equal(engineRow!.status, 'warn');
-      assert.match(engineRow!.items[0].detail, /Cloudflare solver row/);
+      assert.match(engineRow!.items[0].detail, /Cloudflare helper row/);
     });
 
     /**
@@ -371,7 +371,7 @@ test('the extension engine, as Admin → Extensions and Health see it', { skip: 
         forgetEngineProbe();
         forgetSolverPing();
         const [engineRow, solverRow] = await Promise.all([extensionEngineCheck(), solverHealth()]);
-        assert.equal(solverRow.summary, 'The main solver is not answering; the backup is solving', 'PREMISE: the main is down, the backup up');
+        assert.equal(solverRow.summary, 'The main Cloudflare helper is not answering; the backup is solving', 'PREMISE: the main is down, the backup up');
         assert.doesNotMatch(engineRow!.summary, /can get past Cloudflare/, 'the engine row reads the backup as its own helper');
         assert.match(engineRow!.summary, /its Cloudflare helper is not answering/i);
       } finally {

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import sharp from 'sharp';
 import { IMG_COOKIE, API_TOKEN_PREFIX, resolveApiToken, resolveOpdsBasic, accountActive } from '../lib/auth';
@@ -15,6 +16,8 @@ import { learnTypeFromAniListWith } from '../lib/seriesType';
 import { automaticAniListAllowed, withAniListMutation } from '../lib/anilistPolicy';
 import { linkSeriesWith } from '../lib/trackers';
 import { LIBRARY_ROOT, cbzPageAt } from '../lib/library';
+import { trimFor, trimPage } from '../lib/edgeMarks';
+import { tonePage, toneOf } from '../lib/pageTone';
 import { cfSession, withSolverDeadline } from '../lib/sources/flaresolverr';
 import { solverMayVisit } from '../lib/sources/imageHosts';
 import { getSource, isSwAdapterId } from '../lib/sources';
@@ -307,13 +310,22 @@ const refusedByCloudflare = (r: Response): boolean =>
  * than a restatement of it. Reintroduce by calling fetchCoverImage without `callerSupplied`: that test's route
  * case sees the solver asked.
  */
+/** MangaDex's 512 px copy of a cover upload, for a request of 512 px or less; null for any other URL or size. */
+export const mangadexThumb = (u: string, width: number): string | null =>
+  width <= 512 && /^https:\/\/uploads\.mangadex\.org\/covers\/[0-9a-f-]{36}\/[0-9a-f-]{36}\.(?:jpe?g|png|webp|gif)$/i.test(u) ? `${u}.512.jpg` : null;
+
 export const sourceCoverInput = (u: string, source?: string): Promise<Buffer> =>
   fetchCoverImage(u, source, { callerSupplied: true });
 
 // ---- series backdrop recipes (module-level so the pre-warmer can build them without a request) ----
-const bookFileAbs = async (id: string, ctx: ViewCtx): Promise<string | null> => {
-  const r = await visibleBookFile(id, ctx);
+const bookFileAbs = async (id: string, ctx: ViewCtx, opts: { canonical?: boolean } = {}): Promise<string | null> => {
+  const r = await visibleBookFile(id, ctx, opts);
   return r ? join(r.root || LIBRARY_ROOT, r.file) : null;
+};
+/** The file and, when it is another source's kept copy (lib/bookVersionsRead.ts), the source: the suffix every chapter-keyed cache entry needs. */
+const bookFileVersioned = async (id: string, ctx: ViewCtx): Promise<{ abs: string; tag: string } | null> => {
+  const r = await visibleBookFile(id, ctx);
+  return r ? { abs: join(r.root || LIBRARY_ROOT, r.file), tag: r.version ? `:v${r.version}` : '' } : null;
 };
 // Bytes of a series' first downloaded page — the universal fallback when a remote cover/backdrop URL can't be
 // fetched (hotlink-protected CDN, dead link, timeout, unparsed cover). Guarantees art for any downloaded series.
@@ -330,7 +342,7 @@ const firstPageInput = async (id: string, ctx: ViewCtx): Promise<Buffer> => {
     `SELECT s.id, ${firstPageBookOf('s')} AS cover_book_id FROM lib_series s WHERE s.id = $1`, [id]);
   const kept = s ? await readFile(artFile(s.id, 'page')).catch(() => null) : null;
   if (kept) return kept;
-  const abs = s?.cover_book_id ? await bookFileAbs(s.cover_book_id, ctx) : null;
+  const abs = s?.cover_book_id ? await bookFileAbs(s.cover_book_id, ctx, { canonical: true }) : null;
   if (!abs) throw Object.assign(new Error('no cover'), { statusCode: 404 });
   // A cover chapter whose file is gone -- deleted or moved by hand, which is what Rescan everything finds (v0.55.4), or a
   // library folder not mounted right now -- is a 404, as a chapter's own thumbnail is (pageOrGone, below): the admin
@@ -385,8 +397,11 @@ async function backdropRecipe(id: string, style: 'hero' | 'banner' | null, ar: H
       producer: async () => {
         let input: Buffer;
         let fromBanner = true;
-        if (ovr.banner === 'upload') input = await readFile(artFile(id, 'banner'));
-        else { try { input = await fetchCoverImage(ovr.banner!); } catch { input = await firstPageInput(id, ctx); fromBanner = false; } }
+        // A missing uploaded banner file falls back to the first page, as a banner link that will not load does (S1).
+        if (ovr.banner === 'upload') {
+          const up = await readFile(artFile(id, 'banner')).catch((e: NodeJS.ErrnoException) => { if (e?.code === 'ENOENT') return null; throw e; });
+          if (up) input = up; else { input = await firstPageInput(id, ctx); fromBanner = false; }
+        } else { try { input = await fetchCoverImage(ovr.banner!); } catch { input = await firstPageInput(id, ctx); fromBanner = false; } }
         const look = backdropLook(style, { hasUrl: true, fromBanner });
         const buffer = look === 'hero' ? await heroSharp(input, ar) : look === 'banner' ? await bannerSharp(input) : await ambientComposite(input);
         return { buffer, contentType: 'image/webp' };
@@ -484,7 +499,9 @@ async function backdropRecipe(id: string, style: 'hero' | 'banner' | null, ar: H
     };
   }
   if (!art.banner) queueHero(id);
-  const url = art.banner || art.cover;
+  // With no banner of its own, the wash is made from the cover -- the admin's, when they set one, else the online one.
+  const ownCover = !art.banner && ovr?.cover && ovr.cover !== FIRST_PAGE ? ovr.cover : null;
+  const url = art.banner || ownCover || art.cover;
   // The look the art in hand would get: the hero shows a banner OR a cover sharp (only the no-art first page stays
   // ambient), the series page only a real banner -- a cover blown up to a banner's frame stays the blurred wash.
   const planned = backdropLook(style, { hasUrl: !!url, fromBanner: !!art.banner });
@@ -502,7 +519,7 @@ async function backdropRecipe(id: string, style: 'hero' | 'banner' | null, ar: H
       let fetched = false;
       try {
         if (!url) throw new Error('no remote art');
-        input = await fetchCoverImage(url, srcRow?.source_id || undefined);
+        input = ownCover === 'upload' ? await readFile(artFile(id, 'cover')) : await fetchCoverImage(url, srcRow?.source_id || undefined);
         fetched = true;
       } catch {
         input = await firstPageInput(id, ctx);
@@ -682,6 +699,8 @@ const thumbWidth = (req: FastifyRequest): number => {
   const w = Number((req.query as any)?.w);
   return w === 800 || w === 1600 ? w : 400;
 };
+/** Eight hex digits of the cover URL's hash: the part of a thumbnail's cache key that follows the art it was made from. */
+const coverTag = (url: string): string => createHash('sha1').update(url).digest('hex').slice(0, 8);
 // Series cover: an admin's (an upload, a link, or the first page by choice), else the real cover art (the source's, or
 // AniList's when its entry is named as the series is, cached in series_art.cover); fall back to the first page of
 // chapter 1. Distinct cache variants so it upgrades to the real cover once one is known.
@@ -711,7 +730,9 @@ export const serveLibSeriesThumb = async (req: FastifyRequest, reply: FastifyRep
     'SELECT a.cover, s.source_id, a.rev FROM series_art a LEFT JOIN lib_series s ON s.id = a.series_id WHERE a.series_id = $1', [id]);
   if (art?.cover) {
     // `rev`: a cover replaced under the same series (backdropRecipe says why) is a new key; 0 keeps the one it was.
-    return serveImage(req, reply, `lib-sthumb:${id}:c${art.rev ? `:r${art.rev}` : ''}${wk}`, async () => {
+    // The cover's own address is in the key too: a series re-matched to another work changed `cover` without a `rev` bump, and the
+    // 400 px card kept the first work's art (cached 2026-09-21) while the 800/1600 px poster, cached later, showed the new one.
+    return serveImage(req, reply, `lib-sthumb:${id}:c${art.rev ? `:r${art.rev}` : ''}:u${coverTag(art.cover)}${wk}`, async () => {
       // remote cover first; on ANY failure (hotlink CDN, dead link, timeout) fall back to the first page
       const input = await seriesCoverInput(id, vc(req));
       storeColor(id, input);
@@ -733,10 +754,14 @@ export async function seriesCoverInput(id: string, ctx: ViewCtx): Promise<Buffer
   if (ovr?.cover === 'upload') {
     const path=resolve(ART_DIR,basename(artFile(id,'cover')));
     if(!path.startsWith(resolve(ART_DIR)+sep))throw Object.assign(new Error('no cover'),{statusCode:404});
-    return readFile(path);
+    // An uploaded cover whose file is gone (a restored database without its art folder, a file removed by hand) is no
+    // cover: the series falls through to the art below, as if none had been uploaded, instead of answering 500.
+    // Reintroduce by returning the read: "an uploaded cover whose file is gone" in prunedBooks.int.test.ts sees 500.
+    const bytes = await readFile(path).catch((e: NodeJS.ErrnoException) => { if (e?.code === 'ENOENT') return null; throw e; });
+    if (bytes) return bytes;
   }
-  if (ovr?.cover === FIRST_PAGE) return firstPageInput(id, ctx);
-  if (ovr?.cover) {
+  else if (ovr?.cover === FIRST_PAGE) return firstPageInput(id, ctx);
+  else if (ovr?.cover) {
     try { return await fetchCoverImage(ovr.cover); } catch { return firstPageInput(id, ctx); }
   }
   const local = await readLocalSeriesArt(id, 'cover');
@@ -836,9 +861,14 @@ export const serveLibBookThumb = async (req: FastifyRequest, reply: FastifyReply
   // the bytes by the cache. The series thumb and the page route already checked first; this one did not.
   // Reintroduce by moving the bookFileAbs call back inside the producer: "a capped member gets 404 on a
   // warmed book thumbnail" in komgaCompat.int.test.ts sees 200.
-  const abs = await bookFileAbs(id, vc(req));
-  if (!abs) return reply.code(404).send({ error: 'not_found' });
-  return serveImage(req, reply, `lib-bthumb:${id}`, async () => {
+  const file = await bookFileVersioned(id, vc(req));
+  if (!file) return reply.code(404).send({ error: 'not_found' });
+  const abs = file.abs;
+  // Keyed by the file's own version too (2026-11-18): an endorse or a refetch replaces the file on the same row, and a key of the
+  // row alone kept answering the old file's first page -- a thumbnail that matched no copy anyone could open.
+  const st = await stat(abs).catch(() => null);
+  const fv = st ? `:${pageFileVersionOf(st)}` : '';
+  return serveImage(req, reply, `lib-bthumb:${id}${file.tag}${fv}`, async () => {
     const first = await pageOrGone(abs, 0);
     if (!first) throw Object.assign(new Error('empty'), { statusCode: 404 });
     q('UPDATE lib_books SET pages=$1 WHERE id=$2 AND pages<>$1', [first.total, id]).catch(() => {});
@@ -856,8 +886,11 @@ export const serveLibBookThumb = async (req: FastifyRequest, reply: FastifyReply
  * translated page's, and must not keep the original once the translation is there.
  */
 export const serveLibBookPage = async (req: FastifyRequest, reply: FastifyReply, id: string, pageNo: number, w: number, fit = 0, tl: string | null = null) => {
-  const abs = await bookFileAbs(id, vc(req));
-  if (!abs) return reply.code(404).send({ error: 'no_book' });
+  const file = await bookFileVersioned(id, vc(req));
+  if (!file) return reply.code(404).send({ error: 'no_book' });
+  const abs = file.abs;
+  // A translation is stored against the endorsed file's pages; another source's copy is served as plain pages (lib/bookVersionsRead.ts).
+  if (file.tag) tl = null;
   // The reader changes ?cv= after reversible page edits. The disk cache must identify the new bytes too,
   // otherwise a fresh browser URL would still be answered with the old cached page.
   const fileStat = await stat(abs).catch(() => null);
@@ -866,17 +899,31 @@ export const serveLibBookPage = async (req: FastifyRequest, reply: FastifyReply,
   const requestedVersion = (req.query as Record<string, unknown>).cv;
   if (requestedVersion !== undefined && requestedVersion !== fileVersion)
     return reply.code(409).send({ error: 'page_version_changed', message: 'The chapter changed. Reload its page list or restart this download.' });
+  // A strip the source stamped on every page, cut off when the admin turned that on for the source (lib/edgeMarks.ts). Not on a
+  // translated page: its stored regions are placed on the page as it is in the file.
+  const trim = tl ? null : await trimFor(abs, fileStat.mtimeMs);
+  // The reader's page theme, drawn in here rather than laid over the column as a CSS filter (lib/pageTone.ts).
+  const tone = toneOf((req.query as Record<string, unknown>).tone);
   const currentPage = async () => {
     const page = await pageOrGone(abs, pageNo - 1);
     if (await pageFileVersion(abs) !== fileVersion)
       throw Object.assign(new Error('The chapter changed while reading this page. Restart its download.'), { statusCode: 409 });
+    if (page && trim) {
+      const cut = await trimPage(page.bytes, trim.marks).catch(() => null);
+      if (cut) return { ...page, bytes: cut.buffer, name: page.name.replace(/\.[^.]+$/, '') + '.webp' };
+    }
+    if (page && tone) {
+      const toned = await tonePage(page.bytes, tone).catch(() => null);
+      if (toned) return { ...page, bytes: toned.buffer, name: page.name.replace(/\.[^.]+$/, '') + '.webp' };
+    }
     return page;
   };
+  const cacheVersion = fileVersion + (trim?.tag ?? '') + (tone ? `:tone-${tone}` : '');
   if (tl && !w) {
     const engine = (await translateOn()) ? await engineKey() : null;
     const done = engine ? await doneTranslation(id, pageNo, tl, engine) : null;
     if (done && engine) {
-      return serveImage(req, reply, `lib-page:${id}:${pageNo}:tl${tl}:${engine}:r${RENDER_VERSION}:${done.at}${fit ? `:fit${fit}` : ''}:${fileVersion}`, async () => {
+      return serveImage(req, reply, `lib-page:${id}:${pageNo}:tl${tl}:${engine}:r${RENDER_VERSION}:${done.at}${fit ? `:fit${fit}` : ''}:${cacheVersion}`, async () => {
         const page = await currentPage();
         if (!page) throw Object.assign(new Error('no page'), { statusCode: 404 });
         const drawn = await drawPage(page.bytes, done.regions, tl);
@@ -889,20 +936,20 @@ export const serveLibBookPage = async (req: FastifyRequest, reply: FastifyReply,
     return reply.header('content-type', out.contentType).header('cache-control', 'private, no-store').send(out.buffer);
   }
   if (fit && !w) {
-    return serveImage(req, reply, `lib-page:${id}:${pageNo}:fit${fit}:${fileVersion}`, async () => {
+    return serveImage(req, reply, `lib-page:${id}:${pageNo}:fit${fit}:${cacheVersion}`, async () => {
       const page = await currentPage();
       if (!page) throw Object.assign(new Error('no page'), { statusCode: 404 });
       return pageForScreen(page.bytes, libCt(page.name), fit);
     });
   }
   if (w && Number.isInteger(w) && w >= 64 && w <= 2000) {
-    return serveImage(req, reply, `lib-page:${id}:${pageNo}:w${w}:${fileVersion}`, async () => {
+    return serveImage(req, reply, `lib-page:${id}:${pageNo}:w${w}:${cacheVersion}`, async () => {
       const page = await currentPage();
       if (!page) throw Object.assign(new Error('no page'), { statusCode: 404 });
       return pageAtWidth(page.bytes, w, 74);
     });
   }
-  return serveImage(req, reply, `lib-page:${id}:${pageNo}:${fileVersion}`, async () => {
+  return serveImage(req, reply, `lib-page:${id}:${pageNo}:${cacheVersion}`, async () => {
     const page = await currentPage();
     if (!page) throw Object.assign(new Error('no page'), { statusCode: 404 });
     q('UPDATE lib_books SET pages=$1 WHERE id=$2 AND pages<>$1', [page.total, id]).catch(() => {});
@@ -1217,6 +1264,13 @@ export default async function imageRoutes(app: FastifyInstance) {
     // as no art at all rather than as a low-quality one. Whitelisted rather than free-form so this cannot
     // become a request to render someone's 8000px file.
     const width = w === '1600' ? 1600 : w === '800' ? 800 : 400;
+    // A reader who may not reach the sources (2026-11-18) gets AniList's covers only -- what their Discover shows -- never a fetch of any
+    // other address on their behalf.
+    if (!(await mayDownload(((req as any).viewCtx?.userId as string | null | undefined) ?? null))) {
+      let host = '';
+      try { host = new URL(u).hostname; } catch { /* not a URL */ }
+      if (source || !/(^|\.)anilist\.co$|(^|\.)anili\.st$/.test(host)) return reply.code(403).send({ error: 'forbidden' });
+    }
     // The width is part of the cache key, or the first variant fetched would be served for every size.
     // ⚠️ `srccover2`, not `srccover`. Every entry written under the old prefix may be a grey placeholder
     // stored as though it were the cover, and there is no way to tell one from a real cover without decoding
@@ -1225,7 +1279,11 @@ export default async function imageRoutes(app: FastifyInstance) {
     return serveImage(req, reply, `srccover2:${width}:${u}`, async () => {
       let input: Buffer;
       try {
-        input = await sourceCoverInput(u, source);
+        // MangaDex serves each cover as the upload (often 2-3 MB) and as 256 and 512 px copies of it. A card is 400 px, so it asks
+        // for the 512 copy -- some fifty times fewer bytes, which is what made a Discover page of them load at all. The original
+        // is the fallback, for a title whose copy is not made (yet) and for any other size.
+        const small = mangadexThumb(u, width);
+        input = small ? await sourceCoverInput(small, source).catch(() => sourceCoverInput(u, source)) : await sourceCoverInput(u, source);
       } catch (e) {
         // A value that is not a URL is a caller's mistake, not a bad minute on someone's CDN: it cannot be
         // retried into working, and every affected tile answered 500 with a TypeError in the log. Serve the

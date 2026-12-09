@@ -22,6 +22,10 @@
  *     - at least one row, all of them `completed`  -> everyone who started it finished it
  *     - any row with completed = false             -> somebody is partway through; leave it alone
  *     - no rows at all                             -> nobody has read it; not this job's business
+ *   ⚠️ AND NOBODY WHO FOLLOWS THE SERIES STILL HAS IT AHEAD (2026-12-02). "Everyone who started it" left out the member
+ *   who favourites or subscribes to the series and simply has not reached this chapter yet: they have no row, so the
+ *   first member to finish it deleted it for them. Now a chapter stays while any follower (favorites or
+ *   series_subscriptions) of its series has no finished row for it -- `followerAhead`, in dueSql and keptReasons alike.
  *   The clock is `max(updated_at)` over those rows, so the grace period restarts if anyone touches it again,
  *   and the last person to finish gets the full N days rather than the first.
  *   ⚠️ `completed` alone is not "finished": a page ping never un-completes a row (lib/progress.ts keeps
@@ -97,6 +101,19 @@ import { coverPageBooks, keepCoverPage } from './seriesArt';
 const FETCHABLE = `sl.status <> 'blocked' AND (sl.chosen->>'pages') IS DISTINCT FROM '0'`;
 
 /**
+ * Someone who follows the series of the lib_books row `b` -- a favourite or a subscription, an account that is not
+ * disabled -- has not finished this chapter (no row, or one not completed at the end of the file): it is still ahead of
+ * them, and the file stays (the header).
+ */
+const followerAhead = `EXISTS (
+  SELECT 1 FROM (SELECT f.user_id FROM favorites f WHERE f.series_id = b.series_id
+                 UNION SELECT ss.user_id FROM series_subscriptions ss WHERE ss.series_id = b.series_id) fol
+    JOIN users fu ON fu.id = fol.user_id AND NOT fu.disabled
+   WHERE NOT EXISTS (SELECT 1 FROM read_progress frp
+                      WHERE frp.user_id = fol.user_id AND frp.book_id = b.id
+                        AND frp.completed AND (COALESCE(b.pages, 0) <= 1 OR frp.page >= b.pages - 1)))`;
+
+/**
  * "Never the last copy" (the header) over the lib_books row `b` and its LEFT JOINed book_overrides row `ov`: true when the
  * series has a listing and some number the file holds is not in it as a row the sweep could fetch again. One fragment
  * for the job (dueSql) and for its explanation (keptReasons), so the two cannot drift.
@@ -164,6 +181,9 @@ export function dueSql(limit: number | null): string {
              -- the last reader finished the copy that is on disk now, not the one this file replaced
              AND done.done_at >= to_timestamp(b.mtime / 1000.0)
              AND NOT EXISTS (SELECT 1 FROM bookmarks bm WHERE bm.book_id = b.id)
+             -- nobody who follows the series still has it ahead of them (see WHO COUNTS AS HAVING READ IT). Reintroduce by
+             -- dropping it: "a follower who has not reached a chapter keeps it" in chapterCleanup.int.test.ts finds it gone.
+             AND NOT ${followerAhead}
              -- never the last copy (see the header): once the series has a listing, every number the file holds is
              -- in it. The number is override-aware, as the listing's are under posting order; an admin's number
              -- cancels a range (rangeEnd is NULL, and generate_series gives nothing). Reintroduce by dropping the
@@ -211,7 +231,7 @@ export const cleanupLog = { on: logLevel === 'debug' || logLevel === 'trace' };
 const trace = (line: string) => { if (cleanupLog.on) console.log(`[cleanup] ${line}`); };
 
 /** Why a read chapter on the download disk stays this run: the first rule that holds it, in dueSql's order. */
-export type KeptWhy = 'reading' | 'inferred' | 'recent' | 'changed' | 'removed' | 'bookmarked' | 'last_copy' | 'hidden';
+export type KeptWhy = 'reading' | 'inferred' | 'recent' | 'changed' | 'removed' | 'bookmarked' | 'followed' | 'last_copy' | 'hidden';
 
 export interface KeptReasons {
   /** Chapters on the download disk somebody opened, not deleted yet. */
@@ -246,6 +266,7 @@ export async function keptReasons(days: number): Promise<KeptReasons> {
               WHEN done.done_at < to_timestamp(b.mtime / 1000.0) THEN 'changed'
               WHEN s.deleted_at IS NOT NULL THEN 'removed'
               WHEN EXISTS (SELECT 1 FROM bookmarks bm WHERE bm.book_id = b.id) THEN 'bookmarked'
+              WHEN ${followerAhead} THEN 'followed'
               WHEN ${lastCopy} THEN 'last_copy'
               WHEN ${atHiddenNumber('b')} THEN 'hidden'
             END AS why,
@@ -279,6 +300,7 @@ const KEPT_LINE: Record<KeptWhy, (days: number) => string> = {
   changed: () => 'the file on disk is newer than the last read of it (fetched again since)',
   removed: () => 'its series is removed (Delete files is for those)',
   bookmarked: () => 'it has a bookmark',
+  followed: () => 'someone who follows the series has not read it yet',
   last_copy: () => 'the sources no longer list it as one they could fetch again, so it is the last copy',
   hidden: () => 'its number is hidden by hand',
 };
@@ -312,7 +334,9 @@ async function explainRun(days: number): Promise<void> {
  * admin's Delete files passes 'deleted', Verify passes 'missing', and Rescan passes 'rescan_missing'. The
  * latter two are observations rather than deliberate deletions, so the updater recovers both -- see heldBooks.
  */
-export type PrunedReason = 'deleted' | 'missing' | 'rescan_missing';
+// 'removed': Remove from series (fork, lib/removedChapters.ts) -- deleted on purpose, so held, like 'deleted'; Restore turns
+// it into 'missing' so the sweep fetches it back.
+export type PrunedReason = 'deleted' | 'missing' | 'rescan_missing' | 'removed';
 
 export async function tombstoneBooks(ids: string[], reason: PrunedReason | null = null): Promise<void> {
   if (!ids.length) return;

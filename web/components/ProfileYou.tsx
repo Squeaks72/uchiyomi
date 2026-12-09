@@ -110,7 +110,7 @@ export function BadgesCard({ stats, span = '' }: { stats?: Stats; span?: string 
         <h2 className="font-display text-base font-semibold">{tr('Badges')}</h2>
         {locked.length > 1 && (
           <button type="button" onClick={() => setShowLocked((v) => !v)} aria-pressed={showLocked} data-badges-locked
-            className={`btn-key h-7 px-2.5 text-[11px] ${showLocked ? 'btn-key-accent' : 'text-fog-400'}`}>
+            className={`btn-key h-7 px-2.5 text-xs ${showLocked ? 'btn-key-accent' : 'text-fog-400'}`}>
             {tr('Show locked')}
           </button>
         )}
@@ -129,8 +129,8 @@ export function BadgesCard({ stats, span = '' }: { stats?: Stats; span?: string 
               className={`grid w-[76px] justify-items-center gap-1.5 rounded-[14px] border px-1 pb-1.5 pt-2 transition ${
                 on ? 'border-ink-700 bg-ink-800' : 'border-transparent hover:border-ink-700 hover:bg-ink-800'}`}>
               <BadgeEmblem badge={b} earned={got} have={badgeHave(b, stats)} size={56} still={still} delay={2 + i * 0.9} />
-              <span className={`text-center text-[11px] leading-tight ${got ? 'text-fog-100' : 'text-fog-400'}`}>{tr(b.label)}</span>
-              {!got && <span className="-mt-1 text-[10px] tabular-nums text-fog-500">{badgeHave(b, stats)}/{b.goal}</span>}
+              <span className={`text-center text-xs leading-tight ${got ? 'text-fog-100' : 'text-fog-400'}`}>{tr(b.label)}</span>
+              {!got && <span className="-mt-1 text-xs tabular-nums text-fog-500">{badgeHave(b, stats)}/{b.goal}</span>}
             </button>
           );
         })}
@@ -220,7 +220,7 @@ export function StudioCard({ span = '' }: { span?: string }) {
         <div className="flex flex-wrap gap-1.5">
           {([90, 180, 365, 'all'] as const).map((d) => (
             <button key={d} onClick={() => setDays(d)} aria-pressed={days === d} data-studio-range={d}
-              className={`chip text-[11px] ${days === d ? 'border-accent/50 text-accent' : 'text-fog-400'}`}>
+              className={`chip text-xs ${days === d ? 'border-accent/50 text-accent' : 'text-fog-400'}`}>
               {d === 'all' ? tr('All time') : tr('{n} days', { n: d })}
             </button>
           ))}
@@ -231,7 +231,7 @@ export function StudioCard({ span = '' }: { span?: string }) {
         <p className="py-6 text-center text-sm text-fog-500">{tr('Nothing read in this window yet.')}</p>
       ) : all ? (
         <div data-studio-all>
-          <p className="mb-1.5 text-[11px] uppercase tracking-widest text-fog-500">
+          <p className="mb-1.5 text-xs uppercase tracking-widest text-fog-500">
             {bookCountText(data?.windowChapters ?? total)}
             {/* The first read, or where a strip of more than ten years begins (it is cut there). */}
             {data?.first_read_at && series.length > 0
@@ -245,7 +245,7 @@ export function StudioCard({ span = '' }: { span?: string }) {
               the pace per chapter and what the figures are built on. Static: nothing counts up. */}
           {time && (
             <div data-studio-time>
-              <p className="mb-1.5 text-[11px] uppercase tracking-widest text-fog-500">{tr('Reading time')}</p>
+              <p className="mb-1.5 text-xs uppercase tracking-widest text-fog-500">{tr('Reading time')}</p>
               <div className="grid grid-cols-3 gap-2">
                 {[
                   { label: tr('Last 7 days'), ...time.week },
@@ -253,40 +253,40 @@ export function StudioCard({ span = '' }: { span?: string }) {
                   { label: String(time.year.year), ...time.year },
                 ].map((tile) => (
                   <div key={tile.label} className="min-w-0 rounded-xl border border-ink-700/70 bg-ink-850/50 px-2.5 py-2">
-                    <p className="truncate text-[10px] text-fog-500">{tile.label}</p>
+                    <p className="truncate text-xs text-fog-500">{tile.label}</p>
                     <p className="truncate font-display text-base font-semibold tabular-nums text-fog-100">{hoursText(tile.ms)}</p>
-                    <p className="truncate text-[10px] text-fog-500">{bookCountText(tile.chapters)}</p>
+                    <p className="truncate text-xs text-fog-500">{bookCountText(tile.chapters)}</p>
                   </div>
                 ))}
               </div>
               {perChapterText(time.window.perChapterMs) && <p className="mt-2 text-xs text-fog-300">{perChapterText(time.window.perChapterMs)}</p>}
-              <p className="mt-0.5 text-[11px] text-fog-500">{tr('Counted from page turns; long pauses are left out.')}</p>
+              <p className="mt-0.5 text-xs text-fog-500">{tr('Counted from page turns; long pauses are left out.')}</p>
             </div>
           )}
           <div>
-            <p className="mb-1.5 text-[11px] uppercase tracking-widest text-fog-500">
+            <p className="mb-1.5 text-xs uppercase tracking-widest text-fog-500">
               {bookCountText(data?.windowChapters ?? total)}
             </p>
             {series.length > 0 && <Heatmap values={counts} start={series[0].day} />}
           </div>
           <div>
-            <p className="mb-1 text-[11px] uppercase tracking-widest text-fog-500">{tr('Pace')}</p>
+            <p className="mb-1 text-xs uppercase tracking-widest text-fog-500">{tr('Pace')}</p>
             <Pace values={counts} />
           </div>
           <div>
-            <p className="mb-2 text-[11px] uppercase tracking-widest text-fog-500">{tr('By weekday')}</p>
+            <p className="mb-2 text-xs uppercase tracking-widest text-fog-500">{tr('By weekday')}</p>
             <Bars items={dow.map((v, i) => ({ label: tr(DOW[i]), value: v }))} />
           </div>
           {/* v0.61.0: when in the day, in the reader's own hours, and on which devices. */}
           {!!time?.window.byHour.some((v) => v > 0) && (
             <div data-studio-hours>
-              <p className="mb-2 text-[11px] uppercase tracking-widest text-fog-500">{tr('By hour')}</p>
+              <p className="mb-2 text-xs uppercase tracking-widest text-fog-500">{tr('By hour')}</p>
               <Columns values={time.window.byHour} />
             </div>
           )}
           {devices.length > 0 && (
             <div data-studio-devices>
-              <p className="mb-2 text-[11px] uppercase tracking-widest text-fog-500">{tr('Devices')}</p>
+              <p className="mb-2 text-xs uppercase tracking-widest text-fog-500">{tr('Devices')}</p>
               <Bars items={devices} wideHint />
             </div>
           )}

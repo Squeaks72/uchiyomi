@@ -8,7 +8,7 @@ import { libraryHref } from '@/lib/libraryQuery';
 import { isMine, type ListOwner, type ListRow } from '@/lib/lists';
 import { Avatar } from './Avatar';
 
-const TAG = 'rounded-[4px] border px-1.5 text-[10px] font-semibold leading-4';
+const TAG = 'rounded-[4px] border px-1.5 text-xs font-semibold leading-4';
 
 export function ListTags({ list }: { list: Pick<ListRow, 'kind' | 'shared' | 'mine'> }) {
   const live = list.kind === 'smart';

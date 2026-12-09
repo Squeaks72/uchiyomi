@@ -10,14 +10,14 @@
 // what is set and opens an editor, and the rows few people change fold under More options. Server stays first:
 // `test/e2e/run.mjs` reads the first 4000 characters of body text for the install-count payload.
 //
-// The only Save button left is the scanlation groups' one, in its editor's footer, because those are lists that are
-// edited in several steps and must land as one write.
+// No Save buttons: every row saves on its own, the scanlation groups' lists too (2026-12-02), a moment after the last
+// change, as one write.
 //
 // Toasts survive on exactly two rows, and only for the sentence the inline tick cannot say: the install count
 // ("Thank you — counted" / "No longer counted", because opting out destroys the identifier) and the read-chapter cleanup
 // ("Read chapters will be deleted" / "Read chapters are kept", because it deletes files). Every other row's outcome is
 // its own state plus the tick.
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import { useToast } from '@/components/Toast';
@@ -41,10 +41,12 @@ import { NotificationsSection } from '@/components/AdminNotifications';
 import { NetworkSettings } from '@/components/NetworkSettings';
 import { SlowArchiveRow } from '@/components/ArchiveSettings';
 import { PolitenessRow } from '@/components/PolitenessSettings';
+import { VersionCleanupRow } from '@/components/VersionCleanup';
 import { TranslateRow } from '@/components/TranslateSettings';
 import { isDesktop } from '@/lib/desktop';
 import { ssoOnly, useAuthConfig } from '@/lib/authConfig';
 import { adultShown } from '@/lib/adult';
+import { ChipPicker } from '@/components/ChipPicker';
 import { addable, moveIn, orderRows } from '@/lib/sourceOrder';
 import { moveTo, useDragReorder } from '@/lib/dragReorder';
 import { discoverSources } from '@/lib/sourceGroups';
@@ -53,6 +55,7 @@ import { joinSentences } from '@/lib/jobs';
 import { clockText, hoursText, intervalChoices } from '@/lib/settingsChoices';
 import { TitleLogoScan } from '@/components/TitleLogoScan';
 import { AutomaticCoverTitles } from '@/components/TitleExtraction';
+import { BookOrbitSync } from '@/components/BookOrbitSync';
 
 /** One PATCH. Resolves once the server has answered, so the row that called it can show its tick. */
 type Save = (body: Record<string, unknown>) => Promise<unknown>;
@@ -184,7 +187,7 @@ function NoticeChaptersSection({ data, save }: { data: any; save: Save }) {
 function AdultHidingRow({ data, save }: { data: any; save: Save }) {
   const qc = useQueryClient();
   return (
-    <SwitchRow id="adult-hiding" label={tr('Hide 18+ until someone shows it')} on={data.adult_hiding !== false}
+    <SwitchRow id="adult-hiding" keepHelp label={tr('Hide 18+ until someone shows it')} on={data.adult_hiding !== false}
       help={tr('18+ titles, libraries and sources stay out of sight until someone taps Show 18+. Turn this off if only adults use this server: nothing is hidden, and Show 18+ goes away. Age limits on accounts still apply.')}
       onChange={(next) => save({ adultHiding: next }).then(() => qc.invalidateQueries())} />
   );
@@ -257,25 +260,16 @@ function AdultFilterSection({ data, save }: { data: any; save: Save }) {
       <EditorSheet title={tr('18+ filter')} open={editor.open} onClose={editor.close}>
         <div className="py-3 first:pt-1">
           <p className="mb-2 max-w-prose text-[12px] leading-relaxed text-fog-400">
-            {tr('Genres to keep off the shelf while “Show 18+” is off. This hides nothing from anyone who goes looking: links, bookmarks, downloads and reading progress are unaffected.')}
+            {tr('Genres to keep out of Discover while “Show 18+” is off. Series already in your library are not judged by genre: only their library’s age rating decides whether they are hidden.')}
           </p>
-          <div className="flex flex-wrap gap-1.5" data-adult-genres>
-            {allGenres.length === 0 && <span className="text-[11px] text-fog-500">{tr('No genres yet.')}</span>}
-            {allGenres.map((g) => (
-              <button key={g.key} type="button"
-                onClick={() => flip('adultGenres', genres, setGenres, g.key)}
-                aria-pressed={has(genres, g.key)}
-                className={`btn-key whitespace-nowrap ${has(genres, g.key) ? 'btn-key-accent' : ''}`}>
-                {g.label || g.key}
-              </button>
-            ))}
+          <div data-adult-genres>
+            {allGenres.length === 0 && genres.length === 0 && <span className="text-xs text-fog-500">{tr('No genres yet.')}</span>}
+            <ChipPicker label={tr('Genres')} options={allGenres.map((g) => ({ key: g.key, label: g.label || g.key }))} selected={genres}
+              onToggle={(k) => flip('adultGenres', genres, setGenres, k)} />
           </div>
         </div>
-        <p className="max-w-prose py-3 text-[11px] leading-relaxed text-fog-500" data-source-ratings-note>
+        <p className="max-w-prose py-3 text-xs leading-relaxed text-fog-500" data-source-ratings-note>
           {tr('A whole source is rated on its own sheet: Sources ▸ the source ▸ Age rating. Adult only also keeps it from accounts limited below 18.')}
-        </p>
-        <p className="py-3 text-[11px] leading-relaxed text-fog-500">
-          {tr('One series can be let through on its own page — Edit details ▸ “Always show”.')}
         </p>
       </EditorSheet>
     </>
@@ -338,13 +332,13 @@ function SourceOrderSection({ data, save }: { data: any; save: Save }) {
             {tr('When a series follows more than one source, a new chapter is taken from the highest one here that has it, after your scanlation group preferences. Chapters you already have are never replaced because of it. A series can have its own order in its Sources & translations.')}
           </p>
           {rows.length === 0 && (
-            <p className="mt-3 text-[11px] text-fog-500">{tr('No order set: each series prefers the source it was added from.')}</p>
+            <p className="mt-3 text-xs text-fog-500">{tr('No order set: each series prefers the source it was added from.')}</p>
           )}
           {rows.length > 0 && (
             <ol className="mt-3 space-y-1">
               {rows.map((r, i) => (
                 <li key={r.id} {...drag.item(i)} className="flex items-center gap-2 rounded-lg bg-ink-900/60 px-3 py-2">
-                  <span className="w-5 shrink-0 text-[11px] tabular-nums text-fog-500">{i + 1}</span>
+                  <span className="w-5 shrink-0 text-xs tabular-nums text-fog-500">{i + 1}</span>
                   {r.name
                     ? <span className="truncate text-sm text-fog-200">{r.name}</span>
                     : <span className="truncate text-sm text-fog-500" title={r.id}>{tr('Not available right now')}</span>}
@@ -363,12 +357,10 @@ function SourceOrderSection({ data, save }: { data: any; save: Save }) {
         </div>
         {rest.length > 0 && (
           <div className="py-3">
-            <p className="mb-1.5 text-[11px] text-fog-500">{tr('Add a source to the order')}</p>
-            <div className="flex flex-wrap gap-1.5">
-              {rest.map((x) => (
-                <button key={x.id} type="button" onClick={() => commit([...order, x.id])} className="btn-key">{x.name}</button>
-              ))}
-            </div>
+            <p className="mb-1.5 text-xs text-fog-500">{tr('Add a source to the order')}</p>
+            {/* A search over the sources not yet in the order (there can be dozens), not a wall of keys. */}
+            <ChipPicker label={tr('Sources')} options={rest.map((x) => ({ key: x.id, label: x.name }))} selected={[]}
+              onToggle={(k) => commit([...order, k])} chipClass="text-xs" />
           </div>
         )}
       </EditorSheet>
@@ -457,7 +449,7 @@ function ServerSection({ data, save }: { data: any; save: Save }) {
             onSave={(v) => save({ serverName: v })} />
         </RowBlock>
         {!desktop && !ssoOnly(authConfig) && (
-          <SwitchRow id="registration" label={tr('Open registration')} help={tr('Let anyone create their own account')}
+          <SwitchRow id="registration" label={tr('Open registration')} keepHelp help={tr('Let anyone create their own account')}
             on={!!data.allow_registration} onChange={(next) => save({ allowRegistration: next })} />
         )}
         {/* "Who is reading?" on the sign-in screen (bff /auth/pick): at home only. */}
@@ -475,12 +467,20 @@ function ServerSection({ data, save }: { data: any; save: Save }) {
           Not on desktop: its server is reached from its own computer alone, always at home. */}
       {!desktop && <NetworkSettings />}
 
+      {/* Other apps this server talks to (2026-12-02): BookOrbit's two-way sync, out of Maintenance → Advanced, which now
+          holds maintenance alone. */}
+      <RowGroup title={tr('Connections')}>
+        <RowBlock id="bookorbit-sync"><BookOrbitSync /></RowBlock>
+      </RowGroup>
+
+      {/* Basics first (2026-11-16): name, sign-up and the home profile list stay in view; update checks and the install count are set once. */}
+      <MoreOptions id="server-more">
       <RowGroup title={tr('Updates and privacy')}>
         <SwitchWithMore id="update-check" label={tr('Check for updates')} help={tr('Asks GitHub once a day; nothing about this server is sent.')}
           on={data.update_check !== false} onChange={(next) => save({ updateCheck: next })}
           more={(
             <Disclosure label={tr('How this works')}>
-              <p className="max-w-prose text-[11px] leading-relaxed text-fog-500">
+              <p className="max-w-prose text-xs leading-relaxed text-fog-500">
                 {tr('Ask GitHub once a day whether a newer Uchiyomi has been released, and show it under Health. Nothing about this server is sent — it is the same public page you could open yourself.')}
               </p>
             </Disclosure>
@@ -500,17 +500,17 @@ function ServerSection({ data, save }: { data: any; save: Save }) {
             // to a closed drawer.
             <Disclosure key={on ? 'counting' : 'not-counting'} defaultOpen={on}
               label={on ? tr('What is sent, once a day') : tr('What would be sent, once a day')}>
-              <p className="max-w-prose text-[11px] leading-relaxed text-fog-500">
+              <p className="max-w-prose text-xs leading-relaxed text-fog-500">
                 {tr('Off by default. Nobody can see how many people self-host this, which makes it hard to know whether a release reached anyone. If you turn this on, once a day your server sends the few facts below — and nothing else — to uchiyomi.com.')}
               </p>
               {preview && (
                 <div className="mt-2 rounded-xl border border-ink-700 bg-ink-950/60 p-3">
-                  <pre className="overflow-x-auto text-[11px] leading-relaxed text-fog-300">
+                  <pre className="overflow-x-auto text-xs leading-relaxed text-fog-300">
                     <code>{`POST ${preview.url}\n${JSON.stringify(preview.payload, null, 2)}`}</code>
                   </pre>
                 </div>
               )}
-              <ul className="mt-2 max-w-prose space-y-1 text-[11px] leading-relaxed text-fog-500">
+              <ul className="mt-2 max-w-prose space-y-1 text-xs leading-relaxed text-fog-500">
                 {/* The id is the part that needs explaining, so it goes first and in plain words. */}
                 <li>{tr('The id changes every month and is a hash of a secret that never leaves this server, so two months of pings cannot be connected to each other.')}</li>
                 <li>{tr('No library, no titles, no accounts, no address, no hostname. The list above is the whole of it.')}</li>
@@ -519,6 +519,7 @@ function ServerSection({ data, save }: { data: any; save: Save }) {
             </Disclosure>
           )} />}
       </RowGroup>
+      </MoreOptions>
 
       {/* v0.85.0: the opt-in translation engine -- a download, then one switch. Not on desktop (the engine's processes do
           not run inside the app); the row and its group hide themselves where the server says it cannot run. */}
@@ -563,7 +564,7 @@ function SeriesSection({ data, save }: { data: any; save: Save }) {
         {/* Display only (bff lib/deletedGhosts.ts): a deleted chapter keeps its row, its progress and its place; it is
             drawn as a chapter not here yet instead of "Deleted from the server". A file Verify found missing is not one:
             the sweep fetches those back, and they keep their own look. */}
-        <SwitchRow id="deleted-ghosts" label={tr('Show deleted chapters as ghosts')} on={!!data.deleted_as_ghosts}
+        <SwitchRow id="deleted-ghosts" label={tr('Show deleted chapters as missing-chapter placeholders')} on={!!data.deleted_as_ghosts}
           help={tr('A chapter whose file was deleted is shown like a chapter not downloaded yet, with Fetch to bring it back, instead of as a deleted chapter. Reading history is kept. Mihon lists it as “not downloaded”.')}
           onChange={(next) => save({ deletedAsGhosts: next })} />
         {/* The reveal for the cleanup, and for a followed series nobody has fetched: without it Mihon counted a pruned or
@@ -620,17 +621,23 @@ function SchedulesSection({ data, save }: { data: any; save: Save }) {
             the sweep's hunt and the scout (lib/sourceHunt.ts, lib/sourceScout.ts), "Use other sources on their own" until
             v0.81.0 -- are written together, and the switch reads on only while both are. ON by default (both columns
             default true), which `!== false` reads as: a server that does not send a key yet does it. */}
-        <SwitchRow id="finish-downloads" label={tr('Finish downloads on their own')}
+        <SwitchRow id="finish-downloads" keepHelp label={tr('Finish downloads on their own')}
           help={tr('On by default. Uchiyomi keeps downloading until every chapter is here: when a site is slow, blocked or missing chapters, it uses the series’ other sources, and finds a new one when none of them can help, trying a few extensions from your repository if it has to. Off, chapters come only with the library update, from the sources you picked.')}
           on={data.finish_downloads !== false && data.auto_follow_on_failure !== false}
           onChange={(next) => save({ finishDownloads: next, autoFollowOnFailure: next })} />
         <SourceOrderSection data={data} save={save} />
         <ScanlatorsSection data={data} save={save} />
+        {/* A5 (2026-12-02): its own row here, where it was inside the scanlation groups' editor -- on by default and it
+            overwrites files, so it is found by search and its help is always in view. */}
+        <SwitchRow id="revision-update" keepHelp label={tr('Re-download chapters a source has revised')}
+          help={tr('On by default. When a source re-posts a chapter you already have, or changes its upload date or page count, the nightly repair downloads the new version over your copy. Only files Uchiyomi downloaded itself are replaced. A copy that is much shorter never replaces yours, a chapter you picked a version for by hand is never touched, and at most ten are replaced a night. Reading progress is kept.')}
+          on={data.revision_update !== false} onChange={(next) => save({ revisionUpdate: next })} />
         {/* v0.49.0 (#117): the slow archive's pause and pace, in its own file. */}
         <SlowArchiveRow data={data} save={save} />
-        {/* Which languages MangaDex is a source in lives with the sources (components/MangadexCard.tsx); this row goes there, unfolded (`?card=mangadex`, v0.52.0). */}
-        <SummaryRow id="mangadex-languages" label={tr('MangaDex languages')} href="/admin/?tab=Sources&card=mangadex" />
         <MoreOptions id="downloads-more">
+          {/* Which languages MangaDex is a source in, and the language of sites that do not say, live in ONE place: Sources →
+              Languages (2026-12-02). This row goes there. */}
+          <SummaryRow id="mangadex-languages" label={tr('MangaDex languages')} href="/admin/?tab=Sources&view=languages" value={tr('In Sources → Languages')} />
           <PolitenessRow />
           {/* v0.89.0 (#305): how many other sources a series may follow (bff lib/followLimit.ts), here since the env's
               MAX_FOLLOWED_SOURCES alone set it -- that number is what the menu shows until one is picked. The help says the
@@ -651,6 +658,7 @@ function SchedulesSection({ data, save }: { data: any; save: Save }) {
 
       <RowGroup title={tr('Disk space')}>
         <HousekeepingSection data={data} save={save} />
+        <VersionCleanupRow />
       </RowGroup>
     </>
   );
@@ -690,6 +698,27 @@ function MaintenanceSection({ data, save }: { data: any; save: Save }) {
         </RowBlock>
       </RowGroup>
 
+      <RowGroup title={tr('Panel detection')}>
+        {/* A neural network finds each page's panels for Reader → Panel view (bff lib/panelJob.ts). All off by default: nothing is detected,
+            and no model is downloaded, until a pass is switched on here or a series is asked from its More menu. */}
+        <MoreOptions id="panels-more">
+        <SelectRow id="panels-nightly" keepHelp label={tr('Find panels nightly')} value={data.panels?.nightly ? String(data.panels?.hour ?? 5) : 'off'}
+          help={joinSentences(
+            tr('Off by default. Every night, find the panels of every chapter not looked at yet. The first run downloads the model for the size chosen below.'),
+            nightly,
+          )}
+          options={[{ value: 'off', label: tr('Off') }, ...hours.map((h) => ({ value: String(h), label: clockText(h) }))]}
+          onChange={(v) => save({ panels: v === 'off' ? { nightly: false } : { nightly: true, hour: Number(v) } })} />
+        <SwitchRow id="panels-on-import" keepHelp label={tr('Find panels when chapters arrive')} on={data.panels?.onImport === true}
+          help={tr('Off by default. A little after new chapters land — imported, uploaded or downloaded — find their panels, so a new chapter is ready to read panel by panel.')}
+          onChange={(next) => save({ panels: { onImport: next } })} />
+        <SelectRow id="panels-tier" label={tr('Panel detection size')} value={(data.panels?.tier ?? 'fast') as 'fast' | 'careful' | 'thorough'}
+          help={tr('Fast is the smallest model, a moment a page. Careful and Thorough look harder and take longer, and each downloads a larger model once. From a series’ More menu, Try harder runs the next size up on the pages you rejected and keeps the earlier answers to choose between.')}
+          options={[{ value: 'fast', label: tr('Fast') }, { value: 'careful', label: tr('Careful') }, { value: 'thorough', label: tr('Thorough') }]}
+          onChange={(v) => save({ panels: { tier: v } })} />
+        </MoreOptions>
+      </RowGroup>
+
       <RowGroup title={tr('Repair')}>
         {/* v0.41.0: the nightly repair, and since v0.55.0 what it runs -- the safe repair or a whole Fix everything. ONE
             control since v0.86.0 (NightlyModeRow): Off, Safe repair, Fix everything. ON with the safe repair by default
@@ -697,6 +726,22 @@ function MaintenanceSection({ data, save }: { data: any; save: Save }) {
             is a server that repairs. */}
         <NightlyModeRow mode={nightlyModeOf(data)} off={data.repair_enabled === false}
           onPick={(m) => save(m === 'off' ? { repairEnabled: false } : { repairEnabled: true, nightlyMode: m })} />
+        {data.repair_enabled !== false && (
+          <SelectRow id="repair-hour" label={tr('Repair runs at')} value={data.repair_hour == null ? 'any' : String(data.repair_hour)}
+            help={tr('Pick an hour so it runs overnight, local time. Without one it repeats every 24 hours from when the last run finished, which drifts through the day. Shown under Tasks.')}
+            options={[{ value: 'any', label: tr('Any time (every 24 hours)') }, ...hours.map((h) => ({ value: String(h), label: clockText(h) }))]}
+            onChange={(v) => save({ repairHour: v === 'any' ? null : Number(v) })} />
+        )}
+      </RowGroup>
+
+      {/* Set once and forgotten: the bin's length and the extension checks. BookOrbit's sync is under Server → Connections. */}
+      <MoreOptions id="maintenance-advanced">
+      <RowGroup title={tr('Unmapped files')}>
+        <RowBlock id="unmapped-recycle-days">
+          <NumberRow label={tr('Keep deleted files for (days)')} min={1} max={365} value={data.unmapped_recycle_days ?? 14}
+            help={tr('Files deleted from Library → Unmapped files wait in a bin this long, then are removed for good.')}
+            onSave={(n) => save({ unmappedRecycleDays: n })} />
+        </RowBlock>
       </RowGroup>
 
       {data.extensions_configured && (
@@ -709,6 +754,7 @@ function MaintenanceSection({ data, save }: { data: any; save: Save }) {
             onChange={(v) => save({ extensionHours: Number(v) })} />
         </RowGroup>
       )}
+      </MoreOptions>
     </>
   );
 }
@@ -734,14 +780,14 @@ export function NightlyModeRow({ mode, off, onPick }: { mode: NightlyMode; off: 
   const label = tr('Repair the library nightly');
   // Stacked, as Edit details' choices are: beside the control, the two lines of help wrapped to eight in a narrow column.
   return (
-    <Row id="nightly-repair" label={label} status={status} stacked
+    <Row id="nightly-repair" label={label} status={status} stacked keepHelp
       help={(
         <>
           <span className={`block ${local === 'repair' ? 'text-fog-300' : ''}`} data-nightly-help="repair">
-            {tr('Safe repair: retries, short chapters, gaps and the solver; nothing is deleted or merged.')}
+            {tr('Safe repair: retries, short chapters, gaps and the Cloudflare helper; nothing is deleted or merged.')}
           </span>
           <span className={`block ${local === 'autofix' ? 'text-fog-300' : ''}`} data-nightly-help="autofix">
-            {tr('Fix everything: also replaces sources, merges, deletes and installs extensions, as Health’s Fix everything does.')}
+            {tr('Fix everything: also replaces sources and installs extensions; the merges, deletes and renumbers it finds wait for your OK on Health.')}
           </span>
         </>
       )}>
@@ -793,7 +839,7 @@ function HousekeepingSection({ data, save: patch }: { data: any; save: Save }) {
 
   return (
     <>
-      <Row id="delete-read" label={tr('Delete read chapters')} status={status}
+      <Row id="delete-read" label={tr('Delete read chapters')} status={status} keepHelp
         help={tr('Free space by deleting a chapter’s file once everyone who started it has finished it. A chapter someone is partway through is never deleted, and neither is one nobody has read.')}>
         {/* Not a SwitchRow: that one flips at once, and this switch must stay off until the question is
             answered. `on` is the stored value, so cancelling the dialog leaves it exactly where it was. */}
@@ -810,12 +856,12 @@ function HousekeepingSection({ data, save: patch }: { data: any; save: Save }) {
         {/* fog-400 for the line that says what the number means, fog-500 for the one that says what is
             spared: fog-600 measures 2.6:1 on the card, under AA for text, and these two are read, not
             glanced at. fog-600 is for decorative counts only. */}
-        <p className="mt-1 max-w-prose text-[11px] leading-relaxed text-fog-400">
+        <p className="mt-1 max-w-prose text-xs leading-relaxed text-fog-400">
           {cur === 0
             ? tr('0 — the chapter goes at the next hourly run after the last reader finishes it.')
             : tr('Counted from the moment the last reader finished. Re-opening the chapter starts the wait again.')}
         </p>
-        <p className="mt-1 max-w-prose text-[11px] leading-relaxed text-fog-500">
+        <p className="mt-1 max-w-prose text-xs leading-relaxed text-fog-500">
           {tr('Only chapters Uchiyomi downloaded itself are removed — nothing in a library you built by hand is touched. The chapter stays listed and everyone keeps their reading history; the pages are what goes. It is not downloaded again by itself; Fetch again on the series page brings it back.')}
         </p>
       </RowBlock>
@@ -924,7 +970,7 @@ function GroupChips({ label, hint, value, ordered, onChange, suggestions }: {
         const offered = suggestGroups(suggestions, draft, value);
         return (
           <div className="mt-2">
-            <p className="mb-1 text-[11px] font-semibold text-fog-500">{tr('Known groups')}</p>
+            <p className="mb-1 text-xs font-semibold text-fog-500">{tr('Known groups')}</p>
             {offered.length ? (
               <div className="flex flex-wrap gap-1.5">
                 {offered.map((g) => (
@@ -938,12 +984,12 @@ function GroupChips({ label, hint, value, ordered, onChange, suggestions }: {
                 ))}
               </div>
             ) : (
-              <p className="text-[11px] text-fog-500">{tr('No known group matches that.')}</p>
+              <p className="text-xs text-fog-500">{tr('No known group matches that.')}</p>
             )}
           </div>
         );
       })()}
-      <p className="mt-1 max-w-prose text-[11px] text-fog-500">{hint}</p>
+      <p className="mt-1 max-w-prose text-xs text-fog-500">{hint}</p>
     </div>
   );
 }
@@ -953,27 +999,46 @@ function GroupChips({ label, hint, value, ordered, onChange, suggestions }: {
  * groups and block more, but it cannot un-block one that is blocked here: the server takes the union, so this list is
  * the one place a group is refused everywhere at once.
  *
- * One row that names the ranking (v0.86.0), and an editor with the lists, the patience, the upgrade switch -- the
- * nightly repair's group step, which belongs with the ranking it follows -- and the one explicit Save of these
- * settings, pinned in the editor's footer. Two lists and a number are edited in several steps and have to land as ONE
- * write: a block that saved on its own while the ranking was still half-typed would apply a preference nobody had
- * finished expressing. The draft lives here, outside the editor, so closing the editor keeps it, and the row says
- * there is something not saved.
+ * One row that names the ranking (v0.86.0), and an editor with the lists, the patience and the upgrade switch -- the
+ * nightly repair's group step, which belongs with the ranking it follows.
+ *
+ * Saved as edited, like every other row of the console (2026-12-02): it had the one explicit Save of these pages, beside
+ * switches that saved on their own. The two lists and the number still land as ONE write, a moment (SAVE_AFTER_MS) after
+ * the last change -- several quick steps are one save, not a half-finished preference each -- and closing the editor
+ * sends a change still waiting at once. Blocking a group takes it out of the ranking in the same change, so no write
+ * ever holds a group in both lists.
  */
+const SAVE_AFTER_MS = 800;
+
 function ScanlatorsSection({ data, save }: { data: any; save: Save }) {
   const editor = useEditor('scanlators');
-  // `null` until the admin touches something, so the editor shows what is stored until then. The draft is
-  // kept after a save rather than cleared: clearing it would show the old values for the moment between
-  // the PATCH and the refetch landing, and the button goes quiet on its own once the two agree.
+  // `null` until the admin touches something, so the editor shows what is stored until then. Kept after a save rather
+  // than cleared: clearing it would show the old values for the moment between the PATCH and the refetch landing.
   const [draft, setDraft] = useState<StoredPrefs | null>(null);
   const stored: StoredPrefs = { ...NO_PREFS, ...(data.scanlator_prefs ?? {}) };
   const cur = draft ?? stored;
   const dirty = !!draft && JSON.stringify(draft) !== JSON.stringify(stored);
-  const set = (patch: Partial<StoredPrefs>) => setDraft({ ...cur, ...patch });
   const { status, run } = useAutosave();
-  // Every group name the server has seen, on disk or in a source's listing, busiest first. Memoised on the
-  // server for 30 s and held here for the same, so typing into either box never asks again. A failure
-  // renders no keys rather than an error: the text field still works without them.
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pending = useRef<StoredPrefs | null>(null);
+  const flush = () => {
+    if (timer.current) { clearTimeout(timer.current); timer.current = null; }
+    const p = pending.current;
+    pending.current = null;
+    if (p) void run(() => save({ scanlatorPrefs: { priority: p.priority, blocked: p.blocked, patienceDays: p.patienceDays } }));
+  };
+  const set = (patch: Partial<StoredPrefs>) => {
+    const next = { ...cur, ...patch };
+    setDraft(next);
+    pending.current = next;
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = setTimeout(flush, SAVE_AFTER_MS);
+  };
+  // Leaving the page sends what is waiting rather than dropping it.
+  useEffect(() => () => flush(), []); // eslint-disable-line react-hooks/exhaustive-deps
+  const close = () => { flush(); editor.close(); };
+  // Every group name the server has seen, on disk or in a source's listing, busiest first. Memoised on the server for
+  // 30 s and held here for the same, so typing into either box never asks again. A failure renders no keys.
   const { data: known } = useQuery({
     queryKey: ['admin-scanlators'],
     queryFn: () => api<{ content: KnownGroup[] }>('/api/admin/scanlators'),
@@ -982,17 +1047,15 @@ function ScanlatorsSection({ data, save }: { data: any; save: Save }) {
     enabled: editor.open,
   });
   const suggestions = known?.content ?? [];
-  const value = dirty ? tr('Not saved') : cur.priority.length ? cur.priority.slice(0, 3).join(', ') : tr('None');
+  const value = dirty && status.kind === 'error' ? tr('Not saved') : cur.priority.length ? cur.priority.slice(0, 3).join(', ') : tr('None');
   return (
     <>
       <SummaryRow id="scanlators" ref={editor.row} label={tr('Scanlation groups')} onClick={editor.show} value={value} />
-      <EditorSheet title={tr('Scanlation groups')} open={editor.open} onClose={editor.close}
+      <EditorSheet title={tr('Scanlation groups')} open={editor.open} onClose={close}
         footer={(
-          <div className="flex items-center justify-end gap-3 pb-1">
+          <div className="flex items-center justify-end gap-3 pb-1" data-scanlators-autosave>
+            <span className="text-xs text-fog-500">{tr('Changes save on their own.')}</span>
             <SaveState status={status} />
-            <button type="button"
-              onClick={() => { void run(() => save({ scanlatorPrefs: { priority: cur.priority, blocked: cur.blocked, patienceDays: cur.patienceDays } })); }}
-              disabled={!dirty} className="btn-accent px-4 py-2 text-sm disabled:opacity-50">{tr('Save scanlator defaults')}</button>
           </div>
         )}>
         <p className="max-w-prose py-3 text-[12px] leading-relaxed text-fog-400 first:pt-1">
@@ -1016,14 +1079,14 @@ function ScanlatorsSection({ data, save }: { data: any; save: Save }) {
               onChange={(e) => set({ patienceDays: e.target.value === '' ? null : Math.max(0, Math.min(30, Math.floor(Number(e.target.value)))) })}
               className="field ms-auto w-24" />
           </div>
-          <p className="mt-1 max-w-prose text-[11px] text-fog-500">
+          <p className="mt-1 max-w-prose text-xs text-fog-500">
             {tr('How long a new chapter waits for a ranked group before the best available copy is fetched instead. 0 takes the best copy at once; blank means 2.')}
           </p>
         </div>
         {/* Group upgrades (#81): the nightly repair's sixth step. Off by default, because it replaces files on
             disk; the help says every rule it keeps, so switching it on is not a leap in the dark. Saved on its own,
             like every switch: it is not part of the lists' one write. */}
-        <SwitchRow id="group-upgrade" label={tr('Upgrade chapters to a preferred group')}
+        <SwitchRow id="group-upgrade" keepHelp label={tr('Upgrade chapters to a preferred group')}
           help={tr('Off by default. Once a night, a chapter you already have from another group is replaced when a group you rank higher releases it on a source the series follows — only files Uchiyomi downloaded itself, never with a copy that has fewer pages, never a chapter someone picked a version for by hand, and at most ten a night unless the server is told otherwise. Reading progress is kept.')}
           on={data.group_upgrade === true} onChange={(next) => save({ groupUpgrade: next })} />
       </EditorSheet>

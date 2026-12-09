@@ -29,11 +29,17 @@ test('the Downloads settings mount Downloads & politeness', () => {
   assert.match(code(read('components/AdminSettings.tsx')), /<PolitenessRow \/>/);
 });
 
-test('Downloads & politeness shows the limits read-only and unblocks through the source route', () => {
+test('Downloads & politeness shows the limits read-only, in plain words, and sends a blocked source to its sheet', () => {
   const src = code(read('components/PolitenessSettings.tsx'));
   const section = src.slice(src.indexOf('export function PolitenessRow('));
   assert.match(section, /api<\{ limits: Limit\[\]; note: string \}>\('\/api\/admin\/limits'\)/);
-  assert.match(section, /\/unblock`, \{ method: 'POST' \}/);
+  // Unblock lives on the source's sheet (2026-12-02): each blocked source here links there, and there is no second Unblock.
+  assert.match(section, /href=\{`\/admin\/\?tab=Sources&source=\$\{encodeURIComponent\(x\.id\)\}`\}/, 'a blocked source does not open its sheet');
+  assert.doesNotMatch(section, /\/unblock`/, 'a second Unblock is back');
+  // Each variable has a human label, its name as secondary text; Backups to keep is a Maintenance setting, not listed.
+  assert.match(src, /SUWAYOMI_PAGE_CONCURRENCY: \(\) => tr\('Pages fetched at once'\)/);
+  assert.match(section, /data-limit-env>\{l\.key\}</);
+  assert.match(src, /const NOT_HERE = new Set\(\['BACKUP_KEEP'\]\);/, 'BACKUP_KEEP is listed beside the setting that wins');
   assert.match(section, /tr\('No sources are blocked right now\.'\)/);
   assert.doesNotMatch(section, /<input|<NumberRow|<SwitchRow/, 'a read-only list grew a control for a variable the server reads at boot');
 });

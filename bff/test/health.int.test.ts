@@ -194,7 +194,7 @@ test('a series with no working source is listed, one with a working source is no
     const check = report.checks.find((c: any) => c.id === 'frozen-series');
     assert.ok(check, 'the check exists');
     assert.ok(await assertSaid(report.checks) > 0);
-    assert.equal(check.status, 'warn');
+    assert.equal(check.status, 'problem');
     const titles = check.items.map((i: any) => i.title);
     assert.ok(titles.includes('Frozen Fixture'), `the frozen series is named: ${titles.join(', ')}`);
     assert.ok(!titles.includes('Routed Fixture'), 'a series whose adapter is loaded is not');
@@ -282,7 +282,7 @@ test('a dead primary with a live follower is reference, not a warning; with a de
     assert.notEqual(orphaned.info, true, 'and it is a real finding');
     const up = await frozenSeries(noIgnores(), 'up');
     assert.match(up.items.find((i) => i.title === 'Orphaned Fixture')!.detail, /sw:777777777 is no longer installed/);
-    assert.equal(check.status, 'warn');
+    assert.equal(check.status, 'problem');
   } finally {
     for (const id of [S_COVERED, S_ORPHANED]) await q('DELETE FROM lib_series WHERE id = $1', [id]);
   }
@@ -344,7 +344,7 @@ test('the engine being off is the reason, not the source limit', { skip: DSN ? f
     // a sheet offering Replace.
     assert.match((await detail('up', 'Engine Fixture')).detail, /its source Engine Source is no longer installed$/,
       'switched on but not left out by the limit is not over it');
-    assert.deepEqual((await actions('up', 'Engine Fixture')).actions, ['replace_source', 'find_sources', 'ignore']);
+    assert.deepEqual((await actions('up', 'Engine Fixture')).actions, ['remove_series', 'find_sources', 'ignore'], 'a series row never offers Replace: it moves every series of the source');
     // Left out by the limit as a load leaves it: an engine that answered, a limit of one, and a source some series reads
     // through ahead of it in the engine's order.
     const was = { url: env.SUWAYOMI_URL, cap: env.SUWAYOMI_MAX_SOURCES };
@@ -364,10 +364,11 @@ test('the engine being off is the reason, not the source limit', { skip: DSN ? f
     // v0.55.0: the limit is a slot to free, not a source to replace -- the source works. Reintroduce by offering Replace
     // there (keysFor -> sourceKeys): the over-limit row reads replace_source.
     const slot = await actions('up', 'Engine Fixture');
-    assert.deepEqual(slot.actions, ['free_slot', 'ignore'], 'the over-limit row offers a slot to free, never Replace');
+    assert.deepEqual(slot.actions, ['free_slot', 'remove_series', 'find_sources', 'ignore'], 'the over-limit row offers a slot to free, never Replace');
     assert.equal(slot.sourceId, 'sw:health-engine', 'naming the source Admin → Sources opens on');
-    assert.deepEqual((await actions('off', 'Engine Fixture')).actions, ['ignore'], 'with the engine away there is no slot to free either: the engine is the fix');
-    assert.deepEqual((await actions('up', 'Gone Fixture')).actions, ['replace_source', 'find_sources', 'ignore'], 'a source that is gone still offers Replace');
+    assert.deepEqual((await actions('off', 'Engine Fixture')).actions, ['remove_series', 'find_sources', 'ignore'], 'with the engine away there is no slot to free either: the engine is the fix');
+    assert.equal((await actions('off', 'Engine Fixture')).findScope, 'series', 'and the one key searches for this series alone');
+    assert.deepEqual((await actions('up', 'Gone Fixture')).actions, ['remove_series', 'find_sources', 'ignore'], 'a source that is gone is replaced from its own row, not the series');
     // A source that is not an extension's is not the engine's to explain.
     for (const engine of ['off', 'switched_off', 'unreachable', 'up'] as const) {
       assert.match((await detail(engine, 'Gone Fixture')).detail, /gone-pack-source is no longer installed$/, `a non-extension source (${engine})`);
@@ -443,7 +444,7 @@ test('a source you turned off is listed but never a warning', { skip: DSN ? fals
     // v0.49.1: and Find other sources, for the one series whose main source it is (lib/findSources.ts).
     assert.deepEqual(down.actions, ['test', 'disable', 'find_sources', 'ignore'], 'a live failing source offers Test and Turn off');
     assert.equal(down.findSeries, 1);
-    assert.deepEqual(off.actions, ['test'], 'one already turned off is not offered Turn off again (nor Ignore: it is quiet already)');
+    assert.deepEqual(off.actions, ['test', 'enable'], 'one already turned off is not offered Turn off again (nor Ignore: it is quiet already), but Turn on');
 
     await q('DELETE FROM lib_series WHERE id = $1', [S_DOWN]);
     await q('DELETE FROM source_health WHERE source_id = ANY($1::text[])', [[DOWN, UNUSED]]);
@@ -619,7 +620,7 @@ test('Source health groups its rows, names each one\'s state, lists what the lib
     assert.equal(row('hg-busy').icon, undefined, 'and only then');
     // The actions are what they were: the primary key is the client's choice from `state`, and nothing is lost.
     assert.deepEqual(row('hg-busy').actions, ['test', 'unblock', 'disable', 'find_sources', 'ignore']);
-    assert.deepEqual(row('hg-off').actions, ['test']);
+    assert.deepEqual(row('hg-off').actions, ['test', 'enable']);
 
     // The whole list in the card's order, other files' rows included: no group after a later one.
     const RANK: Record<string, number> = { affected: 0, unused: 1, quiet: 2, off: 3 };
@@ -824,7 +825,7 @@ test('a deliberate deletion is not a gap, a file that went missing is, and a ren
     assert.ok(item, 'the missing file is a gap');
     assert.match(item.detail, /^1 missing — 3/, `only the missing one (${item.detail})`);
     assert.deepEqual(item.numbers, [3], 'the chip is told which numbers, so it can say so');
-    assert.deepEqual(item.actions, ['fill', 'ignore'], 'and offers to look for a source that has them (or to stop being told)');
+    assert.deepEqual(item.actions, ['fill', 'accept_gap', 'ignore'], 'and offers to look for a source that has them (or to stop being told)');
 
     // An admin renumbers chapter 5 to 3 through the series page: the hole is filled by a row that is
     // already there, and the finding must clear itself.
@@ -1426,7 +1427,8 @@ test('chapters refused only for room are waiting, not failing', { skip: DSN ? fa
              VALUES ($1, 3, $2, 'error', 'HTTP 500', 1, now(), now())`, [S, SRC]);
     const mixed = await card();
     assert.notEqual(mixed.items.find((i: any) => i.sourceId === SRC)?.info, true, 'one real failure keeps it a finding');
-    assert.equal(mixed.status, 'warn');
+    // Red, not amber: chapters that keep failing are missing content (lib/health.ts SEVERITY, the fork's critical tier).
+    assert.equal(mixed.status, 'problem');
     assert.match(mixed.summary, /3 chapters across 1 source keep failing/);
   } finally {
     await q('DELETE FROM chapter_failures WHERE series_id = $1', [S]);
@@ -1639,7 +1641,8 @@ test('the numbering check names every series waiting for a numbering review, wit
     // the series was added. Reintroduce by falling back to the id (`getSource(src)?.name || src` in numberingCheck):
     // "nb-web gives ...".
     assert.match(pending.detail, /^Webtoons \(health\) gives/, 'a source that is not loaded is named as the series was added, not by its id');
-    assert.match(pending.detail, /Nothing downloads for this series/);
+    // "downloads", not "is fetched": the 2026-10-13 vocabulary pass that said "fetched" was reverted (said.ts numbering.held).
+    assert.match(pending.detail, /Nothing downloads for this series until then/);
     assert.deepEqual(item(c, NB[1]).actions, ['renumber'], 'a remap is confirmed, never declined');
     assert.match(item(c, NB[1]).detail, /extension setting changed/);
     const journal = item(c, NB[2]);
@@ -1855,29 +1858,29 @@ test('with a backup, the card lists both solvers and says which one is not answe
     assert.equal(c.status, 'ok');
     assert.equal(c.summary, 'Ready (trawl v1.8.0)');
     assert.deepEqual(c.items.map((i: any) => [i.title, i.detail, !!i.info]), [
-      ['Main solver', `Ready (trawl v1.8.0) · ${MAIN}`, true],
-      ['Backup solver', `Ready (FlareSolverr v3.4.6) — v3.6.0 is available · ${BACKUP}`, true],
+      ['Main Cloudflare helper', `Ready (trawl v1.8.0) · ${MAIN}`, true],
+      ['Backup Cloudflare helper', `Ready (FlareSolverr v3.4.6) — v3.6.0 is available · ${BACKUP}`, true],
     ], 'the card lists both solvers, each with its kind, its version and its own newer release');
 
     c = await card(false, true);
     assert.equal(c.status, 'warn', 'the main down, the backup solving: amber');
-    assert.equal(c.summary, 'The main solver is not answering; the backup is solving', 'the main down, the backup solving');
+    assert.equal(c.summary, 'The main Cloudflare helper is not answering; the backup is solving', 'the main down, the backup solving');
     assert.match(c.note ?? '', /goes to the backup/);
     assert.deepEqual(c.items.map((i: any) => [i.title, i.detail, !!i.info]), [
-      ['Main solver', `not answering (ECONNREFUSED) · ${MAIN}`, false],
-      ['Backup solver', `Ready (FlareSolverr v3.4.6) — v3.6.0 is available · ${BACKUP}`, true],
+      ['Main Cloudflare helper', `not answering (ECONNREFUSED) · ${MAIN}`, false],
+      ['Backup Cloudflare helper', `Ready (FlareSolverr v3.4.6) — v3.6.0 is available · ${BACKUP}`, true],
     ]);
 
     c = await card(true, false);
     assert.equal(c.status, 'warn', 'a backup that would not answer turns the card amber');
     assert.equal(c.summary, 'Ready (trawl v1.8.0); the backup is not answering');
-    assert.deepEqual(c.items.map((i: any) => [i.title, !!i.info]), [['Main solver', true], ['Backup solver', false]]);
+    assert.deepEqual(c.items.map((i: any) => [i.title, !!i.info]), [['Main Cloudflare helper', true], ['Backup Cloudflare helper', false]]);
 
     c = await card(false, false);
     assert.equal(c.status, 'warn');
     assert.equal(c.summarySaid![0].code, 'solver.down', 'both down: the solver-down card, by its first code');
     assert.equal(c.summary, `Not answering at ${MAIN} (ECONNREFUSED); the backup is not answering`);
-    assert.deepEqual(c.items.map((i: any) => [i.title, !!i.info]), [['Main solver', false], ['Backup solver', false]]);
+    assert.deepEqual(c.items.map((i: any) => [i.title, !!i.info]), [['Main Cloudflare helper', false], ['Backup Cloudflare helper', false]]);
   } finally {
     globalThis.fetch = realFetch;
     if (saved.main === undefined) delete process.env.FLARESOLVERR_URL; else process.env.FLARESOLVERR_URL = saved.main;
@@ -1930,7 +1933,7 @@ test("a source that is off or failing and is some series' main offers Replace; a
     const c = (await runHealthChecks()).checks.find((x: any) => x.id === 'sources');
     await assertSaid([c]);
     const row = (id: string) => c.items.find((i: any) => i.sourceId === id);
-    assert.deepEqual(row('hr-off').actions, ['test', 'replace_source', 'find_sources'], 'a switched-off main source offers Replace');
+    assert.deepEqual(row('hr-off').actions, ['test', 'enable', 'replace_source', 'find_sources'], 'a switched-off main source offers Replace');
     assert.deepEqual(row('hr-fail').actions, ['test', 'disable', 'replace_source', 'find_sources', 'ignore'], 'a failing main source offers Replace');
     assert.equal(row('hr-fail').findSeries, 1, 'over the series whose main source it is');
     assert.deepEqual(row('hr-cool').actions, ['test', 'unblock', 'disable', 'find_sources', 'ignore'], 'a cooldown does not offer Replace: it ends by itself');
@@ -2160,18 +2163,19 @@ test('a series whose loaded main is off or failing, with no working follower, ca
     // Named as the rest of Health names them (sourceLabel, v0.55.1): the main source by its name, as its followers were.
     assert.equal(item('s_fz_off').detail, '4 chapters; its source Name fz-off is switched off');
     assert.deepEqual([item('s_fz_off').sourceId, item('s_fz_off').actions, item('s_fz_off').findSeries],
-      ['fz-off', ['replace_source', 'find_sources', 'ignore'], 2], 'Replace first, over every series whose main source it is');
+      ['fz-off', ['remove_series', 'find_sources', 'ignore'], 2], 'no Replace on a series row, which would move every series of the source');
     assert.ok(item('s_fz_failoff'), 'a series whose only follower is switched off');
     assert.equal(item('s_fz_failoff').info, undefined, 'a switched-off follower carries nothing: still a finding');
     assert.equal(item('s_fz_failoff').detail, '4 chapters; its source Name fz-fail is failing');
     assert.equal(item('s_fz_offline').detail, '4 chapters; its source Name fz-offline says it is offline', "the site's own offline notice, said so");
     assert.equal(item('s_fz_failok').info, true, 'a working follower carries it: reference');
     assert.equal(item('s_fz_failok').detail, 'primary Name fz-fail failing; still following Name fz-ok');
-    assert.deepEqual([item('s_fz_failok').sourceId, item('s_fz_failok').actions], ['fz-fail', ['replace_source']], 'its follower can be made the main source');
+    assert.deepEqual([item('s_fz_failok').sourceId, item('s_fz_failok').actions], ['fz-fail', []], 'a covered series carries no keys either');
     assert.equal(item('s_fz_offcool').info, true, 'a follower in a cooldown still carries a series');
     assert.equal(item('s_fz_offcool').detail, 'primary Name fz-off switched off; still following Name fz-cool');
     assert.equal(item('s_fz_cool'), undefined, 'a main that is only cooling down is not listed');
-    assert.equal(c.status, 'warn');
+    // Red: a series that cannot update silently stops getting chapters (lib/health.ts SEVERITY, the critical tier).
+    assert.equal(c.status, 'problem');
   } finally {
     await clean();
   }

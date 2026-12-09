@@ -82,7 +82,7 @@ function Group({ id, title, n, action, notice, children }: {
     <section data-source-group={id} aria-label={title} className="border-t border-ink-800/70 first:border-t-0">
       <div className="flex min-h-11 flex-wrap items-center justify-between gap-x-3 gap-y-1.5 px-4 pt-2.5">
         {/* Spaced capitals in the scripts that have them; letter-spacing breaks Arabic's joined letters apart. */}
-        <h3 className="text-[11px] font-semibold uppercase tracking-[0.12em] text-fog-500 rtl:tracking-normal">
+        <h3 className="text-xs font-semibold uppercase tracking-[0.12em] text-fog-500 rtl:tracking-normal">
           {title}<span className="ms-2 tabular-nums text-fog-400">{n}</span>
         </h3>
         {action}
@@ -136,7 +136,7 @@ function SourceRow({ check, it, rowKey }: { check: HealthCheck; it: HealthItem; 
         name,
         hooks: { 'data-source-row': it.sourceId ?? rowKey, 'data-source-state': it.state ?? '' },
         line: (
-          <p data-source-line className="mt-0.5 text-[11px] leading-snug text-fog-500">
+          <p data-source-line className="mt-0.5 text-xs leading-snug text-fog-500">
             {word === null ? (
               // A server older than v0.53.0 sends no state: its own sentence, as the card showed it before.
               <span dir="auto">{itemDetail(it)}</span>
@@ -155,7 +155,7 @@ function SourceRow({ check, it, rowKey }: { check: HealthCheck; it: HealthItem; 
           <div data-source-details className="mt-1">
             {/* The server's words, in the reader's language where it sent their codes; a source's name or a site's own
                 error inside them is in any script (`dir="auto"`). */}
-            <p dir="auto" data-health-detail className="text-[11px] leading-relaxed text-fog-400">{itemDetail(it)}</p>
+            <p dir="auto" data-health-detail className="text-xs leading-relaxed text-fog-400">{itemDetail(it)}</p>
             <SourceEvidence {...healthRowEvidence(it)} />
           </div>
         ),
@@ -163,7 +163,7 @@ function SourceRow({ check, it, rowKey }: { check: HealthCheck; it: HealthItem; 
       <p className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
         <span dir="auto" data-source-name className="min-w-0 break-words text-sm text-fog-100">{name}</span>
         {it.sourceId?.startsWith('sw:') && (
-          <span className="shrink-0 rounded-[4px] bg-ink-800 px-1.5 text-[10px] font-semibold leading-4 text-fog-400">{tr('Extension')}</span>
+          <span className="shrink-0 rounded-[4px] bg-ink-800 px-1.5 text-xs font-semibold leading-4 text-fog-400">{tr('Extension')}</span>
         )}
       </p>
     </HealthRow>
@@ -253,7 +253,7 @@ function Foot({ check }: { check: HealthCheck }) {
         {legend && link('legend', tr('What the buttons do'))}
       </div>
       {open === 'note' && check.note && (
-        <p id="health-sources-note" data-health-note dir="auto" className="px-4 pb-3 text-[11px] leading-relaxed text-fog-500">{checkNote(check)}</p>
+        <p id="health-sources-note" data-health-note dir="auto" className="px-4 pb-3 text-xs leading-relaxed text-fog-500">{checkNote(check)}</p>
       )}
       {open === 'legend' && (
         <div id="health-sources-legend">

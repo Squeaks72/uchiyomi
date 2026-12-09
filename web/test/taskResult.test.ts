@@ -10,7 +10,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { SCHEDULE_KEYS, TASK_NAMES, scheduleText, taskResult } from '../lib/tasks';
+import { SCHEDULE_KEYS, TASK_NAMES, scheduleText, taskName, taskResult } from '../lib/tasks';
 
 test('no result at all renders nothing, rather than a stray separator', () => {
   assert.equal(taskResult(null), '');
@@ -156,7 +156,7 @@ test('a repair reports all five sections, with the backlog it has not reached ye
     solver: { reset: true, unblocked: 4, expired: 0 },
   });
   assert.equal(r, ' · 2000 page counts stamped, 28625 still to count · short: 3 replaced, 5 confirmed, 12 left unchanged'
-    + ' · gaps: 5 series, 2 followed a new source, 9 chapters fetched · 41 failures reset · solver reset, 4 sources unblocked');
+    + ' · gaps: 5 series, 2 followed a new source, 9 chapters fetched · 41 failures reset · Cloudflare helper reset, 4 sources unblocked');
 });
 
 test('a repair counts in singulars when the count is one', () => {
@@ -169,7 +169,7 @@ test('a repair counts in singulars when the count is one', () => {
     solver: { reset: false, unblocked: 0, expired: 1 },
   });
   assert.equal(r, ' · 1 page count stamped · short: 0 replaced, 0 confirmed · gaps: 1 series, 0 followed a new source, 1 chapter fetched'
-    + ' · 1 failure reset · solver: nothing to reset, 1 old block cleared');
+    + ' · 1 failure reset · Cloudflare helper: nothing to reset, 1 old block cleared');
 });
 
 test('a repair started from a Health chip reports only the step it was asked for', () => {
@@ -183,7 +183,7 @@ test('a repair started from a Health chip reports only the step it was asked for
     gaps: { series: 0, followed: 0, fetched: 0, unfillable: 0, sweep: 0 },
     failures: { reset: 0 }, solver: { reset: false, unblocked: 0, expired: 0 },
   });
-  assert.equal(solver, ' · solver: nothing to reset', `a solver-only run said: ${solver}`);
+  assert.equal(solver, ' · Cloudflare helper: nothing to reset', `a solver-only run said: ${solver}`);
   const short = taskResult({
     counted: 0, uncounted: 0, only: ['short'],
     short: { looked: 1, replaced: 1, confirmed: 0, left: 0 },
@@ -357,6 +357,20 @@ test('the Tasks tab says nothing in bare English', () => {
     assert.doesNotMatch(code, bare, `Tasks() renders "${lit}" untranslated`);
   }
   assert.doesNotMatch(code, /`last run \$\{/, 'Tasks() renders "last run" untranslated');
-  assert.match(code, /\{tr\(t\.name\)\}/, 'task names are not translated');
+  // Through taskName (lib/tasks.ts): four in plain words by id (2026-12-02), the rest the server's name translated.
+  assert.match(code, /\{taskName\(t\)\}/, 'task names are not translated');
+  assert.equal(taskName({ id: 'fingerprint', name: 'Fingerprint library files' }), 'Index files for duplicate detection');
+  assert.equal(taskName({ id: 'pagehash', name: 'Find repeated pages' }), 'Find repeated pages (credits, ads)');
+  assert.equal(taskName({ id: 'matches', name: 'Check online matches' }), 'Check series matches online');
+  assert.equal(taskName({ id: 'repair', name: 'Repair library' }), 'Safe repair');
+  assert.equal(taskName({ id: 'backup', name: 'Backup database & config' }), 'Backup database & config');
   assert.match(code, /\{scheduleText\(t\)\}/, 'schedules are not translated');
+});
+
+test('a nightly repair says how many empty folders it cleared, and nothing when none were (2026-12-02)', () => {
+  // bff RepairResult.emptyFoldersRemoved was audited and never shown. Reintroduce by dropping the clause: this fails.
+  const base = { counted: 0, uncounted: 0, short: {}, gaps: {}, failures: { reset: 0 }, solver: {} };
+  assert.match(taskResult({ ...base, emptyFoldersRemoved: 3 }), /3 empty folders removed/);
+  assert.match(taskResult({ ...base, emptyFoldersRemoved: 1 }), /1 empty folder removed/);
+  assert.doesNotMatch(taskResult(base), /empty folder/);
 });

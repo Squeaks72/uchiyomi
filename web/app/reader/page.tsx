@@ -4,9 +4,8 @@ import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, use
 import { isWide, joinedOrder, pageHeight, pairSlides, type WidePages } from '@/lib/readerSpread';
 import Link from 'next/link';
 import { useSearchParams, useRouter } from 'next/navigation';
-import { AnimatePresence, motion } from 'framer-motion';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { api, apiWithHeaders, img,getCurrentUser } from '@/lib/api';
+import { api, apiWithHeaders, img, getCurrentUser } from '@/lib/api';
 import { fetchAllBooks } from '@/lib/seriesBooks';
 import { chapterOutcome } from '@/lib/readerState';
 import { openableChapters } from '@/lib/chapterRows';
@@ -15,7 +14,7 @@ import { drawnWidth, fitWidth, neverSofter, panReach } from '@/lib/readerFit';
 import { pagedOpenOffset, pagedScrollStep, zoomedScrollOffset } from '@/lib/readerPagedScroll';
 import { AHEAD_SCREENS, APPEND_SCREENS, BEHIND_SCREENS, KEEP_SCREENS, MAX_WINDOW_PAGES, anchorAt, nearEnd, prefetchList, screenRange, scrollTopFor, windowSet, type IndexRange } from '@/lib/readerWindow';
 import { isCatch, readTap, undoLeft, undoWindow, type TapZone } from '@/lib/readerGesture';
-import { PAGE_ACTIONS, READER_ACTIONS, actionForKey, keyMapFor, type ReaderAction } from '@/lib/readerKeys';
+import { PAGE_ACTIONS, READER_ACTIONS, actionForKey, keyMapFor, normalize as normalizeKey, type ReaderAction } from '@/lib/readerKeys';
 import { padMapFor } from '@/lib/readerPad';
 import { useGamepad } from '@/lib/useGamepad';
 import { ARM_MS, gapsBetween, pagesAfter, skipNeedsConfirm, stillArmed, type GapRun } from '@/lib/readerNav';
@@ -25,13 +24,21 @@ import { activeLocale, chapterLabel, languageName } from '@/lib/format';
 import { editionChipLabels, readerTarget } from '@/lib/editions';
 import { numLabel } from '@/lib/numbering';
 import { useToast } from '@/components/Toast';
+import { msgOf } from '@/components/ConfirmDialog';
+import { kickDownloads } from '@/lib/useServerDownloads';
 import { deviceId } from '@/lib/device';
 import { ReaderEndLabel, ReaderEndRadar } from '@/components/ReaderEndRadar';
-import { getOfflineChapter, getPageBlob, queueProgress, noteOfflineProgress, listSeriesDownloads, setOfflinePageJunk, setOfflineSpreadMarks,offlineAccountChanged } from '@/lib/downloads';
+import { ShuffleNext } from '@/components/ShuffleNext';
+import { ShuffleSkip } from '@/components/ShuffleSkip';
+import { setShuffleOn, shuffleOn } from '@/lib/shuffle';
+import { getOfflineChapter, getPageBlob, queueProgress, noteOfflineProgress, listSeriesDownloads, setOfflinePageJunk, setOfflineSpreadMarks,offlineAccountChanged, downloadChapter } from '@/lib/downloads';
+import { offlineOutcome } from '@/lib/notices';
+import { flushBookmarks, setBookmark, withPending } from '@/lib/bookmarkOutbox';
+import { drawnTheme, pageToneOf, toneChange, type PageTone } from '@/lib/readerTone';
 import { applyMarks, markOf, saveMark, spreadOptions, withMark, type SpreadMark, type SpreadOption } from '@/lib/spreadMarks';
 import { applyCover, clearCover } from '@/lib/theme';
 import { COLOR_FILTER, glide, loadDevicePrefs, saveDevicePrefs, type DevicePrefs } from '@/lib/readerDevice';
-import { ReaderPrefs, loadPrefs, savePrefs, loadSeriesPrefs, saveSeriesPrefs, syncPrefsFromServer, THEME_FILTER, loadSourcePrefs, saveSourcePrefs, clearSourcePrefs, globalPrefsChange, seriesPinChange, titleLook, mergePulled, rememberSeriesSource, seriesSourceOf, rememberSeriesType, seriesTypeOf, rememberLibraryLook, libraryLookOf, type LibraryLook } from '@/lib/readerPrefs';
+import { ReaderPrefs, loadPrefs, savePrefs, loadSeriesPrefs, saveSeriesPrefs, syncPrefsFromServer, THEME_FILTER, hasSeriesLook, resetSeriesLook, loadSourcePrefs, saveSourcePrefs, clearSourcePrefs, globalPrefsChange, seriesPinChange, titleLook, mergePulled, rememberSeriesSource, seriesSourceOf, rememberSeriesType, seriesTypeOf, rememberLibraryLook, libraryLookOf, type LibraryLook } from '@/lib/readerPrefs';
 import { guessMode, type AutoGuess } from '@/lib/readerAuto';
 import { translatedSrc, translating, type TranslateStatus } from '@/lib/readerTranslate';
 import { ReaderSettings } from '@/components/ReaderSettings';
@@ -41,19 +48,21 @@ import { PageCleanupPanel } from '@/components/PageCleanupPanel';
 import { ChapterSheet } from '@/components/ChapterSheet';
 import { SeriesCard } from '@/components/cards';
 import { NextInStory } from '@/components/RelatedRail';
-import { IcChevronLeft, IcChevronRight, IcSliders, IcGrid, IcComment } from '@/components/icons';
+import { IcChevronLeft, IcChevronRight, IcSliders, IcGrid, IcComment, IcStar } from '@/components/icons';
 import { SEAM_H, useChapterTalk, useTalkOn } from '@/lib/comments';
 import { ChapterTalkSheet, TalkKey, TalkStrip } from '@/components/ChapterTalk';
+import { PanelView } from '@/components/PanelView';
 import { ReaderImg, MissingCaption, ReaderPageRow, SlidePending, SlideRegion, SlideTurned, SlideTurnedPair, DIVIDER_H, measurePage } from '@/components/ReaderPage';
 import { CHAPTER_SAMPLE, LEFT_HALF, RIGHT_HALF, WHOLE, chapterSideCrop, halfCrop, pairCrop, type Region } from '@/lib/readerCrop';
 import { t as tr } from '@/lib/i18n';
-import { serverReachableHint } from '@/lib/desktop';
+import { isDesktop, serverReachableHint } from '@/lib/desktop';
 import { IncognitoTag, incognitoRef } from '@/components/IncognitoBanner';
 import { useContextMenu, type MenuItem } from '@/components/ContextMenu';
 import { ReaderShortcuts, useHasKeyboard } from '@/components/ReaderShortcuts';
+import { ReaderAutoBar } from '@/components/ReaderAutoBar';
 import { capLabel } from '@/components/ReaderKeys';
 
-interface PageDim { number: number; width: number | null; height: number | null; junk?: boolean; missing?: boolean; removed?: boolean; restorable?: boolean; contentVersion?: string; join?: 'rtl' | 'ltr'; mark?: SpreadMark }
+interface PageDim { number: number; width: number | null; height: number | null; junk?: boolean; missing?: boolean; removed?: boolean; restorable?: boolean; contentVersion?: string; join?: 'rtl' | 'ltr'; mark?: SpreadMark; panels?: { boxes: number[][]; textH: number | null } }
 /**
  * `sourceId`: the adapter the copy came from, for naming it on a missing page's caption. Unknown for a downloaded copy.
  * `spreads` (#229, Join split double pages): what the server said of the chapter's spreads when asked (`x-spreads`):
@@ -61,8 +70,9 @@ interface PageDim { number: number; width: number | null; height: number | null;
  * when it was not asked -- joining off, or a downloaded copy, which carries what was found when it was saved.
  */
 interface Chapter { id: string; seriesId: string; seriesTitle: string; title: string; pages: PageDim[]; offline: boolean; readingDirection?: string | null; pruned?: boolean; sourceId?: string | null; spreads?: 'done' | 'pending' | 'none' }
-interface ChapterRef { id: string; label: string }
-interface FlatItem { ci: number; number: number; width: number | null; height: number | null; key: string; firstOfChapter: boolean; junk?: boolean; join?: 'rtl' | 'ltr'; mark?: SpreadMark; forced?: boolean; missing?: boolean; contentVersion?: string; collapsed?: boolean }
+/** A chapter in the reader's list: `read` and `partly` from the server's list, `offline` when this device holds a copy. */
+interface ChapterRef { id: string; label: string; read?: boolean; partly?: boolean; offline?: boolean }
+interface FlatItem { ci: number; number: number; width: number | null; height: number | null; key: string; firstOfChapter: boolean; junk?: boolean; join?: 'rtl' | 'ltr'; mark?: SpreadMark; panels?: { boxes: number[][]; textH: number | null }; forced?: boolean; missing?: boolean; contentVersion?: string; collapsed?: boolean }
 
 /**
  * #229: when to ask again for a chapter whose spreads the server is still measuring, after each `pending`: then the
@@ -132,7 +142,7 @@ async function pageList(bookId: string, spreads: boolean,actor=getCurrentUser())
   const { data, headers } = await apiWithHeaders<PageInfo[]>(`/api/books/${bookId}/pages${spreads ? '?spreads=1' : ''}`,{expectedOwnerId:actor});
   const said = headers.get('x-spreads');
   return {
-    pages: data.map((p) => ({ number: p.number, width: p.width ?? null, height: p.height ?? null, junk: p.junk, missing: p.missing, removed: p.removed, restorable: p.restorable, contentVersion: p.contentVersion, join: p.join, mark: p.mark })),
+    pages: data.map((p) => ({ number: p.number, width: p.width ?? null, height: p.height ?? null, junk: p.junk, missing: p.missing, removed: p.removed, restorable: p.restorable, contentVersion: p.contentVersion, join: p.join, mark: p.mark, panels: p.panels })),
     spreads: spreads ? (said === 'done' || said === 'pending' ? said : 'none') : undefined,
   };
 }
@@ -178,6 +188,12 @@ function ReaderInner() {
   const wantPage = Math.max(0, Math.floor(Number(sp.get('page')) || 0));
   /** `?page=last`: opened by stepping BACK a chapter, so land where that chapter ends. Same authority as `?page=`. */
   const wantLast = sp.get('page') === 'last';
+  /** Shuffle reading (lib/shuffle.ts): at the end of a series the end card picks another. Leaving the reader ends it. */
+  const [shuffle, setShuffle] = useState(shuffleOn);
+  useEffect(() => {
+    if (shuffle) setShuffleOn(true);
+    return () => setShuffleOn(false);
+  }, [shuffle]);
   const router = useRouter();
   const qc = useQueryClient();
 
@@ -274,6 +290,15 @@ function ReaderInner() {
   const [scrubbing, setScrubbing] = useState(false); // slider drag in progress → show the page preview
 
   const [chrome, setChrome] = useState(true);
+  // Auto-scroll's transport: playing or paused (the speed is the sheet's saved one, prefs.autoScroll / prefs.autoPage, or a key's run, autoTemp), and a
+  // count that restarts paged mode's countdown whenever the page is turned for it or by hand.
+  const [autoPlaying, setAutoPlaying] = useState(true);
+  /**
+   * A run started from the keyboard (K), for this session only (R1, 2026-12-02): its speeds live here and never in the
+   * settings, so it does not start by itself in the next chapter opened. Only the sheet's switch saves auto-scroll.
+   */
+  const [autoTemp, setAutoTemp] = useState<{ scroll: number; page: number } | null>(null);
+  const [autoTick, setAutoTick] = useState(0);
   const [showSettings, setShowSettings] = useState(false);
   const [showPages, setShowPages] = useState(false);
   const [cleanupFor, setCleanupFor] = useState<{ id: string; restore?: number } | null>(null);
@@ -287,7 +312,7 @@ function ReaderInner() {
   const openTalk = useCallback((id: string) => setTalkFor(id), []);
   const hasKeyboard = useHasKeyboard();
   const [current, setCurrent] = useState(0);
-  const { user } = useAuth();
+  const { user, isAdmin } = useAuth();
   /** Source id -> display name from the series' own followed sources (set with the reading direction). */
   const [seriesSourceNames, setSeriesSourceNames] = useState<Record<string, string>>({});
   // The series' PRIMARY source, which keys the per-source reader default (lib/readerPrefs.ts seriesSourceOf).
@@ -343,6 +368,12 @@ function ReaderInner() {
   /** What the last press on the page was made with, for the right-click menu below: a touch long-press is not a right click. */
   const lastPointer = useRef('mouse');
   const pinch = useRef<{ dist: number; zoom: number } | null>(null);
+  /** Panel view: the paged track is on its Up Next card, past the last page (the panels are put away there). */
+  const [onCard, setOnCard] = useState(false);
+  /** Panel view: the panel the next page opens on -- its last when the page was reached by turning back. */
+  const panelFrom = useRef<'first' | 'last'>('first');
+  /** Panel view's own step, while it is on screen (components/PanelView.tsx stepRef). */
+  const panelStep = useRef<((d: 1 | -1) => void) | null>(null);
 
   const seriesId0 = chapters[0]?.seriesId || '';
   const setPref = (p: Partial<ReaderPrefs>) => {
@@ -384,11 +415,26 @@ function ReaderInner() {
     setTranslate(v);
     if (seriesId0) saveSeriesPrefs(seriesId0, { translate: v });
   };
-  const applyZoom = (z: number) => {
-    const clamped = Math.max(1, Math.min(3, z));
-    setZoom(clamped);
-    if (seriesId0) saveSeriesPrefs(seriesId0, { zoom: clamped });
+  /** Page tone (lib/readerTone.ts): Invert and E-ink to this device's filter, the rest to the theme (the title's look). */
+  const setTone = (t: PageTone) => {
+    const c = toneChange(t, device.colorFilter);
+    if (c.colorFilter) setDevice({ colorFilter: c.colorFilter });
+    if (c.theme && c.theme !== prefs.theme) setPref({ theme: c.theme });
   };
+  /**
+   * R3, "Reset this series to my defaults": the title's own look (mode, page tone, pages per view, direction) is forgotten,
+   * and it reads as its library's, its source's and the profile's defaults say -- with the automatic pick, as it would open.
+   */
+  const resetSeries = () => {
+    if (!seriesId0) return;
+    resetSeriesLook(seriesId0, prefs, seriesSource?.id ?? '', libraryLook);
+    const look = titleLook(loadPrefs(), { ...(libraryLook ?? {}), ...(seriesSource ? loadSourcePrefs(seriesSource.id) : {}) }, loadSeriesPrefs(seriesId0), autoGuess.current);
+    setAutoApplied(look.autoApplied);
+    setPrefs((cur) => ({ ...cur, mode: look.prefs.mode, theme: look.prefs.theme, spread: look.prefs.spread, pagedDirection: look.prefs.pagedDirection }));
+    toast(tr('This series follows your defaults again.'), 'success');
+  };
+  /** A zoom is one look at one page: never saved (2026-12-02), and put back to 1 on the next page and chapter (below). */
+  const applyZoom = (z: number) => setZoom(Math.max(1, Math.min(3, z)));
 
   /** The chapter the address was last moved to by reading on, so the load below does not run for it (#263). */
   const urlSynced = useRef<string | null>(null);
@@ -474,7 +520,12 @@ function ReaderInner() {
         // record is the last one anywhere, and the reader consults it before the server, so it opens fine.
         const saved = new Set((await listSeriesDownloads(first.seriesId,user?.id??null).catch(() => [])).map((c) => c.bookId));
         if (alive) {
-          setChapterRefs(openableChapters(list.content, saved).map((b) => ({ id: b.id, label: chapterLabel(b) })));
+          // Read, partly read and kept on this device, for the chapter list's marks: from the list and the downloads already
+          // asked for here, so the list costs no request of its own.
+          setChapterRefs(openableChapters(list.content, saved).map((b) => ({
+            id: b.id, label: chapterLabel(b), read: !!b.readProgress?.completed,
+            partly: !!b.readProgress && !b.readProgress.completed && b.readProgress.page > 1, offline: saved.has(b.id),
+          })));
           setRefsFrom('live');
           setNumberOf(new Map(list.content.map((b) => [b.id, b.number])));
         }
@@ -484,7 +535,7 @@ function ReaderInner() {
         try {
           const local = await listSeriesDownloads(first.seriesId,user?.id??null);
           if (alive && local.length) {
-            setChapterRefs(local.map((c) => ({ id: c.bookId, label: c.title || tr('Chapter {n}', { n: c.number }) })));
+            setChapterRefs(local.map((c) => ({ id: c.bookId, label: c.title || tr('Chapter {n}', { n: c.number }), offline: true, read: !!c.lastCompleted })));
             setRefsFrom('offline');
           }
         } catch {}
@@ -543,7 +594,10 @@ function ReaderInner() {
       const look = titleLook(loadPrefs(), { ...(libLook ?? {}), ...(src ? loadSourcePrefs(src.id) : {}) }, memory, autoGuess.current);
       setPrefs(look.prefs);
       setAutoApplied(look.autoApplied);
-      setZoom(memory.zoom && memory.zoom >= 1 ? memory.zoom : 1);
+      // A zoom stored in the series memory before 2026-12-02 is not read: it opened the series zoomed in, where paged mode
+      // could not be swiped. Every chapter opens whole.
+      setZoom(1);
+      setAutoTemp(null);
       setSpreadShift(memory.spreadShift === true);
       setTranslate(memory.translate === true);
       titleOpen.current = true;
@@ -853,12 +907,20 @@ function ReaderInner() {
   // `flat.length` the set never changes, so an expanded page of a DOWNLOADED chapter would sit on its number
   // placeholder forever. Invisible online, where the image URL always works.
   // Paged keeps its window of pages; the webtoon column's is by screens (above).
-  const activeSet = useMemo(
+  const windowSet_ = useMemo(
     () => (prefs.mode === 'vertical'
       ? windowSet(flat, win, current, MAX_WINDOW_PAGES)
       : renderWindow(flat, current, WINDOW_BEHIND, WINDOW_AHEAD)),
     [flat, current, win, prefs.mode],
   );
+  // Panel view draws its own strip of the page and its two neighbours over the track, so the track keeps a short window while it is
+  // on: the long one decoded nine full-size images beneath an overlay that decoded three more.
+  const activeSet = useMemo(() => {
+    if (!device.panelView || prefs.mode === 'vertical') return windowSet_;
+    const s = new Set<number>();
+    for (const i of windowSet_) if (i >= current - 1 && i <= current + 2) s.add(i);
+    return s;
+  }, [windowSet_, device.panelView, prefs.mode, current]);
 
   // ---- offline blob URLs within window ----
   const [, force] = useState(0);
@@ -867,6 +929,7 @@ function ReaderInner() {
     (async () => {
       const map = blobUrls.current;
       for (const i of activeSet) {
+        if (!alive) return;
         const it = flat[i];
         const ch = chapters[it.ci];
         if (ch?.offline && !map.has(it.key)) {
@@ -928,11 +991,21 @@ function ReaderInner() {
     return w;
   };
   /**
+   * The page theme drawn into the pages by the server (2026-11-18, bff lib/pageTone.ts), when every chapter open is this server's own
+   * and online: a CSS filter over the whole column made Firefox re-filter the screen on every frame of a scroll. Otherwise -- a
+   * downloaded chapter, another library's -- the column keeps the filter, as before.
+   */
+  // Page tone (lib/readerTone.ts): under this device's Invert or E-ink no theme is drawn, so the row's one choice is the look.
+  const shownTheme = drawnTheme(prefs.theme, device.colorFilter);
+  const serverTone = shownTheme !== 'amoled' && chapters.length > 0 && chapters.every((c) => !c.offline && c.id.startsWith('b_')) ? shownTheme : null;
+  const themeFilter = serverTone ? undefined : THEME_FILTER[shownTheme];
+  /**
    * An online page's address: as scanned -- the reader as it always was -- or under Fit pages to my screen, as wide as it
    * is drawn; translated once the server has the page in the reader's language (v0.85.0), the original until then.
    */
   const onlineSrc = (ch: Chapter, i: number): string => {
-    const src = (device.fitPages ? img.pageFit(ch.id, flat[i].number, fitFor(i), flat[i].contentVersion) : img.page(ch.id, flat[i].number, undefined, flat[i].contentVersion));
+    let src = (device.fitPages ? img.pageFit(ch.id, flat[i].number, fitFor(i), flat[i].contentVersion) : img.page(ch.id, flat[i].number, undefined, flat[i].contentVersion));
+    if (serverTone) src += `${src.includes('?') ? '&' : '?'}tone=${serverTone}`;
     return translatedSrc(src, trLang, trOn ? trStatus[ch.id]?.pages[flat[i].number] : undefined);
   };
 
@@ -1154,6 +1227,7 @@ function ReaderInner() {
       pagedSlide.current = s;
       // Away from the slide a page was brought into frame on: it shows its pair again when it is next seen.
       setFocus((f) => (f && f.slide !== s ? null : f));
+      setOnCard(s >= slides.length);
       const idxs = slides[Math.max(0, Math.min(slides.length - 1, s))];
       const i = idxs ? idxs[idxs.length - 1] : 0; // last page of a spread → completion fires on the final spread
       setCurrent((c) => (c === i ? c : i));
@@ -1281,7 +1355,7 @@ function ReaderInner() {
   const prevPos = useRef<{ ci: number } | null>(null);
   /** Bumped when a tap's page turn can no longer be taken back, so the progress below is read again. */
   const [turnSettled, setTurnSettled] = useState(0);
-  const sendProgress = useCallback((chId: string, sId: string, page: number, completed: boolean) => {
+  const sendProgress = useCallback((chId: string, sId: string, page: number, completed: boolean, keepalive = false) => {
     const actor=user?.id;if(!actor || getCurrentUser()!==actor)return;
     // `at` is what lets the server refuse a stale write. The offline outbox always sent it; the live path
     // never did, so every live ping took the "no timestamp" leg of the guard and applied unconditionally --
@@ -1289,15 +1363,37 @@ function ReaderInner() {
     const payload = { page, completed, seriesId: sId, deviceId: deviceId(), at: Date.now(), ...(incognitoRef.current ? { incognito: true } : {}) };
     // Alongside the write, not instead of it: this is what a downloaded chapter resumes from with no network.
     void noteOfflineProgress(chId, page, completed,actor);
+    // The chapter list's marks follow what is read here (a finished chapter shows as read without asking the server again).
+    setChapterRefs((refs) => refs.map((r) => (r.id !== chId ? r : completed ? (r.read ? r : { ...r, read: true, partly: false })
+      : !r.read && page > 1 && !r.partly ? { ...r, partly: true } : r)));
     // ⚠️ Home's Keep reading is this progress (/api/home), and a query is fresh for 30 s (app/providers.tsx). Home used to
     // refetch 1.8 s after every visit whatever its auto-scan said; since v0.111.0 only after a scan that ran (app/page.tsx),
     // so back on Home within those 30 s, the scan refused as too soon, it showed the chapter as it was before this reading.
     // Home is not mounted while the reader is: this only marks it stale, and it asks again as it mounts.
-    api(`/api/books/${chId}/progress`, { method: 'PUT', json: payload,expectedOwnerId:actor }).then(() => { void qc.invalidateQueries({ queryKey: ['home'], refetchType: 'none' }); }, error=>{
+    api(`/api/books/${chId}/progress`, { method: 'PUT', json: payload,expectedOwnerId:actor, keepalive }).then(() => { void qc.invalidateQueries({ queryKey: ['home'], refetchType: 'none' }); }, error=>{
       if(!offlineAccountChanged(error)&&getCurrentUser()===actor)return queueProgress({ bookId: chId, ...payload },actor);
     });
   }, [user?.id, qc]);
+  /** The page the 600 ms timer below has not sent yet. Leaving (or hiding the tab) inside that window used to lose it. */
+  const pendingProgress = useRef<{ chId: string; sId: string; page: number; tag: string } | null>(null);
+  const sendProgressRef = useRef(sendProgress);
+  sendProgressRef.current = sendProgress;
   useEffect(() => {
+    const flush = () => {
+      const p = pendingProgress.current;
+      if (!p) return;
+      pendingProgress.current = null;
+      lastSent.current = p.tag;
+      sendProgressRef.current(p.chId, p.sId, p.page, false, true);
+    };
+    const onVis = () => { if (document.visibilityState === 'hidden') flush(); };
+    window.addEventListener('pagehide', flush);
+    document.addEventListener('visibilitychange', onVis);
+    return () => { window.removeEventListener('pagehide', flush); document.removeEventListener('visibilitychange', onVis); flush(); };
+  }, []);
+  useEffect(() => {
+    // Whatever this effect's last run left unsent is superseded by what it works out now (a completion must not be followed by an older page).
+    pendingProgress.current = null;
     if (!ready || !flat.length) return;
     // A tap's page turn is not reading until a double-click can no longer take it back (lib/readerGesture.ts).
     // ⚠️ Completion goes out the moment a chapter's last page shows, so a slow mouse double-click whose first
@@ -1339,7 +1435,9 @@ function ReaderInner() {
       sendProgress(ch.id, ch.seriesId, ch.pages[ch.pages.length - 1]?.number ?? it.number, true);
       return;
     }
+    pendingProgress.current = { chId: ch.id, sId: ch.seriesId, page: it.number, tag };
     const t = setTimeout(() => {
+      pendingProgress.current = null;
       lastSent.current = tag;
       sendProgress(ch.id, ch.seriesId, it.number, false);
     }, 600);
@@ -1347,23 +1445,25 @@ function ReaderInner() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [current, ready, flat.length, turnSettled]);
 
-  // ---- auto-scroll ----
-  useEffect(() => {
-    if (prefs.mode !== 'vertical' || prefs.autoScroll <= 0) return;
-    let raf = 0;
-    const step = () => { if (scrollRef.current) scrollRef.current.scrollTop += prefs.autoScroll; raf = requestAnimationFrame(step); };
-    raf = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(raf);
-  }, [prefs.autoScroll, prefs.mode]);
+  // ---- auto-scroll: see 'auto-scroll transport' below, after `perform` ----
 
   // ---- wake lock ----
   useEffect(() => {
     let lock: any = null;
-    const req = async () => { try { lock = await (navigator as any).wakeLock?.request('screen'); } catch {} };
+    let alive = true;
+    // A lock that is granted AFTER the reader closed is released at once: the request is asynchronous, and the cleanup below used to
+    // run while `lock` was still null, leaving the screen held awake after the reader was gone.
+    const req = async () => {
+      try {
+        const got = await (navigator as any).wakeLock?.request('screen');
+        if (!alive) { try { got?.release(); } catch {} return; }
+        lock = got;
+      } catch {}
+    };
     req();
     const onVis = () => { if (document.visibilityState === 'visible') req(); };
     document.addEventListener('visibilitychange', onVis);
-    return () => { try { lock?.release(); } catch {}; document.removeEventListener('visibilitychange', onVis); };
+    return () => { alive = false; try { lock?.release(); } catch {}; document.removeEventListener('visibilitychange', onVis); };
   }, []);
 
   // ---- navigation helpers ----
@@ -1648,10 +1748,29 @@ function ReaderInner() {
    * Do `action` (lib/readerKeys.ts). The keyboard, a controller and the tap zones all come here, so a page turn is the
    * same turn whatever asked for it. `tap` marks one that a double-click may still take back (onTrackDoubleClick).
    */
-  const perform = (action: ReaderAction, o: { tap?: boolean } = {}) => {
+  /**
+   * Back from the very first page: on to the last page of the previous chapter. Once a second at most, so a held key
+   * or a quick double tap while the new chapter loads (still "page 1") cannot run back through several chapters.
+   */
+  const lastHop = useRef(0);
+  const hopBack = () => {
+    if (!prevId || Date.now() - lastHop.current < 1000) return false;
+    lastHop.current = Date.now();
+    goChapter(prevId, true);
+    return true;
+  };
+  const perform = (action: ReaderAction, o: { tap?: boolean; track?: boolean } = {}) => {
     const el = scrollRef.current;
     if (PAGE_ACTIONS.has(action)) {
       if (!el) return;
+      // Panel view is laid over the track and owns the steps: a key or the controller moves one PANEL, over a page's edge to the next
+      // page (and back to the last panel of the one before), exactly as a tap on the screen's sides does. Turning the page underneath
+      // skipped every panel of it, and going back opened the previous page on its first panel.
+      // `track` is Panel view asking for the page underneath to turn (its own step ran out), which must not come back to it.
+      if (panelPage && panelStep.current && !o.track) {
+        panelStep.current((action === 'next' ? 1 : action === 'prev' ? -1 : (action === 'pageRight' ? 1 : -1) * trackSign) as 1 | -1);
+        return;
+      }
       // Vertical reading keys finish a tall page first; physical left/right and tap zones still turn its slide.
       if (prefs.mode === 'paged' && prefs.pagedFitWidth && !o.tap) {
         const pane = el.querySelector<HTMLElement>(`[data-paged-scroll="${slideNow()}"]`);
@@ -1672,6 +1791,8 @@ function ReaderInner() {
         // page's FIRST half, so from its second half the next press went back to the half already on screen.
         const last = Math.max(0, el.children.length - 1); // page slides, then Up Next / the failure card
         const from = slideNow();
+        // Back from the first page: the last page of the chapter before, as turning a book's page does.
+        if (d < 0 && from === 0 && hopBack()) return;
         const to = Math.max(0, Math.min(last, from + d));
         // Back in reading order to a width-fitted page (#401, @Forgitusername): it opens at its foot, where it was left,
         // placed there before the glide so it does not jump once it lands. Forward still opens a page at its top.
@@ -1684,6 +1805,7 @@ function ReaderInner() {
         lastMoved.current = Date.now(); // before the first scroll event arrives
         el.scrollTo({ left: trackSign * to * (el.clientWidth || window.innerWidth), behavior });
       } else {
+        if (d < 0 && el.scrollTop <= 1 && hopBack()) return;
         // The column scrolls most of a screen, so a line of the page before stays in view.
         if (o.tap) acted.current = { kind: 'scroll', top: el.scrollTop, at: Date.now() };
         el.scrollBy({ top: d * el.clientHeight * 0.88, behavior });
@@ -1691,14 +1813,125 @@ function ReaderInner() {
       return;
     }
     if (action === 'nextChapter') goNextChapter();
-    else if (action === 'prevChapter') goChapter(prevId, true);
+    // The previous chapter from its start (or where it was left): only paging back past page 1 lands on its last page (hopBack).
+    else if (action === 'prevChapter') goChapter(prevId);
     else if (action === 'fullscreen') toggleFullscreen();
     else if (action === 'menu') setChrome((c) => !c);
     else if (action === 'focus') toggleFocus();
+    else if (action === 'bookmark') void toggleBookmark();
     else if (action === 'exit') back();
   };
   const performRef = useRef(perform);
   performRef.current = perform;
+  // ↑ ↓ held in the webtoon column: a steady glide (px per second, in time, with the fraction kept) until the key comes up.
+  const holdScroll = useRef({ dir: 0, raf: 0, start: (_d: 1 | -1) => {}, stop: () => {} });
+  holdScroll.current.start = (dir) => {
+    const h = holdScroll.current;
+    if (h.dir === dir) return; // a held key repeats: it is already gliding
+    cancelAnimationFrame(h.raf);
+    h.dir = dir;
+    let last = 0;
+    let pos = -1;
+    const step = (t: number) => {
+      const el = scrollRef.current;
+      if (el) {
+        if (pos < 0 || Math.abs(el.scrollTop - pos) > 2) pos = el.scrollTop;
+        if (last) pos += dir * 1100 * Math.min(0.1, (t - last) / 1000);
+        el.scrollTop = pos;
+      }
+      last = t;
+      h.raf = requestAnimationFrame(step);
+    };
+    h.raf = requestAnimationFrame(step);
+  };
+  holdScroll.current.stop = () => { const h = holdScroll.current; cancelAnimationFrame(h.raf); h.dir = 0; };
+  useEffect(() => {
+    const up = (e: KeyboardEvent) => { if (e.key === 'ArrowDown' || e.key === 'ArrowUp') holdScroll.current.stop(); };
+    const off = () => holdScroll.current.stop();
+    window.addEventListener('keyup', up);
+    window.addEventListener('blur', off);
+    return () => { window.removeEventListener('keyup', up); window.removeEventListener('blur', off); holdScroll.current.stop(); };
+  }, []);
+
+  // ---- auto-scroll transport ----
+  // Webtoon: the column scrolls by itself at `prefs.autoScroll` (px per 60 Hz frame, kept in time so a 120 Hz screen is not
+  // twice as fast). Paged: a page turns every `prefs.autoPage` seconds. Both answer to the same controls (components/
+  // ReaderAutoBar.tsx) and keys, like a video: K starts, pauses and resumes (Space too, once it is on), J and L go back and
+  // forward ten seconds (a page, when paged), < and > slow it down and speed it up. A key somebody bound to a reader action
+  // stays theirs.
+  const autoVertical = prefs.mode === 'vertical';
+  // The speeds in force: a keyboard run's (autoTemp), or the one switched on in the sheet (prefs).
+  const autoScrollSpeed = autoTemp ? autoTemp.scroll : prefs.autoScroll;
+  const autoPageSecs = autoTemp ? autoTemp.page : prefs.autoPage;
+  const autoOn = autoVertical ? autoScrollSpeed > 0 : autoPageSecs > 0;
+  // Switched off, the next start plays: a pause belongs to the run it paused.
+  useEffect(() => { if (!autoOn) setAutoPlaying(true); }, [autoOn]);
+  useEffect(() => {
+    if (!autoVertical || autoScrollSpeed <= 0 || !autoPlaying) return;
+    let raf = 0;
+    let last = 0;
+    let pos = -1; // the position as a fraction: scrollTop itself rounds on a normal-density screen, and slow speeds never moved
+    const step = (t: number) => {
+      const el = scrollRef.current;
+      if (el) {
+        if (pos < 0 || Math.abs(el.scrollTop - pos) > 2) pos = el.scrollTop; // somebody else moved it: a drag, a key, a jump
+        if (last) pos += autoScrollSpeed * 60 * Math.min(0.1, (t - last) / 1000);
+        el.scrollTop = pos;
+      }
+      last = t;
+      raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [autoVertical, autoScrollSpeed, autoPlaying]);
+  useEffect(() => {
+    if (autoVertical || autoPageSecs <= 0 || !autoPlaying) return;
+    const t = setTimeout(() => {
+      const el = scrollRef.current;
+      if (!el) return;
+      // A hidden tab is not reading: turning on regardless ran the chapter to its end (and marked it read) behind the reader's back.
+      // The timer is re-armed instead, so it carries on from where it was once the tab is back.
+      if (document.hidden) { setAutoTick((n) => n + 1); return; }
+      // The last slide is Up Next (or the failure card): the run ends there, paused, for the reader to decide.
+      if (slideNow() >= Math.max(0, el.children.length - 1)) { setAutoPlaying(false); return; }
+      performRef.current('next');
+      setAutoTick((n) => n + 1);
+    }, autoPageSecs * 1000);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoVertical, autoPageSecs, autoPlaying, current, autoTick]);
+  /**
+   * K: start, pause or resume. ⚠️ A start from a key is this session's only (autoTemp) -- R1: Space used to start auto-scroll
+   * AND save its speed, so every chapter opened afterwards scrolled by itself. Only the sheet's switch saves it on.
+   */
+  const autoToggle = () => {
+    if (!autoOn) { setAutoPlaying(true); setAutoTemp({ scroll: 2, page: 8 }); }
+    else setAutoPlaying((p) => !p);
+  };
+  const autoSkip = (dir: 1 | -1) => {
+    const el = scrollRef.current;
+    if (!el || !autoOn) return;
+    if (autoVertical) el.scrollBy({ top: dir * autoScrollSpeed * 60 * 10, behavior: 'auto' });
+    else { performRef.current(dir > 0 ? 'next' : 'prev'); setAutoTick((n) => n + 1); }
+  };
+  /** The bar's − and + (and < >): the one place the speed is set. A keyboard run's stays this session's; a saved one is saved. */
+  const autoFaster = (dir: 1 | -1) => {
+    if (!autoOn) return;
+    const scroll = Math.min(6, Math.max(0.5, Math.round((autoScrollSpeed + dir * 0.5) * 2) / 2));
+    const page = Math.min(30, Math.max(2, autoPageSecs - dir));
+    if (autoTemp) setAutoTemp(autoVertical ? { ...autoTemp, scroll } : { ...autoTemp, page });
+    else setPref(autoVertical ? { autoScroll: scroll } : { autoPage: page });
+  };
+  const autoStop = () => { if (autoTemp) setAutoTemp(null); else setPref(autoVertical ? { autoScroll: 0 } : { autoPage: 0 }); };
+  /** The sheet's switch: on saves a speed, so a chapter opened later starts by itself; off stops it, whoever started it. */
+  const autoSwitch = (on: boolean) => {
+    setAutoTemp(null);
+    setAutoPlaying(true);
+    if (on) setPref(autoVertical ? { autoScroll: prefs.autoScroll || 2, autoChosen: true } : { autoPage: prefs.autoPage || 8, autoChosen: true });
+    else setPref(autoVertical ? { autoScroll: 0 } : { autoPage: 0 });
+  };
+  const autoRef = useRef({ on: autoOn, toggle: autoToggle, skip: autoSkip, faster: autoFaster, rtl: false });
+  autoRef.current = { on: autoOn, toggle: autoToggle, skip: autoSkip, faster: autoFaster, rtl: !autoVertical && pagedRtl };
 
   // ---- keyboard (desktop) ----
   // The keys in force: this mode's defaults with this device's own bindings (lib/readerKeys.ts reproduces v0.60's).
@@ -1744,8 +1977,38 @@ function ReaderInner() {
       // (turning the page instead swallowed the click), a text field everything.
       const owned = !!t && (t.tagName === 'INPUT' || t.tagName === 'SELECT' || t.tagName === 'TEXTAREA' || t.isContentEditable
         || !!t.closest('button, a, [role="button"], [role="dialog"]'));
+      // While auto-scroll is on, ← and → are its back and forward. Paged, they keep their side, as the tap zones and the keys do
+      // with it off: on a right-to-left read → goes back and ← goes forward (J and L stay in reading order). The column has no
+      // sideways, so there → is forward. Off, they are what they were -- a page's side in paged mode, nothing in the column.
+      if (autoRef.current.on && !owned && !e.shiftKey && /^Arrow(Left|Right)$/.test(e.key)) {
+        e.preventDefault();
+        if (!e.repeat) autoRef.current.skip((e.key.endsWith('Right') ? 1 : -1) * (autoRef.current.rtl ? -1 : 1) as 1 | -1);
+        return;
+      }
+      // Auto-scroll's video keys, unless the reader bound the key to something of its own. K starts, pauses and resumes it.
+      // Space only when nothing is bound to it -- by default it turns the page (R1, 2026-12-02): the keymap stores the space
+      // bar as `Space` and this compared the raw ' ', so Space was never "bound" here and always started auto-scroll.
+      // Never a focused control's press.
+      if (!e.shiftKey || e.key === '<' || e.key === '>') {
+        const typing = !!t && (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable);
+        const k = e.key.length === 1 && e.key !== ' ' ? e.key.toLowerCase() : normalizeKey(e.key);
+        const mine = !typing && !READER_ACTIONS.some((a) => keyMap[a].includes(k) || keyMap[a].includes(e.key));
+        const auto = autoRef.current;
+        if (mine && k === 'k' && !e.repeat) { e.preventDefault(); auto.toggle(); return; }
+        if (mine && k === 'Space' && !owned && !e.repeat) { e.preventDefault(); auto.toggle(); return; }
+        if (mine && auto.on && (k === 'j' || k === 'l') && !e.repeat) { e.preventDefault(); auto.skip(k === 'l' ? 1 : -1); return; }
+        if (mine && auto.on && (k === '<' || k === ',' || k === '>' || k === '.')) { e.preventDefault(); auto.faster(k === '>' || k === '.' ? 1 : -1); return; }
+      }
       const action = actionForKey(e, keyMap, { owned });
       if (!action) return;
+      // The webtoon column's arrow keys glide at one steady speed for as long as they are held, instead of jumping most of
+      // a screen on each press (and each repeat). Space and Page Down keep the page-sized step, and a rebinding that took
+      // the arrow off Next/Previous is left alone.
+      if (prefs.mode === 'vertical' && (e.key === 'ArrowDown' || e.key === 'ArrowUp') && (action === 'next' || action === 'prev')) {
+        e.preventDefault();
+        holdScroll.current.start(e.key === 'ArrowDown' ? 1 : -1);
+        return;
+      }
       // A bound key is the reader's: the browser's own handling of it (Space scrolling the page) is stopped.
       e.preventDefault();
       performRef.current(action);
@@ -1796,7 +2059,6 @@ function ReaderInner() {
     pointers.current.delete(e.pointerId);
     if (wasPinch && pointers.current.size < 2) {
       pinch.current = null;
-      if (seriesId0) saveSeriesPrefs(seriesId0, { zoom });
       tap.current = null;
       return;
     }
@@ -1850,6 +2112,8 @@ function ReaderInner() {
       return;
     }
     const run = () => runTap(zone);
+    // An edge acts at once (lib/readerGesture.ts singleTapDelay): only the middle waits to see whether a double is coming.
+    if (act.after <= 0) { run(); return; }
     pendingTap.current = run;
     tapTimer.current = setTimeout(() => { tapTimer.current = null; pendingTap.current = null; run(); }, act.after);
   };
@@ -1899,6 +2163,11 @@ function ReaderInner() {
     scrollRef.current?.style.removeProperty('--pan-x');
     scrollRef.current?.style.removeProperty('--pan-y');
   }, [current, prefs.mode]);
+  // R2 (2026-12-02): a zoom belongs to the page it was made on. Paged, the next page opens whole -- a zoomed track takes no
+  // swipe, and a zoom that outlived its page left the reader unable to turn by swiping. The webtoon column is one page
+  // after another, so there it lasts until another chapter is opened.
+  const zoomSlide = prefs.mode === 'paged' ? slideOf[current] ?? current : -1;
+  useEffect(() => { if (zoom !== 1) setZoom(1); }, [zoomSlide, bookId]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (zoom <= 1) { pan.current = { x: 0, y: 0 }; scrollRef.current?.style.removeProperty('--pan-x'); scrollRef.current?.style.removeProperty('--pan-y'); } else panBy(0, 0); }, [zoom]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // A page opens at its top -- or at its foot when reading went back to it (#401) -- and subsequent zooms preserve the
@@ -2053,6 +2322,19 @@ function ReaderInner() {
 
   const total = flat.length;
   const pageInChapter = activeChapter ? (flat[current]?.number ?? 0) : 0;
+  // The page slider spans the CHAPTER being read, not everything loaded: the column appends the next chapter(s) after this one, and
+  // a slider over all of them put page 1 of chapter 2 a third of the way along and never reached its end at the chapter's last page.
+  // `flat` holds each chapter's pages contiguously, so the range is the run around `current` with the same chapter index.
+  const sliderCi = flat[current]?.ci;
+  const chapRange = useMemo(() => {
+    if (sliderCi == null) return { lo: 0, hi: Math.max(0, flat.length - 1) };
+    let lo = Math.min(current, flat.length - 1);
+    while (lo > 0 && flat[lo - 1].ci === sliderCi) lo--;
+    let hi = Math.min(current, flat.length - 1);
+    while (hi < flat.length - 1 && flat[hi + 1].ci === sliderCi) hi++;
+    return { lo, hi };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [flat, sliderCi]);
 
   // ---- translated pages (v0.85.0) ----
   // The chapter being read is asked for from the page it is on, and the next one once it is done: the server does one
@@ -2101,26 +2383,88 @@ function ReaderInner() {
   const bookmarked = activeChapter ? marks.has(markKey(activeChapter.id, pageInChapter)) : false;
   useEffect(() => {
     if (!seriesId) return;
-    api<{ content: Array<{ book_id: string; page: number }> }>(`/api/bookmarks?seriesId=${encodeURIComponent(seriesId)}`)
-      .then((r) => setMarks(new Set(r.content.map((b) => markKey(b.book_id, b.page)))))
-      .catch(() => {});
-  }, [seriesId]);
+    const me = user?.id ?? null;
+    // What this device changed with no connection, shown at once (and laid over the server's answer, which cannot have it yet).
+    setMarks((cur) => withPending(cur, me));
+    // Sent first, so the list asked for next has them (lib/bookmarkOutbox.ts).
+    void flushBookmarks().catch(() => 0).finally(() => {
+      // kind=all: the chapter stars too, which are page 0 (routes/personal.ts) -- so `marks` answers both questions.
+      api<{ content: Array<{ book_id: string; page: number }> }>(`/api/bookmarks?seriesId=${encodeURIComponent(seriesId)}&kind=all`)
+        .then((r) => setMarks(withPending(new Set(r.content.map((b) => markKey(b.book_id, b.page))), me)))
+        .catch(() => {});
+    });
+  }, [seriesId, user?.id]);
+  // Back online: what was starred or bookmarked meanwhile goes up (the progress outbox has its own flush, app/providers.tsx).
+  useEffect(() => {
+    const flush = () => { void flushBookmarks().catch(() => 0); };
+    window.addEventListener('online', flush);
+    return () => window.removeEventListener('online', flush);
+  }, []);
 
-  const toggleBookmark = async () => {
-    if (!activeChapter || !pageInChapter) return;
-    const k = markKey(activeChapter.id, pageInChapter);
+  // The mark that pops on the page when a bookmark is set or taken off (the key B, the star, the menu, a controller button): the
+  // star in the top bar may be hidden, and a key that changes nothing visible reads as a key that did nothing.
+  const [markFlash, setMarkFlash] = useState<{ on: boolean; page: number; at: number } | null>(null);
+  useEffect(() => {
+    if (!markFlash) return;
+    const t = setTimeout(() => setMarkFlash(null), 1300);
+    return () => clearTimeout(t);
+  }, [markFlash]);
+  // A starred chapter (fork, 2026-11-24) is the bookmark of page 0: the whole chapter was worth keeping. It lists in Moments above
+  // the saved pages, and rides every merge and rescan a page bookmark does.
+  const chapterStarred = activeChapter ? marks.has(markKey(activeChapter.id, 0)) : false;
+  const toggleChapterStar = () => toggleMark(0);
+  const toggleBookmark = () => toggleMark(pageInChapter);
+  const toggleMark = async (page: number) => {
+    if (!activeChapter || (page !== 0 && !pageInChapter)) return;
+    const k = markKey(activeChapter.id, page);
     const on = marks.has(k);
+    const actor = user?.id;
+    if (!actor) return;
+    setMarkFlash({ on: !on, page, at: Date.now() });
     // Optimistic: the star is a one-tap control in a reader, and waiting on a round-trip to redraw it makes
-    // it feel broken. Reverted if the write fails.
+    // it feel broken. With no connection it stays as tapped and is sent on reconnect (lib/bookmarkOutbox.ts) --
+    // it used to snap back, so nothing could be bookmarked offline. Reverted only when the server refuses it for good.
     setMarks((prev) => { const n = new Set(prev); on ? n.delete(k) : n.add(k); return n; });
     try {
-      await api(`/api/bookmarks/${encodeURIComponent(activeChapter.id)}/${pageInChapter}`,
-        { method: on ? 'DELETE' : 'PUT', json: on ? undefined : {} });
+      const how = await setBookmark({ userId: actor, bookId: activeChapter.id, page, on: !on, at: Date.now() });
+      if (how === 'sent') { void qc.invalidateQueries({ queryKey: ['chapterStars'] }); void qc.invalidateQueries({ queryKey: ['bookmarks'] }); }
     } catch {
       setMarks((prev) => { const n = new Set(prev); on ? n.add(k) : n.delete(k); return n; });
+      setMarkFlash(null);
+      toast(page === 0 ? tr('Could not change the star') : tr('Could not change the bookmark'), 'error');
     }
   };
   const chapterPageCount = activeChapter?.pages.length ?? 0;
+
+  // ---- Keep the next chapters offline (the chapter list's action; the series page's Save offline, a few at a time) ----
+  /** How many chapters after this one the action keeps on the device. */
+  const KEEP_AHEAD = 5;
+  const [keeping, setKeeping] = useState(false);
+  const keepAhead = activeIdx >= 0 ? chapterRefs.slice(activeIdx + 1, activeIdx + 1 + KEEP_AHEAD) : [];
+  const keepTodo = keepAhead.filter((c) => !c.offline);
+  /**
+   * The same download the series page and the Offline page use (lib/downloads.ts downloadChapter), one chapter after
+   * another, stopping at the first failure (a full device, usually), with the same one notice at the end (offlineOutcome).
+   */
+  const keepNextOffline = async () => {
+    const actor = user?.id;
+    if (!actor || getCurrentUser() !== actor || keeping || !keepTodo.length) return;
+    setKeeping(true);
+    toast(keepTodo.length === 1 ? tr('Saving 1 chapter offline…') : tr('Saving {n} chapters offline…', { n: keepTodo.length }), 'info', { busy: true, key: 'save-offline' });
+    let done = 0;
+    let stopped = false;
+    for (const c of keepTodo) {
+      try {
+        await downloadChapter(c.id, undefined, actor);
+        if (getCurrentUser() !== actor) { setKeeping(false); return; }
+        setChapterRefs((refs) => refs.map((r) => (r.id === c.id ? { ...r, offline: true } : r)));
+        done++;
+      } catch { stopped = true; break; }
+    }
+    setKeeping(false);
+    const out = offlineOutcome(done, keepTodo.length, stopped);
+    if (out) toast(out.msg, out.type, { key: 'save-offline' });
+  };
 
   // ---- the right-click menu (the menu the Library and the series page use, components/ContextMenu.tsx) ----
   // What one wants under a hand while reading: the page (zoom, bookmark, jump), the chapter (next, previous, the list), how it is
@@ -2131,9 +2475,10 @@ function ReaderInner() {
     const items: MenuItem[] = [
       { label: zoom > 1 ? tr('Reset zoom') : tr('Zoom in'), onSelect: () => applyZoom(zoom > 1 ? 1 : 2) },
       { label: bookmarked ? tr('Remove bookmark') : tr('Bookmark this page'), onSelect: () => { void toggleBookmark(); }, disabled: !activeChapter || !pageInChapter },
+      { label: chapterStarred ? tr('Unstar this chapter') : tr('Star this chapter'), onSelect: () => { void toggleChapterStar(); }, disabled: !activeChapter },
       { label: tr('Jump to a page'), onSelect: () => setShowPages(true) },
       { label: tr('Next chapter'), onSelect: () => goNextChapter(), disabled: !nextId, divider: true },
-      { label: tr('Previous chapter'), onSelect: () => goChapter(prevId, true), disabled: !prevId },
+      { label: tr('Previous chapter'), onSelect: () => goChapter(prevId), disabled: !prevId },
     ];
     if (chapterRefs.length > 0) items.push({ label: tr('Chapters'), onSelect: () => setShowChapters(true) });
     if (talkOn && activeChapter) items.push({ label: tr('Comments'), onSelect: () => setTalkFor(activeChapter.id) });
@@ -2172,7 +2517,7 @@ function ReaderInner() {
         <span className="truncate">{activeChapter?.seriesTitle || tr('Reading')}</span>
         {seriesHref && <IcChevronRight width={14} height={14} className="shrink-0 text-fog-500 transition group-hover:text-accent" />}
       </p>
-      <p className="truncate text-[11px] text-fog-400">
+      <p className="truncate text-xs text-fog-400">
         {activeChapter?.title}
         {trLine && <span data-translating>{` · ${tr('Translating… {done}/{total}', trLine)}`}</span>}
       </p>
@@ -2185,10 +2530,24 @@ function ReaderInner() {
    * the "You finished" card mid-series. Both told them to stop looking.
    */
   const retry = () => { setFailed(null); setReady(false); setReloadKey((k) => k + 1); };
+  const [redownloading, setRedownloading] = useState(false);
+  const redownload = async () => {
+    const c = activeChapter;
+    if (!c || redownloading) return;
+    setRedownloading(true);
+    try {
+      const res = await api<{ total: number; skipped: Array<{ reason: string }> }>(`/api/admin/series/${c.seriesId}/chapters/refetch`, { method: 'POST', json: { bookIds: [c.id] } });
+      if (res.total > 0) { void kickDownloads(qc); toast(tr('Downloading this chapter again. Try it in a minute.'), 'info'); }
+      else toast(tr('This chapter cannot be downloaded again from here. Use the series page.'), 'error');
+    } catch (e) {
+      toast(msgOf(e, tr('Could not start.')), 'error');
+    }
+    setRedownloading(false);
+  };
   const failureCard = (
-    <motion.div initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4 }}
+    <div
       className="mx-auto w-full max-w-3xl px-6 py-16 text-center">
-      <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-fog-500">
+      <p className="text-xs font-semibold uppercase tracking-[0.2em] text-fog-500">
         {failed === 'pruned' ? tr('Chapter deleted') : failed === 'unreadable' ? tr('Chapter unreadable') : tr('Chapter unavailable')}
       </p>
       <h2 className="mt-1.5 font-display text-2xl font-bold text-white">
@@ -2208,9 +2567,10 @@ function ReaderInner() {
         {/* No Try again for a pruned chapter: there is nothing to retry, and a button that cannot work is
             worse than no button. */}
         {failed !== 'pruned' && <button onClick={retry} className="btn-accent text-sm">{tr('Try again')}</button>}
+        {isAdmin && !activeChapter?.offline && <button onClick={redownload} disabled={redownloading} className="btn-ghost text-sm">{tr('Redownload this chapter')}</button>}
         <button onClick={() => (seriesHref ? router.push(seriesHref) : back())} className={`text-sm ${failed === 'pruned' ? 'btn-accent' : 'btn-ghost'}`}>{tr('Back to series')}</button>
       </div>
-    </motion.div>
+    </div>
   );
 
   /**
@@ -2223,10 +2583,35 @@ function ReaderInner() {
    * chapter before the empty-list guard above existed.
    */
   const offlineEnd = refsFrom === 'offline';
+  // ---- Panel view (Reader → Panel view, this device) ----
+  // The page being read, drawn one panel at a time over the paged track (components/PanelView.tsx). Only a page that is
+  // alone on its slide and shown as it is: a pair, a half, a joined or turned wide page, a placeholder, and the Up Next
+  // card at the end keep the track's own drawing.
+  const panelPage = (() => {
+    if (!device.panelView || prefs.mode !== 'paged' || !ready || onCard || focus) return null;
+    const it = flat[current];
+    if (!it || it.missing || it.collapsed) return null;
+    const s = slideOf[current];
+    if (s == null || slides[s]?.length !== 1 || half[s] || joined[s]) return null;
+    const wide = !!it.width && !!it.height && it.width > it.height;
+    if (wide && wideMode !== 'whole') return null;
+    // The page and its neighbours, drawn side by side as the strip the camera pans across (components/PanelView.tsx).
+    const win = [current - 1, current, current + 1].flatMap((i) => {
+      const f = flat[i];
+      const src = f && !f.missing && !f.collapsed ? srcFor(i) : null;
+      return f && src ? [{ i, key: f.key, src, number: f.number, width: f.width, height: f.height, panels: f.panels?.boxes, textH: f.panels?.textH ?? null }] : [];
+    });
+    return win.some((p) => p.i === current) ? win : null;
+  })();
+  const panelTurn = (d: 1 | -1) => {
+    panelFrom.current = d < 0 ? 'last' : 'first';
+    perform(d > 0 ? 'next' : 'prev', { tap: true, track: true });
+  };
+  useEffect(() => { panelFrom.current = 'first'; }, [current]);
   const upNextCard = (
-    <motion.div initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5 }}
+    <div
       className="mx-auto w-full max-w-3xl px-6 py-16 text-center">
-      <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-fog-500">
+      <p className="text-xs font-semibold uppercase tracking-[0.2em] text-fog-500">
         {offlineEnd ? tr('End of your downloads') : <ReaderEndLabel seriesId={activeSeriesId} />}
       </p>
       <h2 className="mt-1.5 font-display text-2xl font-bold text-white">{activeChapter?.seriesTitle || tr('This series')}</h2>
@@ -2252,6 +2637,10 @@ function ReaderInner() {
           ? <button onClick={() => router.push('/downloads/')} className="btn-accent text-sm">{tr('Offline')}</button>
           : <button onClick={() => router.push('/')} className="btn-accent text-sm">{tr('Home')}</button>}
       </div>
+      {shuffle && ended && !offlineEnd && (
+        <ShuffleNext seriesId={activeSeriesId} onStop={() => setShuffle(false)}
+          onGo={(cid) => { urlSynced.current = null; router.replace(`/reader/?book=${encodeURIComponent(cid)}`); }} />
+      )}
       {ended && !offlineEnd && <NextInStory seriesId={seriesId} />}
       {!offlineEnd && !!upNext?.content?.length && (
         <div className="mt-12 text-start">
@@ -2259,13 +2648,31 @@ function ReaderInner() {
           <ScrollRail label={tr('Because you finished this')} className={CARD_RAIL}>{upNext.content.map((s) => <SeriesCard key={s.id} series={s} />)}</ScrollRail>
         </div>
       )}
-    </motion.div>
+    </div>
   );
 
   return (
     // `data-page` / `data-chapter`: what is being read, for the browser walks (test/e2e/v610Walk-reader.mjs) -- the counter
     // that says it lives in the auto-hiding footer. Nothing reads them in the app.
     <div className="fixed inset-0 z-40 bg-ink-950" data-page={pageInChapter || undefined} data-chapter={activeChapter?.id}>
+      {/* A bookmark set or taken off, said on the page itself (the key B, the star, the menu, a controller button): the star in
+          the top bar is hidden with the controls, and a key that changes nothing visible reads as a key that did nothing. A polite
+          status for a screen reader. It does not move. */}
+      <div role="status" aria-live="polite" data-bookmark-flash={markFlash ? (markFlash.on ? 'on' : 'off') : undefined}
+        className="pointer-events-none absolute inset-x-0 top-[16%] z-[60] flex justify-center px-4">
+        {markFlash && (
+          <div key={markFlash.at} className="flex items-center gap-2 rounded-full bg-black/75 px-4 py-2 text-sm font-medium text-white shadow-lg ring-1 ring-white/15 backdrop-blur">
+            {markFlash.page === 0
+              ? <IcStar width={18} height={18} strokeWidth={2} fill={markFlash.on ? 'currentColor' : 'none'} className={markFlash.on ? 'text-accent' : 'text-white/70'} />
+              : <svg width="18" height="18" viewBox="0 0 24 24" fill={markFlash.on ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden className={markFlash.on ? 'text-accent' : 'text-white/70'}>
+                  <path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4-7 4V4a1 1 0 0 1 1-1z" />
+                </svg>}
+            <span>{markFlash.page === 0
+              ? (markFlash.on ? tr('Chapter starred') : tr('Star removed'))
+              : markFlash.on ? tr('Bookmarked · page {n}', { n: markFlash.page }) : tr('Bookmark removed · page {n}', { n: markFlash.page })}</span>
+          </div>
+        )}
+      </div>
       {readerMenu.element}
       <div className="pointer-events-none absolute inset-0 z-30 bg-black" style={{ opacity: 1 - prefs.brightness }} />
       {/* Ambient cover wash framing the reader: the look, by default. Its switch (Cover colour at the edges, #170)
@@ -2289,11 +2696,12 @@ function ReaderInner() {
       {prefs.mode === 'vertical' ? (
         <div ref={scrollRef} data-lenis-prevent style={{ overflowAnchor: 'none' }} onScroll={onScroll} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerEnd} onPointerCancel={onPointerEnd} onDoubleClick={onTrackDoubleClick} {...menuBind}
           className={`h-screen-d touch-pan-y overflow-y-auto overscroll-contain ${zoom > 1 ? 'touch-pan-x overflow-x-auto' : 'overflow-x-hidden'}`}>
-          <div className="mx-auto" style={{ width: colW || '100%', filter: THEME_FILTER[prefs.theme] }}>
+          <div className="mx-auto" style={{ width: colW || '100%', filter: themeFilter }}>
             <div className="h-2" />
             {flat.map((p, i) => (
               <ReaderPageRow key={p.key} item={p} height={heights[i]} gap={prefs.gap}
                 divider={p.firstOfChapter && p.ci > 0 ? (chapters[p.ci]?.title || tr('Next chapter')) : null}
+                dividerPrev={p.firstOfChapter && p.ci > 0 ? (chapters[p.ci - 1]?.title || null) : null}
                 seam={talkOn && p.firstOfChapter && p.ci > 0 ? chapters[p.ci - 1]?.id ?? null : null}
                 seamLabel={p.firstOfChapter && p.ci > 0 ? chapters[p.ci - 1]?.title ?? null : null}
                 seamSeries={p.firstOfChapter && p.ci > 0 ? chapters[p.ci - 1]?.seriesId ?? null : null}
@@ -2314,7 +2722,7 @@ function ReaderInner() {
       ) : (
         <div ref={scrollRef} data-lenis-prevent onScroll={onScroll} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerEnd} onPointerCancel={onPointerEnd} onDoubleClick={onTrackDoubleClick} {...menuBind}
           dir={pagedRtl ? 'rtl' : 'ltr'}
-          className={`hide-scrollbar flex h-screen-d snap-x snap-mandatory overflow-y-hidden overscroll-x-contain ${zoom > 1 ? 'touch-none overflow-x-hidden' : prefs.pagedFitWidth ? 'touch-pan-x touch-pan-y overflow-x-auto' : 'touch-pan-x overflow-x-auto'}`} style={{ filter: THEME_FILTER[prefs.theme] }}>
+          className={`hide-scrollbar flex h-screen-d snap-x snap-mandatory overflow-y-hidden overscroll-x-contain ${zoom > 1 ? 'touch-none overflow-x-hidden' : prefs.pagedFitWidth ? 'touch-pan-x touch-pan-y overflow-x-auto' : 'touch-pan-x overflow-x-auto'}`} style={{ filter: themeFilter }}>
           {slides.map((slideIdxs, s) => {
             // One page of the pair brought into frame (#232/#261, `focus`): the slide holds just it, and everything below
             // lays it out as a single page.
@@ -2351,10 +2759,10 @@ function ReaderInner() {
                   shown.every((i) => activeSet.has(i) && srcFor(i) && flat[i].width && flat[i].height)
                     ? <SlideTurnedPair onRetry={refreshEditedPages} pages={shown.map((i) => ({ src: srcFor(i)!, alt: tr('Page {n}', { n: flat[i].number }), width: flat[i].width!, height: flat[i].height! }))}
                         area={pageArea} zoom={pageZoom} widthOnly={widthOnly} filter={imgFilter} />
-                    : shown.map((i) => <span key={flat[i].key} className="text-ink-600">{flat[i].number}</span>)
+                    : shown.map((i) => <span key={flat[i].key} className="text-fog-500">{flat[i].number}</span>)
                 ) : shown.map((i) => {
                   const p = flat[i];
-                  if (!(activeSet.has(i) && srcFor(i))) return <span key={p.key} className="text-ink-600">{p.number}</span>;
+                  if (!(activeSet.has(i) && srcFor(i))) return <span key={p.key} className="text-fog-500">{p.number}</span>;
                   // A placeholder page gets a box of its own so the caption sits over THAT page and not over
                   // the whole spread. `h-full` on the box is what keeps the image's `max-h-full` meaningful:
                   // a percentage max-height against an auto-height parent is no limit at all, and the page
@@ -2440,7 +2848,7 @@ function ReaderInner() {
             <span>{tr('Page {n}', { n: flat[focus.page].number })}</span>
             <span aria-hidden className="text-white/50">·</span>
             <span>{tr('Show both pages')}</span>
-            {hasKeyboard && keyMap.focus[0] && <kbd dir="ltr" className="min-w-5 rounded border border-white/25 px-1 text-center text-[10px] text-white/80">{capLabel(keyMap.focus[0])}</kbd>}
+            {hasKeyboard && keyMap.focus[0] && <kbd dir="ltr" className="min-w-5 rounded border border-white/25 px-1 text-center text-xs text-white/80">{capLabel(keyMap.focus[0])}</kbd>}
           </button>
         </div>
       )}
@@ -2456,24 +2864,25 @@ function ReaderInner() {
       {chapterNote && (
         <div role="status" data-chapter-note className="pointer-events-none absolute inset-x-0 top-[max(4.5rem,calc(env(safe-area-inset-top)+3.5rem))] z-30 flex justify-center px-6">
           <p dir="auto" className="max-w-full truncate rounded-xl border border-accent/40 bg-black/75 px-4 py-2 text-sm font-medium text-fog-50 backdrop-blur">
-            <span className="me-2 text-[10px] font-semibold uppercase tracking-[0.16em] text-accent">{tr('Next chapter')}</span>{chapterNote}
+            <span className="me-2 text-xs font-semibold uppercase tracking-[0.16em] text-accent">{tr('Next chapter')}</span>{chapterNote}
           </p>
         </div>
       )}
 
+      {panelPage && (
+        <PanelView pages={panelPage} current={current} rtl={rightFirst} filter={imgFilter} from={panelFrom.current} stepRef={panelStep} tapLayout={device.tapLayout}
+          reduceMotion={behavior !== 'smooth'} comfortPx={device.textComfort} onTurn={panelTurn} onChrome={() => setChrome((c) => !c)} onRetry={refreshEditedPages} />
+      )}
+
       {/* CHROME */}
-      {/* ⚠️ Each bar's dark pane runs on past the screen edge (the `before:` above the top bar, the `after:` below the
-          bottom one). The bars come in on framer's default spring for `y`, which overshoots by about 8 px around 170 ms,
-          and the gradient moved with them: for that moment the page showed through between the screen edge and the
-          bar, unshaded, with a hard line where the bar began (#170). The pane is off screen at rest, so the look is
-          unchanged, and the spring stays. Reintroduce by dropping either pane: effects.test.ts "the reader's bars
-          leave no gap at the screen edge while they bounce in" fails. */}
-      <AnimatePresence>
-        {chrome && (
+      {/* The bars appear and go at once (2026-12-02): no slide, no spring -- the app has no motion (an e-ink screen smears it).
+          Each bar's dark pane still runs on past the screen edge (the `before:` above the top bar, the `after:` below the
+          bottom one), so nothing of the page shows between the edge and the bar on a screen with a rounded or notched edge. */}
+      {chrome && (
           <>
-            <motion.header initial={{ y: -64, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: -64, opacity: 0 }}
-              className="absolute inset-x-0 top-0 z-40 flex items-center gap-2 bg-linear-to-b from-black/90 via-black/55 to-transparent px-3 pb-8 pt-[max(0.9rem,calc(env(safe-area-inset-top)+0.55rem))] before:pointer-events-none before:absolute before:inset-x-0 before:bottom-full before:h-16 before:bg-black/90">
-              <button onClick={back} className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-black/45 text-white backdrop-blur">
+            <header
+              className="pointer-events-none absolute inset-x-0 top-0 z-40 flex items-center gap-2 [&>*]:pointer-events-auto bg-linear-to-b from-black/90 via-black/55 to-transparent pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] pb-8 landscape:pb-3 pt-[max(0.9rem,calc(env(safe-area-inset-top)+0.55rem))] before:pointer-events-none before:absolute before:inset-x-0 before:bottom-full before:h-16 before:bg-black/90">
+              <button onClick={back} className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-black/70 text-white backdrop-blur">
                 <IcChevronLeft width={22} height={22} />
               </button>
               {/* Tapping the title is the route to the series while reading, and the chevron is the whole
@@ -2495,13 +2904,21 @@ function ReaderInner() {
                   through a series was prev/next, one chapter at a time. */}
               {chapterRefs.length > 0 && (
                 <button onClick={() => setShowChapters(true)} aria-label={tr('Chapters')}
-                  className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-black/45 text-white backdrop-blur">
+                  className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-black/70 text-white backdrop-blur">
                   <IcGrid width={18} height={18} />
+                </button>
+              )}
+              {/* The chapter's star, on a wide screen: a phone's bar has no room left, and there the last page offers it instead. */}
+              {activeChapter && (
+                <button onClick={() => void toggleChapterStar()} aria-label={chapterStarred ? tr('Unstar this chapter') : tr('Star this chapter')}
+                  aria-pressed={chapterStarred} title={chapterStarred ? tr('Unstar this chapter') : tr('Star this chapter')} data-chapter-star
+                  className={`hidden h-10 w-10 shrink-0 place-items-center rounded-full bg-black/70 backdrop-blur lg:grid ${chapterStarred ? 'text-accent' : 'text-white'}`}>
+                  <IcStar width={20} height={20} fill={chapterStarred ? 'currentColor' : 'none'} />
                 </button>
               )}
               <button onClick={toggleBookmark} aria-label={bookmarked ? tr('Remove bookmark') : tr('Bookmark this page')}
                 aria-pressed={bookmarked}
-                className={`grid h-10 w-10 shrink-0 place-items-center rounded-full bg-black/45 backdrop-blur ${bookmarked ? 'text-accent' : 'text-white'}`}>
+                className={`grid h-10 w-10 shrink-0 place-items-center rounded-full bg-black/70 backdrop-blur ${bookmarked ? 'text-accent' : 'text-white'}`}>
                 <svg width="20" height="20" viewBox="0 0 24 24" fill={bookmarked ? 'currentColor' : 'none'}
                      stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round">
                   <path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4-7 4V4a1 1 0 0 1 1-1Z" />
@@ -2510,10 +2927,10 @@ function ReaderInner() {
               {/* v0.87.0: the talk of the chapter on screen. A circle like its neighbours; the count is a squared tag. */}
               {talkOn && activeChapter && (
                 <button onClick={() => setTalkFor(activeChapter.id)} aria-label={tr('Comments')} data-talk-open
-                  className="relative grid h-10 w-10 shrink-0 place-items-center rounded-full bg-black/45 text-white backdrop-blur">
+                  className="relative grid h-10 w-10 shrink-0 place-items-center rounded-full bg-black/70 text-white backdrop-blur">
                   <IcComment width={20} height={20} />
                   {!!activeTalk?.comments.length && (
-                    <span aria-hidden className="absolute -end-0.5 -top-0.5 rounded-[4px] bg-accent px-1 text-[10px] font-bold leading-4 text-black tabular-nums">
+                    <span aria-hidden className="absolute -end-0.5 -top-0.5 rounded-[4px] bg-accent px-1 text-xs font-bold leading-4 text-black tabular-nums">
                       {activeTalk.comments.length}
                     </span>
                   )}
@@ -2521,26 +2938,26 @@ function ReaderInner() {
               )}
               {hasKeyboard && (
                 <button onClick={() => setShowKeys(true)} aria-label={tr('Keyboard shortcuts')} title={tr('Keyboard shortcuts')}
-                  className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-black/45 text-white backdrop-blur">
+                  className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-black/70 text-white backdrop-blur">
                   <svg aria-hidden width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
                     <rect x="2.5" y="6" width="19" height="12" rx="2" /><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10" />
                   </svg>
                 </button>
               )}
-              <button onClick={() => setShowSettings(true)} data-reader-settings className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-black/45 text-white backdrop-blur">
+              <button onClick={() => setShowSettings(true)} data-reader-settings aria-label={tr('Reader settings')} className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-black/70 text-white backdrop-blur">
                 <IcSliders width={20} height={20} />
               </button>
-            </motion.header>
+            </header>
 
-            <motion.footer initial={{ y: 64, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: 64, opacity: 0 }}
-              className="absolute inset-x-0 bottom-0 z-40 bg-linear-to-t from-black/90 via-black/55 to-transparent px-4 pt-10 pb-[max(0.9rem,calc(env(safe-area-inset-bottom)+0.4rem))] after:pointer-events-none after:absolute after:inset-x-0 after:top-full after:h-16 after:bg-black/90">
+            <footer
+              className="pointer-events-none absolute inset-x-0 bottom-0 z-40 bg-linear-to-t from-black/90 via-black/55 to-transparent pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] pt-10 landscape:pt-4 pb-[max(0.9rem,calc(env(safe-area-inset-bottom)+0.4rem))] after:pointer-events-none after:absolute after:inset-x-0 after:top-full after:h-16 after:bg-black/90">
               {/* In paged mode the bar follows the TRACK, both ways: on a right-to-left read the previous chapter
                   is on the right, next on the left, and the slider fills from the right, so dragging it moves the
                   way the pages do. On a left-to-right read it is stated LTR rather than inherited -- under the
                   Arabic interface it used to inherit RTL and run opposite to its own pages. The chevrons swap to
                   keep pointing outwards; the counter stays LTR so "12/40" never reorders. The webtoon column
                   has no horizontal direction, so there the bar inherits the page's, as it always has. */}
-              <div dir={prefs.mode === 'paged' ? (pagedRtl ? 'rtl' : 'ltr') : undefined} className="relative mx-auto flex max-w-3xl items-center gap-2">
+              <div dir={prefs.mode === 'paged' ? (pagedRtl ? 'rtl' : 'ltr') : undefined} className="pointer-events-auto relative mx-auto flex max-w-3xl items-center gap-2">
                 {/* scrubber preview: a small render of the target page while dragging */}
                 {scrubbing && flat[current] && (() => {
                   const it = flat[current];
@@ -2553,39 +2970,38 @@ function ReaderInner() {
                         // eslint-disable-next-line @next/next/no-img-element
                         <img src={src} alt="" className="h-44 w-32 object-cover" decoding="async" />
                       ) : (
-                        <div className="grid h-44 w-32 place-items-center text-xs text-ink-600">{it.number}</div>
+                        <div className="grid h-44 w-32 place-items-center text-xs text-fog-500">{it.number}</div>
                       )}
-                      <p className="truncate bg-black/75 px-2 py-1 text-center text-[10px] text-fog-200">{ch.title} · {it.number}/{ch.pages.length}</p>
+                      <p className="truncate bg-black/75 px-2 py-1 text-center text-xs text-fog-200">{ch.title} · {it.number}/{ch.pages.length}</p>
                     </div>
                   );
                 })()}
-                <button onClick={() => goChapter(prevId, true)} disabled={!prevId} aria-label={tr('Previous chapter')}
-                  className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-black/45 text-white backdrop-blur disabled:opacity-30">
+                <button onClick={() => goChapter(prevId)} disabled={!prevId} aria-label={tr('Previous chapter')}
+                  className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-black/70 text-white backdrop-blur disabled:opacity-30">
                   {pagedRtl ? <IcChevronRight width={18} height={18} /> : <IcChevronLeft width={18} height={18} />}
                 </button>
                 {/* The counter is the button. A long-press would be invisible on a phone, which this repo
                     already learned once from a hover-only affordance nobody found. */}
                 <button dir="ltr" data-reader-pages onClick={() => setShowPages(true)} aria-label={tr('Jump to a page')}
-                  className="shrink-0 rounded-full px-1.5 py-0.5 text-[11px] tabular-nums text-fog-300 transition hover:bg-white/10 hover:text-white">
+                  className="grid min-h-10 shrink-0 place-items-center rounded-full px-2.5 text-xs tabular-nums text-fog-300 transition hover:bg-white/10 hover:text-white">
                   {chapterPageCount ? `${pageInChapter}/${chapterPageCount}` : `${current + 1}/${total}`}
                 </button>
-                <input type="range" min={0} max={Math.max(0, total - 1)} value={current}
+                <input type="range" min={chapRange.lo} max={chapRange.hi} value={Math.min(Math.max(current, chapRange.lo), chapRange.hi)}
                   onPointerDown={() => setScrubbing(true)}
                   // Let go of focus after a drag: a slider that keeps it owns Space and the arrows, so in the
                   // webtoon column Space stopped scrolling until the controls hid. Tab still reaches it.
                   onPointerUp={(e) => { setScrubbing(false); e.currentTarget.blur(); }}
                   onPointerCancel={() => setScrubbing(false)} onBlur={() => setScrubbing(false)}
                   onChange={(e) => jumpTo(Number(e.target.value))}
-                  className="h-1 flex-1 accent-[rgb(var(--accent))]" />
+                  className="h-10 min-w-0 flex-1 touch-none accent-[rgb(var(--accent))]" />
                 <button onClick={goNext} disabled={!nextId} aria-label={armedNext != null ? tr('Tap again to skip to the next chapter') : tr('Next chapter')}
-                  className={`grid h-9 w-9 shrink-0 place-items-center rounded-full text-white backdrop-blur disabled:opacity-30 ${armedNext != null ? 'bg-accent' : 'bg-black/45'}`}>
+                  className={`grid h-10 w-10 shrink-0 place-items-center rounded-full text-white backdrop-blur disabled:opacity-30 ${armedNext != null ? 'bg-accent' : 'bg-black/70'}`}>
                   {pagedRtl ? <IcChevronLeft width={18} height={18} /> : <IcChevronRight width={18} height={18} />}
                 </button>
               </div>
-            </motion.footer>
+            </footer>
           </>
-        )}
-      </AnimatePresence>
+      )}
 
       {/* Quiet, and never a dead end. The count is the whole point: a skip you cannot see is
           indistinguishable from a missing page, which is exactly the complaint this feature exists to
@@ -2595,19 +3011,28 @@ function ReaderInner() {
           caught what that means: the reader auto-hides its chrome a few seconds in, so the one thing
           telling you a page had been removed disappeared along with it. A notice you have to go looking
           for is not a notice. */}
-      <AnimatePresence>
-        {armedNext != null && (
-          <motion.div role="status" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 8 }}
-            className="pointer-events-none fixed inset-x-0 bottom-28 z-50 mx-auto w-fit rounded-full bg-black/80 px-3 py-1.5 text-[11px] text-fog-200 backdrop-blur">
-            {tr('Tap again to skip to the next chapter')}
-          </motion.div>
-        )}
-      </AnimatePresence>
+      {armedNext != null && (
+        <div role="status"
+          className="pointer-events-none fixed inset-x-0 bottom-28 z-50 mx-auto w-fit rounded-full bg-black/80 px-3 py-1.5 text-xs text-fog-200 backdrop-blur">
+          {tr('Tap again to skip to the next chapter')}
+        </div>
+      )}
 
-      <AnimatePresence>
-        {hiddenHere > 0 && (
-          <motion.button
-            initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 8 }}
+      {/* The last page SHOWN of a chapter, controls showing: the moment one knows whether the whole chapter was worth a star, and
+          the phone's way to give it one (its top bar has no room for the button; the reader sheet has it too). R4: the last page
+          shown, not the chapter's last page -- a hidden credit page at the end used to take the pill away for good. Raised
+          above the repeated-pages pill when that shows; not while the skip notice holds the spot. */}
+      {chrome && activeChapter && chapterPageCount > 0 && atChapterEnd && armedNext == null && (
+        <button type="button" data-chapter-star-end
+          onClick={() => void toggleChapterStar()} aria-pressed={chapterStarred}
+          className={`fixed inset-x-0 ${hiddenHere > 0 ? 'bottom-36' : 'bottom-28'} z-50 mx-auto flex w-fit items-center gap-1.5 rounded-full bg-black/75 px-3.5 py-2 text-xs font-medium backdrop-blur ring-1 ${chapterStarred ? 'text-accent ring-accent/40' : 'text-fog-100 ring-white/15'}`}>
+          <IcStar width={16} height={16} fill={chapterStarred ? 'currentColor' : 'none'} />
+          {chapterStarred ? tr('Starred chapter') : tr('Star this chapter')}
+        </button>
+      )}
+
+      {hiddenHere > 0 && (
+          <button
             onClick={() => {
               const ch = chapters[flat[current]?.ci ?? 0];
               if (!ch) return;
@@ -2617,20 +3042,27 @@ function ReaderInner() {
                 return n;
               });
             }}
-            className="fixed inset-x-0 bottom-24 z-30 mx-auto w-fit rounded-full bg-black/70 px-3 py-1.5 text-[11px] text-fog-300 backdrop-blur">
+            className="fixed inset-x-0 bottom-24 z-30 mx-auto w-fit rounded-full bg-black/70 px-3 py-1.5 text-xs text-fog-300 backdrop-blur">
             {hiddenHere === 1
               ? tr('skipped 1 repeated page — show')
               : tr('skipped {n} repeated pages — show', { n: hiddenHere })}
-          </motion.button>
-        )}
-      </AnimatePresence>
+          </button>
+      )}
 
-      <AnimatePresence>
+      <>
         {showKeys && <ReaderShortcuts keyMap={keyMap} onClose={() => setShowKeys(false)} />}
+        {autoOn && !showSettings && (
+          <ReaderAutoBar paged={!autoVertical} playing={autoPlaying} raised={chrome}
+            speed={autoVertical ? `${autoScrollSpeed.toFixed(1)}×` : tr('{n} s per page', { n: autoPageSecs })}
+            onToggle={autoToggle} onBack={() => autoSkip(-1)} onForward={() => autoSkip(1)}
+            onSlower={() => autoFaster(-1)} onFaster={() => autoFaster(1)} onStop={autoStop} />
+        )}
         {showSettings && (
           <ReaderSettings
             prefs={prefs}
             set={setPref}
+            tone={pageToneOf(prefs.theme, device.colorFilter)}
+            onTone={setTone}
             spreadShift={spreadShift}
             onSpreadShift={applyShift}
             translate={translate}
@@ -2640,6 +3072,24 @@ function ReaderInner() {
             autoApplied={autoApplied}
             padConnected={padConnected}
             rtlTrack={pagedRtl}
+            inSeries={!!seriesId0}
+            autoOn={autoOn && !autoTemp}
+            onAuto={autoSwitch}
+            chapterStarred={activeChapter ? chapterStarred : undefined}
+            onStarChapter={() => void toggleChapterStar()}
+            seriesLook={!!seriesId0 && hasSeriesLook(seriesId0)}
+            onResetSeries={resetSeries}
+            shuffleSkip={shuffle && activeSeriesId ? (
+              <ShuffleSkip seriesId={activeSeriesId}
+                onBefore={() => {
+                  setShowSettings(false);
+                  // The page turned inside the last 600 ms has not been sent yet, and the next chapter's load would drop it.
+                  const p = pendingProgress.current;
+                  pendingProgress.current = null;
+                  if (p) sendProgressRef.current(p.chId, p.sId, p.page, false);
+                }}
+                onGo={(cid) => { urlSynced.current = null; router.replace(`/reader/?book=${encodeURIComponent(cid)}`); }} />
+            ) : undefined}
             spreadChoices={spreadChoices.map((o) => ({ key: `${o.kind}:${o.first}`, label: spreadLabel(o), side: o.kind === 'merge' ? o.side : undefined, onSelect: () => { setShowSettings(false); applySpread(o); } }))}
             onClose={() => setShowSettings(false)}
             // The series' own source, by name. With no name there is no row at all: a raw source id is
@@ -2649,27 +3099,34 @@ function ReaderInner() {
             libraryName={seriesLibrary?.name}
             onLibraryDefault={() => {
               if (!seriesLibrary) return;
-              // The content's look only (#235): the theme stays each reader's own, and the server would drop it anyway.
+              // The content's look only (#235): the page tone stays each reader's own, and the server would drop it anyway.
               const look: LibraryLook = { mode: prefs.mode, spread: prefs.spread, pagedDirection: prefs.pagedDirection };
               const sid = seriesId0;
               api(`/api/admin/libraries/${seriesLibrary.id}`, { method: 'PATCH', json: { readerPrefs: look } })
                 .then(() => {
                   setLibraryLook(look);
                   rememberLibraryLook(sid, look);
-                  toast(tr('Saved as the default for {library}.', { library: seriesLibrary.name }));
+                  toast(tr('Saved as the default for {library}. A series with its own look keeps it.', { library: seriesLibrary.name }), 'success');
                 })
                 .catch(() => toast(tr('Could not save'), 'error'));
               setShowSettings(false);
             }}
             onSourceDefault={(save) => {
               if (!seriesSource) return;
-              if (save) saveSourcePrefs(seriesSource.id, { mode: prefs.mode, theme: prefs.theme, spread: prefs.spread, pagedDirection: prefs.pagedDirection });
-              else clearSourcePrefs(seriesSource.id);
+              // The same as a library's (2026-12-02): mode, pages per view and direction -- never the page tone, which stays
+              // each reader's own default. A source default saved before keeps the tone it was saved with.
+              if (save) {
+                saveSourcePrefs(seriesSource.id, { mode: prefs.mode, spread: prefs.spread, pagedDirection: prefs.pagedDirection });
+                toast(tr('Saved as the default for {source}. A series with its own look keeps it.', { source: seriesSource.name }), 'success');
+              } else {
+                clearSourcePrefs(seriesSource.id);
+                toast(tr('Forgot the default for {source}.', { source: seriesSource.name }), 'success');
+              }
               setShowSettings(false);
             }}
           />
         )}
-      </AnimatePresence>
+      </>
 
       {showPages && (
         /* No control with no network: the decision is stored on the server, and a tile that flips and then
@@ -2680,15 +3137,23 @@ function ReaderInner() {
           onPick={jumpTo} onClose={() => setShowPages(false)}
           onManage={user?.role === 'admin' && pageActionsOnline && activeChapter ? () => { setShowPages(false); setCleanupFor({ id: activeChapter.id }); } : undefined}
           onRestore={user?.role === 'admin' && pageActionsOnline && activeChapter ? (page) => { setShowPages(false); setCleanupFor({ id: activeChapter.id, restore: page }); } : undefined}
-          onToggleJunk={!pageActionsOnline ? undefined : toggleJunk} />
+          // Admins only (R5): the server refuses anyone else (403), and the tile flipped and silently flipped back.
+          onToggleJunk={isAdmin && pageActionsOnline ? toggleJunk : undefined} />
       )}
       {cleanupFor && <PageCleanupPanel bookId={cleanupFor.id} initialRestore={cleanupFor.restore}
         contentVersion={chapters.find((c) => c.id === cleanupFor.id)?.pages[0]?.contentVersion}
         offline={!!chapters.find((c) => c.id === cleanupFor.id)?.offline}
         onChanged={refreshEditedPages} onClose={() => { setCleanupFor(null); setShowPages(true); }} />}
       {showChapters && (
-        <ChapterSheet title={tr('Chapters')} chapters={chapterRefs} activeId={activeChapter?.id}
-          onPick={goChapter} onClose={() => setShowChapters(false)}
+        <ChapterSheet title={tr('Chapters')} activeId={activeChapter?.id}
+          chapters={chapterRefs.map((c) => ({ ...c, starred: marks.has(markKey(c.id, 0)) }))}
+          onPick={(id) => goChapter(id)} onClose={() => setShowChapters(false)}
+          keepOffline={!isDesktop() && refsFrom === 'live' && keepAhead.length > 0 ? {
+            label: keepAhead.length === 1
+              ? (keepTodo.length ? tr('Keep the next 1 chapter offline') : tr('The next 1 chapter is offline'))
+              : keepTodo.length ? tr('Keep the next {n} chapters offline', { n: keepAhead.length }) : tr('The next {n} chapters are offline', { n: keepAhead.length }),
+            busy: keeping, done: !keepTodo.length, onSelect: () => void keepNextOffline(),
+          } : undefined}
           header={editions && (
             <div role="group" aria-label={tr('Editions')} data-editions className="mb-2 flex flex-wrap gap-1.5">
               {editionChipLabels(editions, { name: languageName, chapter: (n) => chapterLabel({ number: n }) }).map((label, i) => (editions[i].current

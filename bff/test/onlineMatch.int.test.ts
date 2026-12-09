@@ -304,11 +304,13 @@ test("an add keeps AniList's art only from an entry named as the series", { skip
 
   // A fresh add is assigned by its destination folder before the detached art lookup starts. The destination
   // library's policy must therefore suppress the title request without suppressing the source's own cover.
+  // The fork writes a download straight under the download root, in a folder named after the series (no longer
+  // `<source name>/<title>`), so the opted-out library's path is that folder.
   registerAdapter(adapter('om-private', 'Zzz Om Add Private') as any);
   await q(`INSERT INTO libraries (id, name, path, anilist_lookup)
-           VALUES ('om-add-private','Private adds','Zzz Om om-private',false)
+           VALUES ('om-add-private','Private adds','Zzz Om Add Private',false)
            ON CONFLICT (id) DO UPDATE SET anilist_lookup = false`);
-  await q(`INSERT INTO library_paths (library_id, path) VALUES ('om-add-private','Zzz Om om-private')
+  await q(`INSERT INTO library_paths (library_id, path) VALUES ('om-add-private','Zzz Om Add Private')
            ON CONFLICT (path) DO UPDATE SET library_id = EXCLUDED.library_id`);
   const beforePrivate = asked.length;
   const added = await addSeriesFromSource({ source: 'om-private', sourceId: 'om-private-1', wait: true });

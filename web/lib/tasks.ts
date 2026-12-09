@@ -10,8 +10,23 @@ import { appliedLine } from './rescan';
 export const TASK_NAMES = keys(
   'Library scan', 'Check for new chapters', 'Backup database & config', 'Fingerprint library files',
   'Find repeated pages', 'Verify chapter files', 'Repair library', 'Delete read chapters', 'Extension updates',
-  'Rescan everything', 'Check online matches',
+  'Rescan everything', 'Check online matches', 'Find panels',
 );
+
+/**
+ * The names shown for four tasks, by id, in plain words (2026-12-02) over the server's own: "Fingerprint library files" and
+ * "Check online matches" were the jobs' names, not what they are for; the repair's Run now is the safe repair (nothing
+ * deleted or merged, whatever the nightly mode), so it is named that, as Settings and Fix everything name it.
+ */
+const PLAIN_TASK_NAMES: Record<string, () => string> = {
+  fingerprint: () => tr('Index files for duplicate detection'),
+  pagehash: () => tr('Find repeated pages (credits, ads)'),
+  matches: () => tr('Check series matches online'),
+  repair: () => tr('Safe repair'),
+};
+
+/** A task's name as Maintenance → Tasks shows it. */
+export const taskName = (t: { id: string; name: string }): string => PLAIN_TASK_NAMES[t.id]?.() ?? tr(t.name);
 
 /**
  * Every schedule sentence the tasks route sends as `scheduleKey` (bff routes/admin.ts `sched()`), with its
@@ -20,7 +35,7 @@ export const TASK_NAMES = keys(
  */
 export const SCHEDULE_KEYS = keys(
   'on demand', 'every {h}h', 'daily at {hh}:00', 'in the background, rechecked every 6h',
-  'on demand · after a database-only restore', 'switched off · on demand', 'every {h}h · never during a chapter sweep',
+  'on demand · after a database-only restore', 'switched off · on demand', 'every {h}h · never during a chapter sweep', 'daily at {hh}:00 · never during a chapter sweep',
   'hourly · as soon as everyone has finished', 'hourly · 1 day after everyone has finished',
   'hourly · {n} days after everyone has finished', 'every {h}h · check only',
 );
@@ -116,6 +131,11 @@ export function taskResult(r: any): string {
       const line = n === 1 ? tr('group upgrades: 1 replaced') : tr('group upgrades: {n} replaced', { n });
       bits.push(g.left ? `${line}, ${leftUnchanged(g.left)}` : line);
     }
+    // Revised chapters are on unless switched off, so like the group line this one is said only when the step replaced one.
+    if (ran('groups') && r.revisions && !r.revisions.off && (r.revisions.replaced ?? 0) > 0) {
+      const n = r.revisions.replaced;
+      bits.push(n === 1 ? tr('revised by source: 1 replaced') : tr('revised by source: {n} replaced', { n }));
+    }
     // Reading directions (#102) are learned quietly most nights once a library has been through it once, so the
     // clause appears when one was learned -- and always on a run that asked for nothing else, where an empty
     // line would read as a button that did nothing.
@@ -154,11 +174,17 @@ export function taskResult(r: any): string {
       // ⚠️ Said even when nothing was reset. The solver step only resets when the solver answers AND a
       // source is blaming it, so "nothing" is the normal, healthy outcome -- omitting the clause entirely
       // made a solver-only run render as an empty line, which is a button that did nothing.
-      const bit = [s.reset ? tr('solver reset') : tr('solver: nothing to reset')];
+      const bit = [s.reset ? tr('Cloudflare helper reset') : tr('Cloudflare helper: nothing to reset')];
       // `unblocked` counts sources (the ones blaming the solver, bff stepSolver).
       if (s.unblocked) bit.push(s.unblocked === 1 ? tr('1 source unblocked') : tr('{n} sources unblocked', { n: s.unblocked }));
       if (s.expired) bit.push(s.expired === 1 ? tr('1 old block cleared') : tr('{n} old blocks cleared', { n: s.expired }));
       bits.push(bit.join(', '));
+    }
+    // The empty folders the whole nightly pass cleared at its end (bff RepairResult.emptyFoldersRemoved, 2026-12-02): it
+    // was audited and never shown. Absent when none were.
+    if (r.emptyFoldersRemoved) {
+      const n = r.emptyFoldersRemoved;
+      bits.push(n === 1 ? tr('1 empty folder removed') : tr('{n} empty folders removed', { n }));
     }
     // How long it took (v0.49.0), last: the Tasks line said what a run did and never how long, so nobody could
     // tell a nightly that takes two minutes from one that takes two hours.

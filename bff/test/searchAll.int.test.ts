@@ -397,17 +397,25 @@ test('source= narrows the fan-out to that one source, and cannot reach past the 
   const others = ALL.filter((id) => id !== FAST && calls[id] !== before[id]);
   assert.deepEqual(others, [], `sources outside the filter were asked: ${others.join(', ')}`);
 
-  // The filter only ever narrows `surfaceable`: naming an adult source without the reveal, or naming one an
-  // age cap puts out of reach even with it, asks nobody and answers the ordinary empty shape.
-  const adultBefore = calls[ADULT];
-  for (const [url, who] of [
-    [`/api/sources/search-all?q=Narrowed%20Adult&source=${ADULT}`, ids.plain],
-    [`/api/sources/search-all?q=Narrowed%20Adult&source=${ADULT}&adult=1`, ids.capped],
-  ] as const) {
-    const a = (await app.inject({ method: 'GET', url, headers: tok(who) })).json();
-    assert.deepEqual([a.content, a.sources, a.asked], [[], [], 0], `${url} reached a source outside the caller's set`);
+  // The filter only ever narrows `surfaceable`: naming a source rated Adult only without the reveal, or naming one an
+  // age cap puts out of reach even with it, asks nobody and answers the ordinary empty shape. Since 2026-11-18 a site's
+  // own NSFW flag no longer takes it out of a search with the reveal off (lib/visibility.ts sourceBrowsableFor: its
+  // results are judged one by one), so the source is rated Adult here, as the admin rates one.
+  const { rateSourceAdult } = await import('../src/lib/visibility');
+  await rateSourceAdult(ADULT, true);
+  try {
+    const adultBefore = calls[ADULT];
+    for (const [url, who] of [
+      [`/api/sources/search-all?q=Narrowed%20Adult&source=${ADULT}`, ids.plain],
+      [`/api/sources/search-all?q=Narrowed%20Adult&source=${ADULT}&adult=1`, ids.capped],
+    ] as const) {
+      const a = (await app.inject({ method: 'GET', url, headers: tok(who) })).json();
+      assert.deepEqual([a.content, a.sources, a.asked], [[], [], 0], `${url} reached a source outside the caller's set`);
+    }
+    assert.equal(calls[ADULT], adultBefore, 'naming the adult source asked it');
+  } finally {
+    await rateSourceAdult(ADULT, false);
   }
-  assert.equal(calls[ADULT], adultBefore, 'naming the adult source asked it');
 });
 
 test('after the TTL the sources are asked again', { skip }, async () => {

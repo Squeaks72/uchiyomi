@@ -129,8 +129,48 @@ test('page bookmarks', { skip }, async (t) => {
     });
 
     await t.test('a nonsense page is refused', async () => {
-      assert.equal((await put(`b_${OPEN}`, 0)).statusCode, 400);
       assert.equal((await put(`b_${OPEN}`, -1)).statusCode, 400);
+      assert.equal((await put(`b_${OPEN}`, 1.5)).statusCode, 400);
+    });
+
+    // Page 0 is the whole chapter (fork 2026-11-24, web/lib/chapterStars.ts). It must stay out of the default listing:
+    // kouchiyomi and anything else written before the stars opens `page` as a page number.
+    await t.test('a starred chapter is page 0, listed only when asked for', async () => {
+      const before = (await list(OPEN)).json().content.length;
+      assert.equal((await put(`b_${OPEN}`, 0, 'all of it')).statusCode, 200);
+      assert.equal((await list(OPEN)).json().content.length, before, 'the default listing grew a page 0');
+      assert.ok((await list(OPEN)).json().content.every((r: { page: number }) => r.page > 0));
+      const kind = async (k: string) => (await app.inject({ method: 'GET', headers: auth,
+        url: `/api/bookmarks?seriesId=${OPEN}&kind=${k}` })).json().content as Array<{ page: number; note: string | null }>;
+      const stars = await kind('chapter');
+      assert.equal(stars.length, 1);
+      assert.equal(stars[0].page, 0);
+      assert.equal(stars[0].note, 'all of it');
+      assert.equal((await kind('all')).length, before + 1);
+      const del = await app.inject({ method: 'DELETE', url: `/api/bookmarks/b_${OPEN}/0`, headers: auth });
+      assert.equal(del.statusCode, 200);
+      assert.equal((await kind('chapter')).length, 0);
+    });
+
+    // 2026-12-02: the reader's offline outbox (web lib/bookmarkOutbox.ts) sends a star with when it was made, and an
+    // un-star with `before`, so an un-star sent late does not remove a star set again afterwards on another device.
+    await t.test('a star sent late keeps its time, and a late un-star does not remove a newer star', async () => {
+      const made = Date.now() - 3_600_000;
+      assert.equal((await app.inject({ method: 'PUT', url: `/api/bookmarks/b_${OPEN}/21`, headers: auth, payload: { at: made } })).statusCode, 200);
+      const [row] = await q<{ created_at: Date }>('SELECT created_at FROM bookmarks WHERE book_id = $1 AND page = 21', [`b_${OPEN}`]);
+      assert.ok(Math.abs(new Date(row.created_at).getTime() - made) < 1000, 'the star was stored as made on arrival, not when made');
+      // A clock running ahead is held to now.
+      await app.inject({ method: 'PUT', url: `/api/bookmarks/b_${OPEN}/22`, headers: auth, payload: { at: Date.now() + 86_400_000 } });
+      const [ahead] = await q<{ created_at: Date }>('SELECT created_at FROM bookmarks WHERE book_id = $1 AND page = 22', [`b_${OPEN}`]);
+      assert.ok(new Date(ahead.created_at).getTime() <= Date.now() + 1000, 'a bookmark was stamped in the future');
+      // An un-star from before the star was set: the star stays.
+      const old = await app.inject({ method: 'DELETE', url: `/api/bookmarks/b_${OPEN}/21?before=${made - 60_000}`, headers: auth });
+      assert.equal(old.statusCode, 200);
+      assert.equal((await q('SELECT 1 FROM bookmarks WHERE book_id = $1 AND page = 21', [`b_${OPEN}`])).length, 1, 'a stale un-star removed a newer star');
+      // An un-star from after it: gone.
+      await app.inject({ method: 'DELETE', url: `/api/bookmarks/b_${OPEN}/21?before=${Date.now()}`, headers: auth });
+      await app.inject({ method: 'DELETE', url: `/api/bookmarks/b_${OPEN}/22`, headers: auth });
+      assert.equal((await q('SELECT 1 FROM bookmarks WHERE book_id = $1 AND page IN (21, 22)', [`b_${OPEN}`])).length, 0);
     });
 
     await t.test('a book that does not exist is a 404, not a crash', async () => {

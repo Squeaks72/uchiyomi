@@ -7,7 +7,7 @@ import { Mark, Wordmark } from './Brand';
 import { RingIcon } from './ProgressRing';
 import { ringProps } from './DownloadsRing';
 import { useHealthSummary, HEALTH_HREF } from './HealthAlert';
-import { IcHome, IcGrid, IcBookmark, IcPlus, IcClock, IcMoments, IcDownload, IcShield, IcChevronRight, IcSearch, IcUser } from './icons';
+import { IcHome, IcGrid, IcBookmark, IcPlus, IcClock, IcMoments, IcDownload, IcShield, IcChevronRight, IcSearch, IcUser, IcHeart, IcSparkle } from './icons';
 import { useAuth, canDownload } from '@/lib/auth';
 import { keys, t as tr } from '@/lib/i18n';
 import { isDesktop, DESKTOP_HIDDEN } from '@/lib/desktop';
@@ -32,7 +32,7 @@ import type { NavRing } from '@/lib/serverDownloads';
 // notices' band (lib/layers.ts).
 
 // `keys()` is the identity function; it exists so these reach the translation extractor (lib/i18n.ts).
-const LABELS = keys('Home', 'Library', 'Lists', 'Discover', 'Reading history', 'Moments', 'Offline', 'Admin', 'Search', 'You');
+const LABELS = keys('Home', 'Library', 'Lists', 'Discover', 'Reading history', 'Moments', 'Offline', 'Admin', 'Search', 'You', 'Following', 'Wrapped');
 
 interface Item {
   href: string;
@@ -46,14 +46,18 @@ interface Item {
 const MAIN: Item[] = [
   { href: '/', label: LABELS[0], Icon: IcHome, match: (p) => p === '/' },
   { href: '/library', label: LABELS[1], Icon: IcGrid, match: (p) => p.startsWith('/library') || p.startsWith('/series') },
-  { href: '/collections', label: LABELS[2], Icon: IcBookmark, match: (p) => p.startsWith('/collection') },
-  { href: '/discover', label: LABELS[3], Icon: IcPlus, match: (p) => p.startsWith('/discover'), only: 'downloaders' },
+  { href: '/collections', label: LABELS[2], Icon: IcBookmark, match: (p) => p.startsWith('/collection') && !(typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('id') === 'favorites') },
+  { href: '/discover', label: LABELS[3], Icon: IcPlus, match: (p) => p.startsWith('/discover') },
 ];
+// 2026-12-02: Following (the followed series, the built-in list) and Wrapped join the lower group; a computer reached
+// them only through the palette or Profile.
 const MORE: Item[] = [
+  { href: '/collection/?id=favorites', label: LABELS[10], Icon: IcHeart, match: (p) => p.startsWith('/collection') && typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('id') === 'favorites' },
   { href: '/history', label: LABELS[4], Icon: IcClock, match: (p) => p.startsWith('/history') },
   { href: '/moments', label: LABELS[5], Icon: IcMoments, match: (p) => p.startsWith('/moments') },
   // Uchiyomi Desktop has no Offline: the chapters are already on that disk (lib/desktop.ts DESKTOP_HIDDEN).
   { href: '/downloads', label: LABELS[6], Icon: IcDownload, match: (p) => p.startsWith('/downloads'), only: 'browser' },
+  { href: '/wrapped', label: LABELS[11], Icon: IcSparkle, match: (p) => p.startsWith('/wrapped') },
 ];
 const ADMIN: Item = { href: '/admin', label: LABELS[7], Icon: IcShield, match: (p) => p.startsWith('/admin'), only: 'admins' };
 const SEARCH: Item = { href: '/search', label: LABELS[8], Icon: IcSearch, match: (p) => p.startsWith('/search') };

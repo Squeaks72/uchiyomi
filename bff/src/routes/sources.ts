@@ -1,3 +1,5 @@
+import { automaticLibraryFor, automaticMayUse, automaticFallback } from '../lib/libraryKind';
+import { resultJudge, tameResults } from '../lib/adultResults';
 import { resolveAddScope, scopeForSeries, scopeSql, folderForScope, defaultPrivateFor, privateFolderOwner, reservedPrivateFolder, type AddScope } from '../lib/contentScope';
 // Search across sources and add a new series to the library (queues its download). Backed by the source
 // adapters + the downloader. The cover proxy lives under /img (cookie auth) so <img> tags can load it.
@@ -9,6 +11,7 @@ import { actsAsAdmin, authenticate, userIdOf, roleOf } from '../lib/auth';
 import { getSource, listSources, isSwAdapterId, SW_PREFIX, swAdapterId, withTimeout } from '../lib/sources';
 import { MANGADEX_GROUP } from '../lib/sources/mangadex';
 import { supportsCreatorSearch, unnumberedOf, type SourceAdapter, type SourceSeries, type SourceChapter } from '../lib/sources/types';
+import { isOwnFile } from '../lib/chapterFile';
 import { chapterFileRel, sanitize, type DownloadInput } from '../lib/downloader';
 import { downloadWithFallback } from '../lib/chapterFallback';
 import { selectChapters, type ChapterFrom } from '../lib/selectChapters';
@@ -1535,7 +1538,7 @@ export async function addSeriesFromSource(opts: {
       message: `${src.name} did not return this title just now. Try again in a moment.`,
     };
   }
-  const automaticFolder = `${src.name}/${sanitize(title)}`;
+  const automaticFolder = sanitize(title); // the title alone: no source-name level (see the folder note below)
   const preferredShared = !opts.edition ? await one<{folder:string;library_id:string}>(`SELECT s.folder,s.library_id FROM lib_series s
     JOIN libraries l ON l.id=s.library_id WHERE NOT s.is_private AND NOT l.managed_private AND s.merged_into IS NULL
       AND ((s.source_id=$1 AND s.source_series_id=$2) OR s.folder=$3)
@@ -1545,6 +1548,23 @@ export async function addSeriesFromSource(opts: {
     ownerUserId: null, visibility: 'shared', folderPrefix: '' };
   if(opts.scope?.visibility==='shared' && opts.preserveSharedDestination && preferredShared && preferredShared.library_id!==scope.libraryId && opts.userId){
     scope=await resolveAddScope(await viewCtxFor(opts.userId),{visibility:'shared',libraryId:preferredShared.library_id});
+  }
+  // Automatic (2026-11-18, lib/libraryKind.ts): a title not in a library yet goes by the libraries' "Automatic adding" -- adult kind, then a
+  // genre library, then the series' kind; and no Automatic add ever lands in a library set to 'ignore', the title's old library included.
+  if (opts.scope?.visibility === 'shared' && opts.preserveSharedDestination && opts.userId) {
+    const viewer = await viewCtxFor(opts.userId);
+    let target: string | null = null;
+    // A folder a library already declares (library_paths, #148) is filed there, as persistScan will file it: the
+    // route's guess reads `<Source>/_`, a level downloads no longer have, so without this the row landed in the
+    // default library one over from where its scan would put it (addSeries.int.test.ts "nothing-yet" case).
+    const declared = !preferredShared ? libraryIdFor(automaticFolder, await libraryRows()) : null;
+    if (declared && declared !== 'lib') target = declared;
+    else if (!preferredShared) {
+      const lists = await adultFilter().catch(() => ({ genres: [] as string[], sources: [] as string[] }));
+      target = await automaticLibraryFor(series, { lang: series?.originalLanguage ?? null, sourceAdult: lists.sources.includes(String(src.id).toLowerCase()) });
+    }
+    if (!target && scope.libraryId && !(await automaticMayUse(scope.libraryId))) target = await automaticFallback();
+    if (target && target !== scope.libraryId) scope = await resolveAddScope(viewer, { visibility: 'shared', libraryId: target }).catch(() => scope);
   }
   const scoped = <T>(sql: string, values: unknown[] = [], alias = 's') => {
     const params = new Params();
@@ -1585,13 +1605,11 @@ export async function addSeriesFromSource(opts: {
     }
     edition = { of: of.id, lang, ...(opts.edition.ofLang ? { ofLang: opts.edition.ofLang } : {}) };
   }
-  // ⚠️ Windows: the source's name is the first folder, and a custom site's name is whatever the admin typed --
-  // `Site: EN` is not a legal Windows name at all (the colon names a data stream) and `CON` or a trailing dot
-  // is one Explorer cannot open -- so there it gets the same treatment as the title. Linux keeps the name
-  // exactly: every folder already on a server is spelled that way.
-  const srcDir = process.platform === 'win32' ? sanitize(src.name) : src.name;
+  // A series can hold chapters from several sources, so its folder is the title alone, straight under the
+  // library root: no source-name level. Two different works that share a title would share the folder -- the
+  // same trade the edition suffix below already makes for languages.
   // An edition's folder carries its language (lib/editions.ts editionFolder), so it never lands in the original's.
-  let folder = edition ? editionFolder(srcDir, title, edition.lang) : `${srcDir}/${sanitize(title)}`;
+  let folder = edition ? editionFolder('', title, edition.lang) : sanitize(title);
   folder = !edition && scope.visibility==='shared' && preferredShared?.library_id===scope.libraryId
     ? preferredShared.folder : await folderForScope(scope,folder);
   // ⚠️ Desktop, case-insensitive disks (NTFS, APFS): a source that now spells the title `Solo leveling`
@@ -1968,6 +1986,36 @@ export async function addSeriesFromSource(opts: {
     };
   }
 
+  /**
+   * The row is written NOW, as the nothing-yet branch does, rather than minted by persistScan from chapter one: until
+   * then Discover and every title lookup found nothing and offered the same series as new, though the Library
+   * already showed it downloading. persistScan's `ON CONFLICT (library_id, folder)` lands on this row when the
+   * first chapter arrives. A row that was there before (revived above) is left as it is. If the first chapter
+   * never lands the row is removed again below, so a refused download leaves no empty series behind.
+   */
+  // ⚠️ Into the add's own scope -- its library, owner and privacy -- as keepForLater and the nothing-yet branch write it.
+  // It read `libraryIdFor(folder)` and no owner: an add into a chosen library its paths do not map minted a row in the
+  // default library and a second one in the chosen library (keepForLater's pin), whose unique (library_id, folder)
+  // then collided on any move; and a private add's row was minted shared until its scan. Reintroduce by going back to
+  // libraryIdFor: "a starter keeps their own card when it lands where they cannot browse" in downloadsView.int.test.ts
+  // finds two rows for its folder.
+  let mintedId: string | undefined;
+  if (!existing) {
+    mintedId = (await q<{ id: string }>(
+      `INSERT INTO lib_series (id, source, title, summary, author, status, genres, web, folder, books_count, library_id, scanned_at,
+                               auto_update, source_id, source_series_id, chapter_floor, lang, age_rating, owner_user_id, is_private)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,0,$10,now(),$11,$12,$13,$14,$15,$16,$17,$18)
+       ON CONFLICT (library_id, folder) DO NOTHING
+       RETURNING id`,
+      [newSeriesId(), src.name, title, meta.summary || null, meta.author ?? null, meta.status ?? null, meta.genres ?? [], meta.url ?? null,
+       folder, scope.libraryId, autoUpdate !== false, source, sourceId, floor, stateLang, addedAgeRating, scope.ownerUserId, scope.visibility === 'private'],
+    ).catch(() => []))[0]?.id;
+    if (mintedId && series?.coverUrl) {
+      await q(`INSERT INTO series_art (series_id, cover, checked_at) VALUES ($1, $2, NULL)
+        ON CONFLICT (series_id) DO UPDATE SET cover = COALESCE(series_art.cover, EXCLUDED.cover)`, [mintedId, series.coverUrl]).catch(() => {});
+    }
+  }
+
   // The cover is for the Downloads view, which draws this card before chapter one is scanned in and the series
   // has a thumbnail of its own.
   jobs.set(folder, { title, total: toFetch.length, done: 0, status: 'downloading', startedAt: Date.now(), origin: 'add', ...(opts.userId ? { by: opts.userId } : {}),
@@ -2121,6 +2169,7 @@ export async function addSeriesFromSource(opts: {
         ? say('job.refusing', { source: src.name, status: blockReason })
         : say('job.undownloadable');
       const why = whyPart.text;
+      if (mintedId) await q('DELETE FROM lib_series WHERE id = $1 AND books_count = 0 AND NOT EXISTS (SELECT 1 FROM lib_books WHERE series_id = $1)', [mintedId]).catch(() => {});
       if (opts.wait === false) {
         // Detached: the caller has already been told the download started, so this card IS the failure
         // report. It is deliberately not swept -- see sweepJobs -- and is dismissed by hand.
@@ -2312,7 +2361,7 @@ export async function addSeriesFromSource(opts: {
   // everything else reads it off the job card once chapter one is scanned (`Job.seriesId`).
   void withOrigin('add', opts.userId ?? null, run).catch(() => {});
   return {
-    ok: true, status: 200, title, folder, chapters: toFetch.length, started: true, seriesId: existing?.id,
+    ok: true, status: 200, title, folder, chapters: toFetch.length, started: true, seriesId: existing?.id ?? mintedId,
     ...(opts.archive ? { archive: archiveOpt ? 'later' as const : 'nothing' as const } : {}),
     // The link waits for the row, which persistScan mints from chapter one: the job card carries the outcome.
     ...(edition ? { edition: { lang: edition.lang } } : {}),
@@ -2544,9 +2593,13 @@ export default async function sourceRoutes(app: FastifyInstance) {
     const me = await one<{ role: string; perms: { canDownload?: boolean } | null }>(
       'SELECT role, perms FROM users WHERE id = $1', [userIdOf(req)]).catch(() => null);
     if (!me) return reply.code(403).send({ error: 'forbidden', message: 'Could not check your permissions.' });
-    if (!actsAsAdmin(req) && me.perms?.canDownload === false) {
+    // A reader who may not download never reaches a source (2026-11-18): every route here asks one, except the three that read only what the
+    // server has stored -- AniList's trending copy (never refreshed on their behalf), Because you read, and the work keys.
+    const storedOnly = /^\/api\/discover\/(?:trending|because|works)(?:\?|$)/.test(req.url);
+    if (!actsAsAdmin(req) && me.perms?.canDownload === false && !storedOnly) {
       return reply.code(403).send({ error: 'forbidden', message: "You don't have permission to add series." });
     }
+    (req as any).mayReachSources = actsAsAdmin(req) || me.perms?.canDownload !== false;
     // Resolved once per request, as in catalog.ts. Only `maxAgeRating` is read here, but taking the whole
     // context means this file cannot drift from everyone else's idea of who the viewer is.
     (req as any).viewCtx = await viewCtxFor(userIdOf(req), roleOf(req), { hideAdult: hideAdult(req) });
@@ -2567,8 +2620,13 @@ export default async function sourceRoutes(app: FastifyInstance) {
    * child's account. Reintroduce by returning `items`: "a capped account's MangaDex listing leaves erotica out" in
    * ageRatingOnAdd.int.test.ts lists it.
    */
-  const ratedForViewer = <T extends { contentRating?: string; genres?: string[] }>(req: FastifyRequest, items: T[]): T[] =>
-    cappedBelowAdult(req) || vc(req).hideAdultLibraries ? items.filter((r) => !adultSourceSeries(r)) : items;
+  /**
+   * One source's results as this viewer may be shown them (2026-11-18, lib/adultResults.ts): with Show 18+ off (or an account capped below
+   * adult), every result judged by what it carries -- not only MangaDex's rating -- and, from a source that declares itself NSFW, an
+   * unknown one left out unless the library holds the title outside the 18+ filter.
+   */
+  const ratedForViewer = async <T extends { title?: string; contentRating?: string; genres?: string[] }>(req: FastifyRequest, items: T[], src: SourceAdapter): Promise<T[]> =>
+    cappedBelowAdult(req) || vc(req).hideAdultLibraries ? tameResults(items, src) : items;
   /** The sources this viewer may reach, in registry order. This is the ACCESS rule and nothing else. */
   const reachable = (req: FastifyRequest): SourceAdapter[] =>
     listSources().filter((s) => sourceAllowedFor(s, vc(req).maxAgeRating));
@@ -2711,6 +2769,9 @@ export default async function sourceRoutes(app: FastifyInstance) {
           searchPages: typeof s.searchPage === 'function',
           creatorSearch: (['author', 'artist'] as const).some((field) => supportsCreatorSearch(s, field)),
           creatorFields: (['author', 'artist'] as const).filter((field) => supportsCreatorSearch(s, field)),
+          // Whether the source declares search filters of its own -- genres, tags, status, sort -- that Discover's Tags panel can
+          // drive (types.ts filters). Only the extension bridge does.
+          filterable: typeof s.filters === 'function',
           // What the reader has actually used. Health-then-alphabetical put "18 Porn Comic" and "1Manga.co"
           // at the front of this install's English group while Aqua Manga -- 176 of its 214 series, answering
           // in 2.5s -- was never in the first six fetched.
@@ -2761,7 +2822,7 @@ export default async function sourceRoutes(app: FastifyInstance) {
     const raw = await (creator ? src.searchCreator!(query.trim(), creator, p) : p > 1 ? src.searchPage!(query.trim(), p) : src.search(query.trim())).catch(() => []);
     // dedupe by sourceId (duplicate ids collide on the React key → wrong cover/title on a card)
     const seen = new Set<string>();
-    const results = ratedForViewer(req, raw.filter((r) => !!r.sourceId && !seen.has(r.sourceId) && (seen.add(r.sourceId), true))).slice(0, 100);
+    const results = (await ratedForViewer(req, raw.filter((r) => !!r.sourceId && !seen.has(r.sourceId) && (seen.add(r.sourceId), true)), src)).slice(0, 100);
     // flag titles already in the library so the UI can mark them instead of offering a duplicate add
     return { content: await decorate(results, src.id, vc(req)) };
   });
@@ -3318,7 +3379,7 @@ export default async function sourceRoutes(app: FastifyInstance) {
       && row.root === DL_ROOT
       && Number.isFinite(n)
       && row.number_end == null
-      && row.file === chapterFileRel(row.folder, n);
+      && isOwnFile(row.file, row.folder, n);
     if (!canonical) return refuse('not_in_place', say('restore.notInPlace'));
     if (jobBusy(row.folder)) return reply.code(409).send({ error: 'busy', message: busyMessage(row.folder) });
     // The series' own numbering and main source. ⚠️ Never `row` itself: its source_id is the tombstone's stamp, which
@@ -3417,7 +3478,7 @@ export default async function sourceRoutes(app: FastifyInstance) {
           if (!current || current.series_id !== row.series_id || current.root !== DL_ROOT
               || Number(current.number) !== n || current.number_end != null
               || current.source_id !== row.source_id || current.source_chapter_id !== row.source_chapter_id
-              || current.file !== chapterFileRel(current.folder, n)
+              || !isOwnFile(current.file, current.folder, n)
               || !deliberatelyDeleted({ pruned: current.pruned_at != null, prunedReason: current.pruned_reason })) return false;
           const currentPath = await realContainedPath(DL_ROOT, current.file);
           const currentSource = getSource(current.source_id!);
@@ -3709,8 +3770,9 @@ export default async function sourceRoutes(app: FastifyInstance) {
     // `rating`: the filter this answer applied -- the one asked for, or `safe` when the viewer may not be shown 18+.
     const rest = { sources: ans.sources, pending: ans.pending, asked: ans.asked, rating };
     // Every result's rating, by the admin's lists as they are now (cached briefly: lib/visibility.ts adultFilter).
-    const lists = await adultFilter();
-    const rated: Rated = { of: (r, src) => ratingOf(r, src, lists), want: rating };
+    // Every result judged by lib/adultResults.ts: its own signals, explicit genres and title words, and the library's safe titles.
+    const judge = await resultJudge();
+    const rated: Rated = { of: (r, src) => judge(r, src), want: rating };
 
     // Same fan-out either way; only the shaping differs. groupBy=source mirrors Mihon's global-search
     // screen (one rail per provider) for the import-review "search manually" sheet — the title-grouped
@@ -3766,10 +3828,10 @@ export default async function sourceRoutes(app: FastifyInstance) {
     const resting = await blockedNow(source!).catch(() => null);
     if (resting) {
       const stale = cachedLatest(src.id, p);
-      if (stale.length || !restingForSlowness(resting)) return { content: await decorate(ratedForViewer(req, stale), src.id, vc(req)) };
+      if (stale.length || !restingForSlowness(resting)) return { content: await decorate(await ratedForViewer(req, stale, src), src.id, vc(req)) };
     }
     const results = await latestPage(src, p);
-    return { content: await decorate(ratedForViewer(req, results), src.id, vc(req)) };
+    return { content: await decorate(await ratedForViewer(req, results, src), src.id, vc(req)) };
   });
 
   /**
@@ -3780,6 +3842,53 @@ export default async function sourceRoutes(app: FastifyInstance) {
    * than a clever shared one: the two differ only in which adapter method runs, and a wrapper that hid that
    * would make the access checks harder to see rather than easier.
    */
+  // A source's own search filters, for Discover's Tags panel. Cached a while: an extension's lists change with its releases.
+  const filterCache = new Map<string, { at: number; filters: unknown[] }>();
+  const filterSource = (req: FastifyRequest, reply: FastifyReply, id: unknown) => {
+    const src = typeof id === 'string' ? getSource(id) : null;
+    if (!src || typeof src.filters !== 'function' || typeof src.filteredSearch !== 'function') { reply.code(404).send({ error: 'not_found', message: 'That source has no filters of its own.' }); return null; }
+    if (!sourceAllowedFor(src, vc(req).maxAgeRating)) { denySource(reply); return null; }
+    // The 18+ hide, as on every Discover listing (#64): a hidden source answers as if it were not there.
+    if (!discoverable(req).some((s) => s.id === src.id)) { reply.code(404).send({ error: 'not_found', message: 'That source has no filters of its own.' }); return null; }
+    return src;
+  };
+  app.get('/api/sources/filters', async (req, reply) => {
+    const src = filterSource(req, reply, (req.query as { source?: string }).source);
+    if (!src) return reply;
+    const hit = filterCache.get(src.id);
+    if (hit && Date.now() - hit.at < 10 * 60_000) return { filters: hit.filters };
+    try {
+      const filters = await src.filters!();
+      filterCache.set(src.id, { at: Date.now(), filters });
+      return { filters };
+    } catch (e) {
+      return reply.code(502).send({ error: 'source_error', message: `${src.name} could not say what it can filter by: ${(e as Error).message}`.slice(0, 300) });
+    }
+  });
+
+  // Browse a source by its filters: `q` may be empty, `changes` are the controls the reader moved from their defaults.
+  app.post('/api/sources/browse', async (req, reply) => {
+    const b = z.object({
+      source: z.string().min(1).max(100), q: z.string().max(200).optional(), page: z.number().int().min(1).max(50).optional(),
+      changes: z.array(z.object({
+        path: z.array(z.number().int().min(0).max(1000)).min(1).max(2),
+        checkbox: z.boolean().optional(), tri: z.enum(['IGNORE', 'INCLUDE', 'EXCLUDE']).optional(), text: z.string().max(200).optional(),
+        select: z.number().int().min(0).max(1000).optional(),
+        sort: z.object({ index: z.number().int().min(0).max(1000), ascending: z.boolean() }).optional(),
+      })).max(80),
+    }).safeParse(req.body);
+    if (!b.success) return reply.code(400).send({ error: 'bad_request' });
+    const src = filterSource(req, reply, b.data.source);
+    if (!src) return reply;
+    if (await isDisabled(src.id).catch(() => false)) return { content: [] };
+    try {
+      const results = await src.filteredSearch!(b.data.q ?? '', b.data.changes, b.data.page ?? 1);
+      return { content: await decorate(await ratedForViewer(req, results, src), src.id, vc(req)) };
+    } catch (e) {
+      return reply.code(502).send({ error: 'source_error', message: `${src.name} could not answer that: ${(e as Error).message}`.slice(0, 300) });
+    }
+  });
+
   app.get('/api/sources/popular', async (req, reply) => {
     const { source, page } = req.query as { source?: string; page?: string };
     const src = source ? getSource(source) : null;
@@ -3792,10 +3901,10 @@ export default async function sourceRoutes(app: FastifyInstance) {
     const resting = await blockedNow(source!).catch(() => null);
     if (resting) {
       const stale = cachedLatest(src.id, p, 'popular');
-      if (stale.length || !restingForSlowness(resting)) return { content: await decorate(ratedForViewer(req, stale), src.id, vc(req)) };
+      if (stale.length || !restingForSlowness(resting)) return { content: await decorate(await ratedForViewer(req, stale, src), src.id, vc(req)) };
     }
     const results = await latestPage(src, p, 'popular');
-    return { content: await decorate(ratedForViewer(req, results), src.id, vc(req)) };
+    return { content: await decorate(await ratedForViewer(req, results, src), src.id, vc(req)) };
   });
 
   /**
@@ -3959,12 +4068,15 @@ export default async function sourceRoutes(app: FastifyInstance) {
   app.get('/api/discover/trending', async (req, reply) => {
     reply.header('cache-control', 'no-store'); // never let a stale/empty copy get pinned client-side
     reply.header('vary', '*'); // feedback and account visibility make this answer personal
-    const asked = (req.query as { country?: unknown }).country;
+    // Fork: `?kind=manhwa|manga|manhua` (the fork's own parameter before v0.61.0) still works, as the same three countries.
+    const { country: askedCountry, kind: askedKind } = req.query as { country?: unknown; kind?: unknown };
+    const asked = askedCountry ?? (typeof askedKind === 'string' ? ({ manhwa: 'KR', manga: 'JP', manhua: 'CN' } as Record<string, string>)[askedKind.toLowerCase()] : undefined);
     const country = (asked === undefined ? 'KR' : typeof asked === 'string' ? asked.toUpperCase() : '') as TrendCountry;
     if (!TREND_COUNTRIES.includes(country)) return reply.code(400).send({ error: 'bad_request', message: 'country is one of KR, JP, CN' });
     // From the stored copy (v0.98.0, lib/trending.ts): at once, after a restart too. `pending` only while a server that
     // has never stored one is still pulling it -- the page asks again.
-    const { items, pending } = await trendingFor(country);
+    // A reader who may not reach the sources reads the stored copy only: their visit never pulls a fresh one from AniList.
+    const { items, pending } = await trendingFor(country, { pull: (req as any).mayReachSources === true });
     if (!items) return { content: [], pending };
     // `isAdult:false` is an argument to the AniList query, so adult titles never arrive. The copy is shared by every
     // viewer, so it is never filtered per viewer -- that would pin one capped account's view for everyone; the ANSWER is
@@ -3978,21 +4090,29 @@ export default async function sourceRoutes(app: FastifyInstance) {
     // across two. Left out when the library holds it (v0.56.0): by any name the library knows it by, or by its
     // AniList entry -- before, only by the library's own title.
     const seen = new Set<string>();
+    // The trending titles the library already holds, with the series to open (2026-11-18): a reader's Discover shows them as "already here".
+    const inLibrary: Array<{ id: number | null; title: string; cover: string | null; seriesId: string }> = [];
     const out = items.filter((t) => {
       const k = norm(t.title);
-      const held = heldFor(idx, { source: '', sourceId: '', title: t.title }).length > 0
-        || (t.id != null && (idx.byWork.get(`al:${t.id}`)?.length ?? 0) > 0);
+      const byName = heldFor(idx, { source: '', sourceId: '', title: t.title });
+      const byWork = t.id != null ? (idx.byWork.get(`al:${t.id}`) ?? []) : [];
+      const held = byName.length > 0 || byWork.length > 0;
+      const first = (byName[0] ?? byWork[0]) as { id?: string } | undefined;
+      if (held && first?.id && adultOk({ adult: false, genres: t.genres }, ctx) && !seen.has(k)) {
+        seen.add(k);
+        inLibrary.push({ id: t.id ?? null, title: t.title, cover: t.cover ?? null, seriesId: first.id });
+      }
       return !held && adultOk({ adult: false, genres: t.genres }, ctx) && !seen.has(k) && (seen.add(k), true);
     });
-    return { content: (await withoutHiddenDiscover(userIdOf(req), out)).slice(0, TREND_KEEP), pending: false };
+    return { content: (await withoutHiddenDiscover(userIdOf(req), out)).slice(0, TREND_KEEP), pending: false, inLibrary: inLibrary.slice(0, TREND_KEEP) };
   });
 
   /**
    * Discover's "Because you read {title}" (v0.61.0, lib/anilistRelated.ts becauseYouRead): what AniList's readers
    * recommend after the series this viewer read lately, less what the server holds and what is 18+ for them. Since v0.98.0
    * every recent read adds its picks and each pick names its own (`because`); `seeds` are the series they name, and `seed`
-   * the first of them (null with nothing to show), as a page from before v0.98.0 reads it. Behind this file's canDownload
-   * hook, as everything on Discover is: it is a list of things to add. Reads the table only, never AniList.
+   * the first of them (null with nothing to show), as a page from before v0.98.0 reads it. Reads the table only, never
+   * AniList, so the canDownload hook lets a reader who may not download have it too (2026-11-18, their own Discover).
    */
   app.get('/api/discover/because', async (req, reply) => {
     reply.header('cache-control', 'no-store');

@@ -24,7 +24,8 @@ function UploadSeriesPage() {
   return (
     <div className="min-h-screen-d px-4 pb-10 pt-4 lg:px-0">
       <div className="mb-4 flex items-center gap-2">
-        <button onClick={() => router.push('/library/')} className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-fog-400 hover:text-fog-100" aria-label={tr('Back')}>
+        {/* Back to where the upload was opened from: the series it adds chapters to (More → Upload chapters), else the Library. */}
+        <button onClick={() => router.push(seriesId ? `/series/?id=${encodeURIComponent(seriesId)}` : '/library/')} className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-fog-400 hover:text-fog-100" aria-label={tr('Back')}>
           <IcChevronLeft width={18} height={18} className="rtl:rotate-180" />
         </button>
         <h1 className="min-w-0 truncate font-display text-lg font-semibold text-fog-50">{tr(seriesId ? 'Upload chapters' : 'Upload a series')}</h1>

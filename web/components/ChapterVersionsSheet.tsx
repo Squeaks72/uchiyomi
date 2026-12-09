@@ -10,6 +10,7 @@
 // downloaded). ⚠️ Replace… CLOSES THIS SHEET before the confirm opens: the confirm is a Modal at z-50 and
 // this is a Sheet at z-60 in the same stacking context, so a confirm opened over it paints underneath the
 // backdrop and cannot be tapped. The page's `onReplace` does the closing; the sheet only asks.
+import { useId } from 'react';
 import type { Book, Ghost, VersionCopy } from '@/lib/types';
 import { Sheet } from '@/components/ui';
 import { GroupAvatar } from '@/components/GroupAvatar';
@@ -33,7 +34,7 @@ function ownCopy(ghost?: Ghost, book?: Book, sourceName?: string): VersionCopy {
            pages: book?.media.pagesCount ?? null, publishedAt: book?.metadata?.releaseDate ?? null, chosen: false, blocked: false, onDisk: true };
 }
 
-export function ChapterVersionsSheet({ number, ghost, book, copies, sourceNames, isAdmin, mayFetch, mayReplace, onFetch, onReplace, onNumbering, onClose }: {
+export function ChapterVersionsSheet({ number, ghost, book, copies, sourceNames, isAdmin, mayFetch, mayReplace, onKeep, keptSources, onFetch, onFetchRead, onReplace, onDelete, onRead, canRead, onNumbering, onClose }: {
   number: number;
   ghost?: Ghost;
   book?: Book;
@@ -48,11 +49,27 @@ export function ChapterVersionsSheet({ number, ghost, book, copies, sourceNames,
   mayReplace: boolean;
   /** `copy` names the pick; undefined is "this number, whatever the rules choose" (the synthesized row). */
   onFetch: (copy?: VersionCopy) => void;
+  /** Fetch the copy into the library, then open it in the reader. */
+  onFetchRead?: (copy?: VersionCopy) => void;
   onReplace: (copy: VersionCopy) => void;
+  /** An admin's Also keep on a copy of a chapter the server has: that source's copy is stored beside the endorsed one (bff lib/bookVersions.ts). */
+  onKeep?: (copy: VersionCopy) => void;
+  /** The sources whose copies of this chapter are already kept. */
+  keptSources?: ReadonlySet<string>;
+  /**
+   * An admin's Delete file on the copy that is on the server (a file Uchiyomi downloaded): the page closes this sheet and opens
+   * its confirm, like Replace. Absent when the chapter has no deletable file. Other copies are the source's own: nothing to delete.
+   */
+  onDelete?: () => void;
+  /** Read this copy: the file on the server opens in the reader; any other is previewed from its source, read-only, nothing saved. */
+  onRead?: (copy: VersionCopy) => void;
+  /** Whether `onRead` has somewhere to go for this copy (its source is one the series follows). */
+  canRead?: (copy: VersionCopy) => boolean;
   /** An admin's way to the numbering plan, when these copies look like different posts (#116). */
   onNumbering?: () => void;
   onClose: () => void;
 }) {
+  const rowId = useId();
   const label = chapterLabel(book ?? { number });
   // Most sources title a chapter "Chapter 12", which under "Ch. 12" says nothing twice.
   const title = (book ? book.metadata?.title || book.name : ghost?.title)?.trim() || '';
@@ -78,7 +95,7 @@ export function ChapterVersionsSheet({ number, ghost, book, copies, sourceNames,
       {/* The downloader's last error, for admins: it used to ride on the pill's hover title, which no phone
           can reach. The server sends `reason` to nobody else. */}
       {isAdmin && ghost?.why === 'failed' && ghost.reason && (
-        <p className="mb-3 rounded-lg border border-amber-500/30 bg-amber-500/10 p-2.5 text-[11px] leading-relaxed text-amber-200">
+        <p className="mb-3 rounded-lg border border-amber-500/30 bg-amber-500/10 p-2.5 text-xs leading-relaxed text-amber-200">
           {tr('Last error: {reason}', { reason: ghost.reason })}
         </p>
       )}
@@ -91,18 +108,18 @@ export function ChapterVersionsSheet({ number, ghost, book, copies, sourceNames,
             <div key={c.key || `own${i}`} className="flex items-center gap-2.5 py-2.5 text-xs">
               <GroupAvatar name={who || '?'} size={18} />
               <span className="min-w-0 flex-1">
-                {titled && <span dir="auto" className="block truncate text-sm text-fog-100" data-copy-title>{c.title?.trim() || '—'}</span>}
+                {titled && <span id={`${rowId}-${i}`} dir="auto" className="block truncate text-sm text-fog-100" data-copy-title>{c.title?.trim() || '—'}</span>}
                 <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
-                  <span className={titled ? 'truncate text-[12px] text-fog-400' : 'truncate text-sm text-fog-100'}>{who || (titled ? '' : '—')}</span>
+                  <span id={titled ? undefined : `${rowId}-${i}`} className={titled ? 'truncate text-[12px] text-fog-400' : 'truncate text-sm text-fog-100'}>{who || (titled ? '' : '—')}</span>
                   {/* In another language than the series' (v0.62.0): never the server's pick, and the tag says why. */}
                   {c.otherLanguage
-                    ? <span title={tr('Another language than the series’: the server never takes it')} className="rounded-[4px] border border-amber-500/40 px-1.5 text-[10px] leading-4 text-amber-300" data-copy-other-language>{languageName(c.otherLanguage)}</span>
-                    : c.lang && <span className="rounded border border-ink-700 px-1 text-[10px] uppercase leading-4 text-fog-500">{c.lang}</span>}
-                  {c.onDisk && <span className="rounded-[4px] border border-ink-700 px-1.5 text-[10px] leading-4 text-fog-300">{tr('on server')}</span>}
-                  {c.chosen && <span className="rounded-[4px] border border-accent/40 px-1.5 text-[10px] leading-4 text-accent">{tr("server's pick")}</span>}
-                  {c.blocked && <span className="rounded-[4px] border border-rose-500/40 px-1.5 text-[10px] leading-4 text-rose-300">{tr('blocked group')}</span>}
+                    ? <span title={tr('Another language than the series’: the server never takes it')} className="rounded-[4px] border border-amber-500/40 px-1.5 text-xs leading-4 text-amber-300" data-copy-other-language>{languageName(c.otherLanguage)}</span>
+                    : c.lang && <span className="rounded border border-ink-700 px-1 text-xs uppercase leading-4 text-fog-500">{c.lang}</span>}
+                  {c.onDisk && <span className="rounded-[4px] border border-ink-700 px-1.5 text-xs leading-4 text-fog-300">{tr('on server')}</span>}
+                  {c.chosen && <span className="rounded-[4px] border border-accent/40 px-1.5 text-xs leading-4 text-accent">{tr("server's pick")}</span>}
+                  {c.blocked && <span className="rounded-[4px] border border-rose-500/40 px-1.5 text-xs leading-4 text-rose-300">{tr('blocked group')}</span>}
                 </span>
-                <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-fog-500">
+                <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-fog-500">
                   {c.pages != null && <span>{c.pages === 1 ? tr('1 page') : tr('{n} pages', { n: c.pages })}</span>}
                   {c.publishedAt && <span>{relativeTime(c.publishedAt)}</span>}
                   {c.source && (
@@ -113,14 +130,37 @@ export function ChapterVersionsSheet({ number, ghost, book, copies, sourceNames,
                   )}
                 </span>
               </span>
+              {/* The copy's keys: they wrap under each other on a phone rather than squeeze the names. */}
+              <span className="flex max-w-[48%] shrink-0 flex-wrap items-center justify-end gap-1.5">
+              {onRead && (canRead ? canRead(c) : true) && (
+                <button type="button" onClick={() => onRead(c)} aria-describedby={`${rowId}-${i}`} data-read-version className="btn-key"
+                  title={c.onDisk ? tr('Open the file on the server in the reader') : tr('Read this version from its source. Nothing is saved.')}>
+                  {tr('Read')}
+                </button>
+              )}
               {mayFetch && !c.onDisk && (
-                <button type="button" onClick={() => onFetch(own ? undefined : c)} className="btn-key">
-                  <IcCloudDownload width={14} height={14} />{tr('Fetch')}
+                <button type="button" onClick={() => onFetch(own ? undefined : c)} aria-describedby={`${rowId}-${i}`} className="btn-key">
+                  <IcCloudDownload aria-hidden width={14} height={14} />{tr('Fetch')}
+                </button>
+              )}
+              {mayFetch && !c.onDisk && onFetchRead && (
+                <button type="button" onClick={() => onFetchRead(own ? undefined : c)} aria-describedby={`${rowId}-${i}`} data-fetch-read className="btn-key">
+                  {tr('Fetch and read')}
                 </button>
               )}
               {mayReplace && !own && (
-                <button type="button" onClick={() => onReplace(c)} disabled={c.onDisk} className="btn-key">{tr('Replace…')}</button>
+                <button type="button" onClick={() => onReplace(c)} disabled={c.onDisk} aria-describedby={`${rowId}-${i}`} className="btn-key"
+                  title={c.onDisk ? undefined : tr('Make this copy the chapter’s file on the server')} data-endorse-version>{tr('Endorse')}</button>
               )}
+              {onKeep && !own && !c.onDisk && c.source && (keptSources?.has(c.source)
+                ? <span className="text-xs text-fog-500" data-version-kept>{tr('Kept')}</span>
+                : <button type="button" onClick={() => onKeep(c)} aria-describedby={`${rowId}-${i}`} data-keep-version className="btn-key"
+                    title={tr('Keep this copy beside the endorsed one, so readers can choose it')}>{tr('Also keep')}</button>)}
+              {onDelete && c.onDisk && (
+                <button type="button" onClick={onDelete} aria-describedby={`${rowId}-${i}`} data-delete-version className="btn-key btn-key-danger"
+                  title={tr('Delete the file on the server')}>{tr('Delete file')}</button>
+              )}
+              </span>
             </div>
           );
         })}

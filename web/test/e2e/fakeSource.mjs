@@ -116,7 +116,7 @@ const FIXES = EXTRA.has('v55')
     { sourceId: 'num-held', title: 'Number Held', first: 1, last: FIX_POSTS.length, posts: FIX_POSTS },
     { sourceId: 'gap-only', title: 'Gap Only', first: 1, last: 12 },
     { sourceId: 'fail-walk', title: 'Fail Walk', first: 1, last: 4 },
-    // Added after the runs, its chapter 4 refused: the failure Let me choose's safe repair then retries.
+    // Added after the runs, its chapter 4 refused: the failure the Safe repair choice then retries.
     { sourceId: 'fail-late', title: 'Fail Late', first: 1, last: 4 },
   ]
   : [];

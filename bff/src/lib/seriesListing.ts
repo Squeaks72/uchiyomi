@@ -15,13 +15,14 @@
 // A number's row is also the authorisation for a manual fetch: a client names numbers, and only a number
 // the sources listed at the last check can be asked for -- the same footing as the fill plan, and the
 // same reason (a chapter URL never crosses the wire).
+import { isDeepStrictEqual } from 'node:util';
 import { q, one, tx } from './db';
 import { getSource, type SourceChapter } from './sources';
 import { chooseReleases, groupsOf, mergePrefs, normGroup, releaseOrder, type ChooseOpts, type ReleasePrefs, type StoredPrefs } from './releases';
 import { CHAPTER_RETRY_CAP } from './updater';
 import { finishDownloadsOn, retryCapFor } from './finishDownloads';
 import { chapterName } from './library';
-import { HEALED_NAME } from './naming';
+import { HEALED_NAME, isGenericName } from './naming';
 import { holds, isRange } from './chapterRanges';
 import { effectivePrefsFor, readSeriesPrefs } from './scanlatorPrefs';
 import { listedShown } from './noticeChapters';
@@ -247,7 +248,7 @@ async function decisionAfterSeries(qq: ListingQuery, seriesId: string, series: D
         ? null
         : storedPrefs(series.scanlator_prefs, { priority: [], blocked: [], patienceDays: null }),
     ),
-    opts: { sourceRank: rankSources(priorityFrom(ownSources.length ? ownSources : globalSources), followOrder), ...language },
+    opts: { sourceRank: rankSources(priorityFrom(ownSources.length ? ownSources : globalSources), followOrder, series.source_id), ...language },
   };
 }
 
@@ -340,6 +341,32 @@ const CHUNK = 500;
  * listing: the DELETE and the INSERTs commit together or not at all. Chunked because a long-running series
  * lists a thousand numbers and one VALUES list of that size is past what the driver should be handed.
  */
+type ListingQ = <R = any>(text: string, params?: any[]) => Promise<R[]>;
+const dateOf = (v: unknown): string | null => {
+  if (v == null) return null;
+  const t = v instanceof Date ? v.getTime() : Date.parse(String(v));
+  return Number.isFinite(t) ? new Date(t).toISOString() : null;
+};
+async function sameListing(qq: ListingQ, seriesId: string, resolved: ReadonlyArray<ListingRow>): Promise<boolean> {
+  const have = await qq<any>(
+    `SELECT number, title, published_at, scanlator, groups, source_id, chosen, status, copies, unblocked_status
+       FROM series_listing WHERE series_id = $1 ORDER BY number`, [seriesId]);
+  if (have.length !== resolved.length) return false;
+  const mine = [...resolved].sort((a, b) => a.number - b.number);
+  for (let i = 0; i < mine.length; i++) {
+    const r = mine[i], h = have[i];
+    if (Math.fround(Number(h.number)) !== Math.fround(r.number)) return false;
+    if ((h.title ?? null) !== (r.title ?? null) || (h.scanlator ?? null) !== (r.scanlator ?? null) || h.source_id !== r.sourceId
+      || h.status !== r.status || (h.unblocked_status ?? null) !== (r.unblockedStatus ?? null)) return false;
+    if (dateOf(h.published_at) !== dateOf(r.publishedAt)) return false;
+    if (!isDeepStrictEqual(h.groups ?? [], r.groups ?? [])) return false;
+    // JSON round trip on our side too: undefined fields vanish in the stored jsonb, so they must vanish here.
+    if (!isDeepStrictEqual(h.chosen, JSON.parse(JSON.stringify(r.chosen)))) return false;
+    if (!isDeepStrictEqual(h.copies, JSON.parse(JSON.stringify(r.copies)))) return false;
+  }
+  return true;
+}
+
 export async function replaceListing(seriesId: string, rows: ListingRow[]): Promise<void> {
   await tx(async (qq) => {
     // ⚠️ The series row first, then its listing rows: the order a delete of the series takes them in (the row,
@@ -355,8 +382,12 @@ export async function replaceListing(seriesId: string, rows: ListingRow[]): Prom
     const decision = await lockedDecision(qq, seriesId);
     if (!decision) return;
     const resolved = rows.map((r) => resolveListingRow(r, decision.prefs, decision.opts));
-    await qq('DELETE FROM series_listing WHERE series_id = $1', [seriesId]);
-    for (let i = 0; i < resolved.length; i += CHUNK) {
+    // Most checks find the listing exactly as it was. Deleting and re-inserting it then rewrote every row's two jsonb columns (TOAST and
+    // WAL churn, and table bloat on the most-read table) to put the same bytes back. The comparison is by value, key order ignored (jsonb
+    // does not keep it); any difference at all falls through to the whole replacement as before.
+    const unchanged = await sameListing(qq, seriesId, resolved);
+    if (!unchanged) await qq('DELETE FROM series_listing WHERE series_id = $1', [seriesId]);
+    for (let i = 0; !unchanged && i < resolved.length; i += CHUNK) {
       const params: any[] = [seriesId];
       const tuples: string[] = [];
       for (const r of resolved.slice(i, i + CHUNK)) {
@@ -423,7 +454,7 @@ export async function replaceListing(seriesId: string, rows: ListingRow[]): Prom
             -- A file holding a range (lib/chapterRanges.ts) is not the chapter its start lists: no name of one
             -- (chapterRanges.int.test.ts: "a range file took the name of the chapter its start lists").
             AND NOT ${isRange('b')}
-            AND (b.chapter_name IS NULL OR (b.chapter_name_source IS NOT NULL AND b.chapter_name_source <> $2))
+            AND (b.chapter_name IS NULL OR (b.chapter_name_source IS NOT NULL AND b.chapter_name_source <> $2 AND b.chapter_name_source NOT LIKE 'manual:%'))
             AND s.numbering_pending IS NULL AND s.renumber_plan IS NULL`,
         params,
       );
@@ -761,6 +792,8 @@ interface GhostRow {
   number: number; title: string | null; published_at: Date | null; scanlator: string | null;
   groups: string[]; source_id: string; status: ListingStatus; attempts: number | null; reason: string | null;
   copies: ListingCopy[] | null; marked: boolean;
+  /** A name another source gave this number (series_borrowed_names), used while the listing's own title is only the number. */
+  borrowed_name?: string | null;
   /** The ledger row's status (chapter_failures.status): a refusal or a failure, for the row's retry cap. */
   fail_status: string | null;
 }
@@ -809,8 +842,9 @@ export async function listingFor(seriesId: string, opts: { floor: number | null;
   const s = await one<{ source_checked_at: Date | null }>('SELECT source_checked_at FROM lib_series WHERE id = $1', [seriesId]);
   const rows = await q<GhostRow>(
     `SELECT l.number, l.title, l.published_at, l.scanlator, l.groups, l.source_id, l.status, l.copies, f.attempts, f.reason,
-            f.status AS fail_status, (lp.user_id IS NOT NULL) AS marked
+            f.status AS fail_status, (lp.user_id IS NOT NULL) AS marked, bn.name AS borrowed_name
        FROM series_listing l
+       LEFT JOIN series_borrowed_names bn ON bn.series_id = l.series_id AND bn.number = l.number
        LEFT JOIN chapter_failures f ON f.series_id = l.series_id AND f.number = l.number
        LEFT JOIN listing_progress lp ON lp.user_id = $2 AND lp.series_id = l.series_id AND lp.number = l.number
        JOIN lib_series s_l ON s_l.id = l.series_id
@@ -853,7 +887,7 @@ export async function listingFor(seriesId: string, opts: { floor: number | null;
       const cap = retryCapFor(r.fail_status, finish, CHAPTER_RETRY_CAP);
       const g: Ghost = {
         number: Number(r.number),
-        title: r.title,
+        title: r.borrowed_name && isGenericName(r.title, Number(r.number)) ? r.borrowed_name : r.title,
         publishedAt: iso(r.published_at),
         scanlator: r.scanlator,
         groups: r.groups ?? [],

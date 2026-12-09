@@ -102,7 +102,7 @@ export function ActionStatus({ state, bare, className }: {
       <span role="status" aria-live="polite" className="sr-only">{sum.announce}</span>
       {s.kind !== 'idle' && (
         <div data-action-status={s.kind} className={className}>
-          <p className={`mt-1.5 flex min-w-0 items-center gap-1.5 text-[11px] tabular-nums ${TONE_TEXT[sum.tone]}`}>
+          <p className={`mt-1.5 flex min-w-0 items-center gap-1.5 text-xs tabular-nums ${TONE_TEXT[sum.tone]}`}>
             {!bare && <StateGlyph state={s} size={12} />}
             {/* `dir="auto"`: a failure's reason is often the server's English sentence (a Test's diagnosis), which
                 in an Arabic page printed its full stop first. A translated line resolves to its own language. */}
@@ -143,9 +143,9 @@ export function ActionRow(a: ActionSpec) {
       </span>
       <div className="min-w-0">
         <p className="text-sm font-medium text-fog-100">{a.label}</p>
-        <p className="mt-0.5 max-w-prose text-[11px] leading-relaxed text-fog-400">{a.what}</p>
+        <p className="mt-0.5 max-w-prose text-xs leading-relaxed text-fog-400">{a.what}</p>
         {a.how && (
-          <details className="group mt-1 text-[11px] text-fog-500">
+          <details className="group mt-1 text-xs text-fog-500">
             <summary className="inline-flex cursor-pointer select-none items-center gap-1 hover:text-fog-300">
               {tr('How it works')}
               {/* Mirrored on the outer span and turned on the inner one: combining the two on one element
@@ -158,7 +158,7 @@ export function ActionRow(a: ActionSpec) {
             <p className="mt-1 max-w-prose whitespace-pre-line leading-relaxed">{a.how}</p>
           </details>
         )}
-        {a.eta && <p className="mt-1 text-[11px] tabular-nums text-fog-500">{a.eta}</p>}
+        {a.eta && <p className="mt-1 text-xs tabular-nums text-fog-500">{a.eta}</p>}
         <ActionStatus state={state} bare />
       </div>
       {a.onRun && (
@@ -166,6 +166,7 @@ export function ActionRow(a: ActionSpec) {
           // Busy disables it -- except as Stop, which is the one thing a running action's button is for.
           disabled={a.disabled || stopping || (isBusy(state) && !btn.stop)}
           title={a.disabled ? a.disabledWhy : undefined}
+          aria-label={a.runLabel && a.runLabel !== a.label ? `${btn.label}: ${a.label}` : undefined}
           onClick={btn.stop && state.kind === 'working' ? state.onStop : a.onRun}>
           {btn.label}
         </button>
@@ -182,6 +183,8 @@ export function ActionRow(a: ActionSpec) {
  */
 export function ActionKeys({ actions, className }: { actions: ActionSpec[]; className?: string }) {
   const anyBusy = actions.some((a) => isBusy(a.state));
+  // Why a key waits, said on the page: a title shows on hover only, and a phone has no hover.
+  const waiting = [...new Set(actions.filter((a) => a.disabled && a.disabledWhy).map((a) => a.disabledWhy as string))];
   return (
     <div data-action-keys className={`flex flex-wrap items-center gap-1.5 ${className ?? ''}`}>
       {actions.map((a) => {
@@ -200,6 +203,7 @@ export function ActionKeys({ actions, className }: { actions: ActionSpec[]; clas
           </button>
         );
       })}
+      {waiting.length > 0 && <p data-action-wait className="basis-full text-xs leading-snug text-amber-300">{waiting.join(' · ')}</p>}
     </div>
   );
 }

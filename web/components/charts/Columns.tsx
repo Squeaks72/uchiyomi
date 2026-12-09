@@ -23,7 +23,7 @@ export function Columns({ values }: { values: number[] }) {
           </div>
         ))}
       </div>
-      <div aria-hidden className="mt-1 flex text-[9px] tabular-nums text-fog-600">
+      <div aria-hidden className="mt-1 flex text-xs tabular-nums text-fog-600">
         {values.map((_, h) => <span key={h} className="min-w-0 flex-1 text-start">{h % 6 === 0 ? h : ''}</span>)}
       </div>
     </div>

@@ -106,7 +106,7 @@ function ModeCard({ name, mode, checked, onPick, title, tag, children }: {
         <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
           <span className="text-sm font-medium text-fog-50">{title}</span>
           {/* A squared tag, never a capsule. */}
-          {tag && <span className="shrink-0 rounded-[4px] bg-accent-soft px-1.5 text-[10px] font-semibold leading-4 text-accent">{tag}</span>}
+          {tag && <span className="shrink-0 rounded-[4px] bg-accent-soft px-1.5 text-xs font-semibold leading-4 text-accent">{tag}</span>}
         </span>
         <span className="mt-1.5 block">{children}</span>
       </span>
@@ -114,15 +114,18 @@ function ModeCard({ name, mode, checked, onPick, title, tag, children }: {
   );
 }
 
-/** Before Start: the two choices, Fix it for me first and chosen. */
+/**
+ * Before Start: the two choices. Safe repair first and chosen (2026-12-02): it was "Let me choose", second, under a Fix it
+ * for me tagged Recommended -- the irreversible one pre-selected. Fix it for me stays one tap away, its warning in view.
+ */
 function AskView({ af, checks, onClose }: { af: AutofixApi | null; checks: HealthCheck[]; onClose: () => void }) {
   const rr = useRepairRun();
   const fr = useFindRun();
   const name = useId();
-  // Fix it for me is the default: the owner's "auto pick stuff", recommended.
-  const [mode, setMode] = useState<'auto' | 'manual'>('auto');
+  // Safe repair is the default: nothing it does deletes or merges.
+  const [mode, setMode] = useState<'auto' | 'manual'>('manual');
   const n = cardsToLook(checks);
-  // Let me choose: the safe repair Fix all issues ran -- every repair step some finding offers (solver, failures, short
+  // Safe repair: the safe repair Fix all issues ran -- every repair step some finding offers (solver, failures, short
   // chapters, gaps), with `now` for the failures.
   const plan = pagePlan(checks);
   const gate = repairGate(rr.blocked, rr.status?.run, false);
@@ -152,7 +155,7 @@ function AskView({ af, checks, onClose }: { af: AutofixApi | null; checks: Healt
       footer={
         <div className="flex flex-wrap items-center justify-end gap-2 pb-1">
           {line && (
-            <p role="status" className={`me-auto min-w-0 flex-1 basis-48 text-[11px] leading-snug ${blocked || refusal || gate.disabled ? 'text-amber-300/90' : 'text-fog-400'}`}
+            <p role="status" className={`me-auto min-w-0 flex-1 basis-48 text-xs leading-snug ${blocked || refusal || gate.disabled ? 'text-amber-300' : 'text-fog-400'}`}
               data-fix-busy>{line}</p>
           )}
           <button type="button" onClick={onClose} className="btn-key" data-fix-cancel>{tr('Cancel')}</button>
@@ -164,23 +167,23 @@ function AskView({ af, checks, onClose }: { af: AutofixApi | null; checks: Healt
       <div className="pb-3" data-fix-view="ask">
         <fieldset className="grid grid-cols-1 gap-2.5">
           <legend className="sr-only">{tr('Fix everything')}</legend>
-          <ModeCard name={name} mode="auto" checked={mode === 'auto'} onPick={() => setMode('auto')} title={tr('Fix it for me')} tag={tr('Recommended')}>
+          <ModeCard name={name} mode="manual" checked={mode === 'manual'} onPick={() => setMode('manual')} title={tr('Safe repair')}>
+            <span className="block text-[12px] leading-snug text-fog-300">
+              {tr('Fix the safe things only (retries, short chapters, gaps), and decide the rest card by card. Nothing is deleted or merged.')}
+            </span>
+          </ModeCard>
+          <ModeCard name={name} mode="auto" checked={mode === 'auto'} onPick={() => setMode('auto')} title={tr('Fix it for me')}>
             {/* Spans, not a list: a radio's <label> holds phrasing content only. */}
             <span className="block space-y-1.5">
               {lines.map((l, i) => (
-                <span key={i} className="flex items-start gap-2.5 text-[12px] leading-snug text-fog-300" data-fix-line={i + 1}>
+                <span key={i} className={`flex items-start gap-2.5 text-[12px] leading-snug ${i === 1 ? 'text-amber-300' : 'text-fog-300'}`} data-fix-line={i + 1}>
                   {/* A circle, equal sides and no padding: a number, never a capsule (Replace's plan lines). */}
-                  <span aria-hidden className="mt-px grid h-4 w-4 shrink-0 place-items-center rounded-full bg-accent-soft text-[10px] font-semibold tabular-nums text-accent">
+                  <span aria-hidden className="mt-px grid h-4 w-4 shrink-0 place-items-center rounded-full bg-accent-soft text-[12px] font-semibold tabular-nums text-accent">
                     {numberText(i + 1)}
                   </span>
                   <span className="min-w-0">{l}</span>
                 </span>
               ))}
-            </span>
-          </ModeCard>
-          <ModeCard name={name} mode="manual" checked={mode === 'manual'} onPick={() => setMode('manual')} title={tr('Let me choose')}>
-            <span className="block text-[12px] leading-snug text-fog-300">
-              {tr('Fix the safe things only (retries, short chapters, gaps), and decide the rest card by card.')}
             </span>
           </ModeCard>
         </fieldset>
@@ -212,12 +215,12 @@ function RunView({ af, run, onClose }: { af: AutofixApi | null; run: AutofixRun 
       }>
       <div className="pb-3" data-fix-view="run" data-fix-run={run?.status ?? 'starting'}>
         {!run ? (
-          <p className="flex items-center gap-2 py-2 text-sm text-fog-300">
+          <p role="status" className="flex items-center gap-2 py-2 text-sm text-fog-300">
             <ProgressRing size={14} progress="spin" />{tr('Starting…')}
           </p>
         ) : (
           <>
-            <p className="text-sm font-medium text-fog-50" data-fix-phase={run.phase ?? ''}>{autofixPhaseLabel(run.phase) || tr('Working…')}</p>
+            <p role="status" className="text-sm font-medium text-fog-50" data-fix-phase={run.phase ?? ''}>{autofixPhaseLabel(run.phase) || tr('Working…')}</p>
             {/* The bar fills from the start edge, so from the right in Arabic (--start, app/globals.css), and moves without
                 easing under Reduce effects. */}
             <div className="mt-3 h-1.5 overflow-hidden rounded-[3px] bg-ink-700" role="progressbar" aria-valuemin={0} aria-valuemax={100}
@@ -240,7 +243,7 @@ function RunView({ af, run, onClose }: { af: AutofixApi | null; run: AutofixRun 
               </p>
             )}
             {stopping && (
-              <p className="mt-3 text-[12px] leading-snug text-fog-400">
+              <p role="status" className="mt-3 text-[12px] leading-snug text-fog-300">
                 {tr('It stops at the next safe point, never in the middle of a merge, a delete or a renumbering.')}
               </p>
             )}
@@ -252,13 +255,15 @@ function RunView({ af, run, onClose }: { af: AutofixApi | null; run: AutofixRun 
 }
 
 /** A Needs-you item's one key: its page, its card here, or Admin → Settings. */
-function NeedsKey({ k, onShowCheck }: { k: NeedsYouKey | null; onShowCheck: (check: string) => void }) {
+function NeedsKey({ k, about, onShowCheck }: { k: NeedsYouKey | null; about: string; onShowCheck: (check: string) => void }) {
   if (!k) return null;
-  if (k.kind === 'card') return <button type="button" onClick={() => onShowCheck(k.check)} className="btn-key shrink-0" data-fix-key="health">{k.label}</button>;
+  // Several rows can carry the same key ("Open"), so each is named for what it is about; the visible word leads the name.
+  const label = `${k.label}: ${about}`;
+  if (k.kind === 'card') return <button type="button" onClick={() => onShowCheck(k.check)} aria-label={label} className="btn-key shrink-0" data-fix-key="health">{k.label}</button>;
   // Another of the console's tabs is a whole page load: it reads its tab from the address once (lib/useTabParam.ts).
-  if (k.external) return <a href={k.href} target="_blank" rel="noopener noreferrer" className="btn-key shrink-0" data-fix-key="open">{k.label}</a>;
-  if (k.page) return <a href={k.href} className="btn-key shrink-0" data-fix-key={k.href.includes('tab=Settings') ? 'settings' : 'open'}>{k.label}</a>;
-  return <Link href={k.href} className="btn-key shrink-0" data-fix-key="open">{k.label}</Link>;
+  if (k.external) return <a href={k.href} target="_blank" rel="noopener noreferrer" aria-label={label} className="btn-key shrink-0" data-fix-key="open">{k.label}</a>;
+  if (k.page) return <a href={k.href} aria-label={label} className="btn-key shrink-0" data-fix-key={k.href.includes('tab=Settings') ? 'settings' : 'open'}>{k.label}</a>;
+  return <Link href={k.href} aria-label={label} className="btn-key shrink-0" data-fix-key="open">{k.label}</Link>;
 }
 
 /** A line of what it did, and under Details what it named. */
@@ -271,7 +276,7 @@ function DoneRow({ d, items }: { d: DoneLine; items?: boolean }) {
       </p>
       {items && d.items.length > 0 && (
         <ul className="ms-6 mt-1 space-y-0.5">
-          {d.items.map((it, i) => <li key={i} className="break-words text-[11px] leading-relaxed text-fog-400">{it}</li>)}
+          {d.items.map((it, i) => <li key={i} className="break-words text-xs leading-relaxed text-fog-400">{it}</li>)}
         </ul>
       )}
     </li>
@@ -306,7 +311,7 @@ function EndView({ af, run, onClose, onShowCheck }: {
     <Sheet title={tr('Fix everything')} onClose={onClose} overBottomNav wrapTitle
       footer={
         <div className="flex flex-wrap items-center justify-end gap-2 pb-1">
-          {refusal && <p role="status" className="me-auto min-w-0 flex-1 basis-48 text-[11px] leading-snug text-amber-300/90" data-fix-busy>{refusal}</p>}
+          {refusal && <p role="status" className="me-auto min-w-0 flex-1 basis-48 text-xs leading-snug text-amber-300" data-fix-busy>{refusal}</p>}
           {/* Only while something a run could still change is left: never after all green, never for Needs you alone. */}
           {again && (
             <button type="button" onClick={() => { void af?.start(); }} disabled={slot?.phase === 'starting'} className="btn-key" data-fix-again>
@@ -334,13 +339,13 @@ function EndView({ af, run, onClose, onShowCheck }: {
         )}
         {needs.length > 0 && (
           <section className="mt-5" aria-label={tr('Needs you')}>
-            <h3 className="text-[11px] font-semibold uppercase tracking-wide text-fog-500">{tr('Needs you')}</h3>
+            <h3 className="text-xs font-semibold uppercase tracking-wide text-fog-500">{tr('Needs you')}</h3>
             <ul className="mt-1.5 divide-y divide-ink-800/70 rounded-xl border border-ink-700/60 bg-ink-900/40">
               {needs.map((nd, i) => (
                 <li key={`${nd.check}:${i}`} className="flex min-w-0 items-center gap-3 px-3 py-2.5" data-fix-needs={nd.check}>
                   <StatusGlyph tone="warn" size={11} />
                   <p className="min-w-0 flex-1 break-words text-[13px] leading-snug text-fog-100">{nd.text}</p>
-                  <NeedsKey k={nd.key} onShowCheck={onShowCheck} />
+                  <NeedsKey k={nd.key} about={nd.text} onShowCheck={onShowCheck} />
                 </li>
               ))}
             </ul>
@@ -348,7 +353,7 @@ function EndView({ af, run, onClose, onShowCheck }: {
         )}
         {clears.length > 0 && (
           <section className="mt-5" aria-label={tr('Clears by itself')}>
-            <h3 className="text-[11px] font-semibold uppercase tracking-wide text-fog-500">{tr('Clears by itself')}</h3>
+            <h3 className="text-xs font-semibold uppercase tracking-wide text-fog-500">{tr('Clears by itself')}</h3>
             <ul className="mt-1.5 space-y-1">
               {clears.map((c, i) => (
                 <li key={i} className="flex min-w-0 items-start gap-2 text-[12px] leading-snug text-fog-500" data-fix-clears>
@@ -370,7 +375,7 @@ function EndView({ af, run, onClose, onShowCheck }: {
               {log.length > 0 && (
                 <ol className={`${named.length ? 'mt-3' : ''} max-h-56 space-y-1 overflow-y-auto rounded-xl border border-ink-700/60 bg-ink-900/40 px-3 py-2`}
                   data-lenis-prevent data-fix-log>
-                  {log.map((l, i) => <li key={i} className="text-[11px] leading-relaxed text-fog-400">{l}</li>)}
+                  {log.map((l, i) => <li key={i} className="text-xs leading-relaxed text-fog-400">{l}</li>)}
                 </ol>
               )}
             </Disclosure>
@@ -385,11 +390,11 @@ function EndView({ af, run, onClose, onShowCheck }: {
 export function LastFixLine() {
   const line = lastFixLine(useAutofix()?.status);
   if (!line) return null;
-  return <p className="full px-1 text-[11px] text-fog-500" data-fix-last>{line}</p>;
+  return <p className="full px-1 text-xs text-fog-500" data-fix-last>{line}</p>;
 }
 
 /**
- * Let me choose's safe repair, once this page pressed it: what it is doing until the live strip shows the run, then
+ * Safe repair, once this page pressed it: what it is doing until the live strip shows the run, then
  * what it did -- the line Fix all issues kept, which stays until the next press. Nothing before a press: the last one's
  * outcome is under Recent repairs.
  */
@@ -405,7 +410,7 @@ export function SafeRepairLine({ checks }: { checks: HealthCheck[] }) {
   if (state.kind === 'idle' || (state.kind === 'working' && run)) return null;
   return (
     <div className="full px-1" data-fix-safe-line>
-      <p className="text-[11px] text-fog-500">{tr('Safe repair')}</p>
+      <p className="text-xs text-fog-500">{tr('Safe repair')}</p>
       <ActionStatus state={state} />
     </div>
   );

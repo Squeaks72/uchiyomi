@@ -122,7 +122,7 @@ function IdentitySection({ config, ready }: { config: AuthConfig | undefined; re
           {user?.username && <p className="truncate text-xs text-fog-500">@{user.username}</p>}
         </div>
         {isAdmin && (
-          <span className="ms-auto shrink-0 rounded bg-accent/20 px-1.5 py-0.5 text-[10px] font-semibold text-accent">{tr('Admin')}</span>
+          <span className="ms-auto shrink-0 rounded bg-accent/20 px-1.5 py-0.5 text-xs font-semibold text-accent">{tr('Admin')}</span>
         )}
       </div>
 
@@ -245,7 +245,7 @@ function TwoFactorSection() {
         <form id={boxId} onSubmit={(e) => { e.preventDefault(); if (code.trim().length >= 6 && enPw) void enableTotp(); }} className="space-y-3 py-3 last:pb-0">
           <p className="text-sm text-fog-300">{tr('Scan with Google Authenticator, Authy, 1Password, etc.')}</p>
           {setup.qr && /* eslint-disable-next-line @next/next/no-img-element */ <img src={setup.qr} alt={tr('QR code')} className="mx-auto h-44 w-44 rounded-lg bg-white p-1" />}
-          <p className="break-all text-center font-mono text-[11px] text-fog-500">{tr('or enter key: {key}', { key: setup.secret })}</p>
+          <p className="break-all text-center font-mono text-xs text-fog-500">{tr('or enter key: {key}', { key: setup.secret })}</p>
           <label htmlFor={enPwId} className="sr-only">{tr('Current password')}</label>
           <input id={enPwId} type="password" autoComplete="current-password" value={enPw} onChange={(e) => setEnPw(e.target.value)}
             placeholder={tr('Current password')} className="field" />
@@ -354,7 +354,7 @@ function SessionsSection() {
         <Row key={s.id}
           label={<>
             {shownDeviceName(s.device_name) || tr('Device')}
-            {s.current && <span className="ms-2 rounded bg-accent/20 px-1.5 py-0.5 text-[10px] font-semibold text-accent">{tr('This device')}</span>}
+            {s.current && <span className="ms-2 rounded bg-accent/20 px-1.5 py-0.5 text-xs font-semibold text-accent">{tr('This device')}</span>}
           </>}
           help={`${s.ip || tr('unknown ip')} · ${tr('active {when}', { when: relativeTime(s.last_seen) })}`}>
           {!s.current && (

@@ -81,6 +81,19 @@ async function seed() {
   await persistScan();
 }
 
+/**
+ * Files a series into an 18+ library. Since the fork's "judged by its library alone" (lib/visibility.ts browsable()),
+ * a series' own age_rating no longer decides the 18+ hide for a series in the library -- its library's rating does --
+ * so the hide is exercised the way the server applies it. Returns the library it was in, to put it back.
+ */
+async function intoAdultLibrary(seriesId: string): Promise<string> {
+  await q(`INSERT INTO libraries (id, name, path, age_rating) VALUES ('lib_rs_adult', 'Rescan adult', 'lib_rs_adult', 18)
+           ON CONFLICT (id) DO UPDATE SET age_rating = 18`);
+  const [{ library_id }] = await q(`SELECT library_id FROM lib_series WHERE id = $1`, [seriesId]);
+  await q(`UPDATE lib_series SET library_id = 'lib_rs_adult' WHERE id = $1`, [seriesId]);
+  return library_id;
+}
+
 async function wipe() {
   // The whole tables, as verifyFiles.int.test.ts does: the suite runs with --test-concurrency=1.
   await q(`DELETE FROM read_progress`).catch(() => {});
@@ -296,7 +309,7 @@ test('the preview answers started, its progress and plan are on the status route
   // preview in the run route: the answer carries no `started`.
   await seed();
   await rm(join(ROOT, SRC, 'Gone'), { recursive: true });
-  await q(`UPDATE lib_series SET age_rating = 18 WHERE folder = $1`, [`${SRC}/Gone`]);
+  await intoAdultLibrary(await seriesOf(`${SRC}/Gone`));
   const run = await app.inject({ method: 'POST', url: '/api/admin/tasks/rescan/run', headers: { authorization: adminTok } });
   assert.equal(run.statusCode, 200, run.body);
   assert.deepEqual(run.json(), { ok: true, started: true });
@@ -881,14 +894,14 @@ test('the Zagor case: two folders moved into one are offered as merges, and the 
   assert.deepEqual(plan.emptiedList.map((e: any) => [e.title, e.into?.title]).sort(), [['Zagor 1-2', 'Zagor'], ['Zagor 3-4', 'Zagor']],
     'a series with nothing left does not say where its files went');
   assert.equal(plan.gone, 0, 'a moved chapter was planned as gone');
-  // An admin who hides 18+ is told how many, never which: Zagor rated 18 is named neither as a merge nor as where the
+  // An admin who hides 18+ is told how many, never which: Zagor in an 18+ library is named neither as a merge nor as where the
   // files went (routes/rescan.ts listable, for both series). Reintroduce by filtering merges on the series alone: the
   // merges are offered.
-  await q(`UPDATE lib_series SET age_rating = 18 WHERE id = $1`, [zagorId]);
+  const zagorLib = await intoAdultLibrary(zagorId);
   const hiding = (await call('GET', '/api/admin/tasks/rescan/status')).json().plan;
   assert.deepEqual([hiding.merges, hiding.mergesTotal], [[], 2], 'a merge into an 18+ series was offered to an admin who hides 18+');
   assert.ok(hiding.emptiedList.length === 2 && hiding.emptiedList.every((e: any) => !e.into), 'an 18+ series was named as where files went');
-  await q(`UPDATE lib_series SET age_rating = NULL WHERE id = $1`, [zagorId]);
+  await q(`UPDATE lib_series SET library_id = $2 WHERE id = $1`, [zagorId, zagorLib]);
 
   const started = (await call('POST', '/api/admin/tasks/rescan/apply', { plan: plan.id, merge: [s1] })).json();
   assert.deepEqual(started, { ok: true, started: true });

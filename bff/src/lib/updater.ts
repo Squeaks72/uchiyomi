@@ -11,9 +11,11 @@ import { noteChapterFailure } from './chapterFailures';
 import { budgetFor } from './sources/budget';
 import { notifyNewChapter } from './push';
 import { sendDigest, type Landed as DigestSeries } from './notify';
+import { mergeLanded, queueForDigest, takeSweepLedger } from './notify/held';
+import { checkCompletions } from './volumes';
 import { visibleToAll } from './visibility';
 import { runtime } from './runtime';
-import { chooseReleases, copiesOf, releaseOrder } from './releases';
+import { chooseReleases, copiesOf, notifiableOf, releaseOrder } from './releases';
 import { effectivePrefsFor, readSeriesPrefs } from './scanlatorPrefs';
 import { automaticChapterAllowedFor, automaticCopiesFor, copyToChapter, listingRows, replaceListing, seriesFollowsSource, type ListingCopy } from './seriesListing';
 import { heldBooks } from './chapterCleanup';
@@ -148,6 +150,10 @@ export interface UpdateResult {
   /** Of `added`, how many were saved with placeholder pages (`Landed.missing`; lib/partial.ts). */
   partial: number;
   landed: Landed[];
+  /** Of `added`, how many the series' notification setting lets be announced (all, unless it only wants preferred groups). */
+  notifiable?: number;
+  /** The chapter numbers behind `notifiable`, for the per-account next-up filter. */
+  notifiableNumbers?: number[];
   capped?: number;
   folder?: string;
   /** The chosen copy per number, ascending: what setBookDates is stamped from after the scan. */
@@ -549,7 +555,7 @@ async function visitSeries(seriesId: string, maxNew: number, opts: UpdateOpts): 
   // explicit source order still wins (rankSources puts it first), and the fallback helper then takes the number from
   // another source anyway, the stale one being in `refusing`.
   const followOrder = [...followed.filter((f) => !stale.has(f.source)), ...followed.filter((f) => stale.has(f.source))].map((f) => f.source);
-  const chooseOpts = { sourceRank: rankSources(priority, followOrder), ...language };
+  const chooseOpts = { sourceRank: rankSources(priority, followOrder, s.source_id && !stale.has(s.source_id) ? s.source_id : null), ...language };
   // Chapter parts that sources number or split differently (lib/partAlias.ts): another site's N.1 / N.6 for the N /
   // N.5 on disk is renumbered onto them (R1), and another site's split of a chapter already here (R2), or of a new one
   // whose first-ranked source splits it another way (R3), is `covered` --
@@ -919,13 +925,20 @@ async function visitSeries(seriesId: string, maxNew: number, opts: UpdateOpts): 
   if (!added && !posting && refusing.size && followed.every((f) => refusing.has(f.source))) {
     await requestScout(seriesId, 'stuck', { ifBehind: true });
   }
-  if (added) notifyNewChapter(seriesId, s.title, added, landed.map((c) => c.number)).catch(() => {});
+  // The news, which can be pickier than the fetch: a series set to "notify only for a preferred group" still downloads
+  // every chapter, but tells nobody about those from other groups (notifiableCount, lib/releases.ts).
+  const tell = notifiableOf(landed, prefs.priority, s.scanlator_prefs?.notifyOnlyPreferred === true,
+    Array.isArray(s.scanlator_prefs?.notifySources) ? s.scanlator_prefs.notifySources : []);
+  const notifiable = tell.length;
+  // `numbers`: so an account that asked to hear only about its next-up chapter can be told apart (lib/nextUp.ts, per account).
+  const notifiableNumbers = tell.map((c) => Number(c.number));
+  if (notifiable) notifyNewChapter(seriesId, s.title, notifiable, notifiableNumbers).catch(() => {});
   // backfill release dates onto already-scanned books; freshly downloaded ones are stamped after the sweep's scan
   await setBookDates(s.folder, releases).catch(() => {});
   // Provenance goes only onto what LANDED, never onto the whole listing: the chosen copy for a number can
   // change between runs, and the file on disk does not change with it.
   await setBookMeta(s.folder, landed).catch(() => {});
-  return { title: s.title, added, available: releases.length, outcome: paused ? 'paused' : 'ok', failed, waiting, switched, partial, landed, capped, folder: s.folder, chapters: releases, diskFull, asked: true, ...(newest ? { newest } : {}), ...(renumber ? { renumber } : {}) };
+  return { title: s.title, added, available: releases.length, outcome: paused ? 'paused' : 'ok', failed, waiting, switched, partial, landed, notifiable, notifiableNumbers, capped, folder: s.folder, chapters: releases, diskFull, asked: true, ...(newest ? { newest } : {}), ...(renumber ? { renumber } : {}) };
 }
 
 /**
@@ -1109,7 +1122,9 @@ export async function runUpdateAll(opts: {
     outcomes[r.outcome] = (outcomes[r.outcome] ?? 0) + 1;
     if (r.added && r.folder && r.chapters?.length) dated.push({ id, folder: r.folder, chapters: r.chapters, landed: r.landed });
     // The throw fallback above has `added: 0` and no title, so it can never reach the digest.
-    if (r.added && (r as { title?: string }).title) newChapters.push({ id, title: (r as { title: string }).title, added: r.added, numbers: r.landed.map((c) => c.number) });
+    // `notifiable`: what the series' notification setting lets through (all of `added` unless it is picky about groups).
+    const tellable = (r as { notifiable?: number }).notifiable ?? r.added;
+    if (r.added && tellable && (r as { title?: string }).title) newChapters.push({ id, title: (r as { title: string }).title, added: tellable, numbers: (r as { notifiableNumbers?: number[] }).notifiableNumbers });
     if (card) { card.done = visited; card.fetched = added; card.failed = chapterFailures; }
     if (r.diskFull) { stopped = 'disk'; return; }
     if (r.outcome === 'blocked') {
@@ -1382,9 +1397,11 @@ export function runSweep(
     /**
      * The finishing sweep (lib/finishDownloads.ts, server.ts): the behind series alone, every quarter of an hour. It is
      * not "the last sweep": it neither moves `updater_last_run` (the full sweep's interval, which a restart resumes) nor
-     * replaces the panel's last result, and it sends no digest -- a back catalogue arriving ten chapters at a time is
-     * not news every fifteen minutes; the full sweep's digest is. Reintroduce by persisting it: "the finishing sweep
-     * leaves the full sweep's clock alone" in finishDownloads.int.test.ts sees updater_last_run move.
+     * replaces the panel's last result, and it sends no digest of its own -- a back catalogue arriving ten chapters at a
+     * time is not news every fifteen minutes. Its chapters are KEPT for the next one (2026-12-02, lib/notify/held.ts
+     * queueForDigest): before, it returned before the digest and they never reached a target or a reader's email at all.
+     * Reintroduce by persisting it: "the finishing sweep leaves the full sweep's clock alone" in finishDownloads.int.test.ts
+     * sees updater_last_run move.
      */
     finishing?: boolean;
   },
@@ -1414,6 +1431,9 @@ export function runSweep(
         // The finishing sweep's own line, and nothing else: the full sweep's clock, result and digest are its own.
         log.info(`updater (finishing downloads): +${r.added} chapters, visited ${r.visited} of ${r.series} behind series`
           + `${r.stopped ? ` (stopped: ${r.stopped})` : ''}${r.failed ? `, ${r.failed} did not answer` : ''}`);
+        // Its chapters wait for the next digest (the full sweep's, or the catch-up's after LEDGER_MAX_AGE_MS): their push
+        // went out as each series landed, so this is only the targets' and readers' email part -- nothing is told twice.
+        await queueForDigest(r.newChapters ?? []).catch(() => {});
         return r;
       }
       runtime.lastUpdate = Date.now();
@@ -1452,7 +1472,12 @@ export function runSweep(
       // after it has finished, and nothing when nothing landed. Not awaited -- a Home Assistant that takes
       // ten seconds and a retry to answer must not hold `runtime.updating` for the next tick -- and it never
       // throws. A per-series "check now" does not come through here, so it sends nothing.
-      void sendDigest(r.newChapters ?? []).catch(() => {});
+      // 2026-12-02: with the finishing sweeps' chapters since the last digest (lib/notify/held.ts), taken (deleted) here so
+      // they are told once.
+      void takeSweepLedger().catch(() => [] as DigestSeries[])
+        .then((pending) => sendDigest(mergeLanded([...pending, ...(r.newChapters ?? [])]))).catch(() => {});
+      // Fork: a volume or arc the sweep's chapters completed (lib/volumes) -- after the scan, so they are held.
+      void checkCompletions((r.newChapters ?? []).map((x) => x.id));
       return r;
     } catch (e) {
       // The rule the backup path already follows: the panel must not keep showing the last good run as if it

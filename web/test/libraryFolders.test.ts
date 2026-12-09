@@ -125,14 +125,14 @@ test('the dialog keeps a list of folders, sends `paths`, and the browser\'s rows
   const dialog = slice(admin, 'function LibraryDialog(', 'function LibrariesSection(');
   assert.match(dialog, /const folders = addFolder\(paths, typed\);/, 'Save forgets a folder typed and not added');
   // Reintroduce `path: path.trim()` in either request: "the create does not send paths" / "the edit does not".
-  assert.match(dialog, /json: \{ name: name\.trim\(\), paths: folders, ageRating, anilistLookup, readerPrefs: readerPrefs\(\) \}/, 'the create does not send paths or the AniList preference');
+  assert.match(dialog, /json: \{ name: name\.trim\(\), paths: folders, ageRating, anilistLookup, defaultVisible, readerPrefs: readerPrefs\(\)(?:, kind: kind \|\| null(?:, autoGenres: kind === 'genre' \? genreList\(\) : null)?)? \}/, 'the create does not send paths or the AniList preference');
   assert.match(dialog, /if \(!isLib && !unchanged\) body\.paths = folders;/, 'the edit does not send paths');
   assert.match(dialog, /const \[anilistLookup, setAniListLookup\] = useState\(editing\?\.anilist_lookup \?\? true\);/,
     'a new or older library does not keep the compatible AniList-on default');
-  assert.match(dialog, /const body: Record<string, unknown> = \{ name: name\.trim\(\), ageRating, anilistLookup, readerPrefs: readerPrefs\(\) \};/,
+  assert.match(dialog, /const body: Record<string, unknown> = \{ name: name\.trim\(\), ageRating, anilistLookup, defaultVisible, readerPrefs: readerPrefs\(\)(?:, kind: kind \|\| null(?:, autoGenres: kind === 'genre' \? genreList\(\) : null)?)? \};/,
     'an edited library does not save the AniList preference');
   assert.match(dialog, /data-library-anilist-lookup/, 'the dialog has no AniList privacy control');
-  assert.match(dialog, /automatic lookups do not send this library's titles to AniList[\s\S]*manual AniList actions can still connect/,
+  assert.match(dialog, /automatic lookups do not send this library's titles to AniList, Kitsu or MangaUpdates[\s\S]*manual actions can still connect/,
     'the control does not explain its privacy boundary and manual exception');
   assert.match(dialog, /<FolderPicker chosen=\{paths\} held=\{held\} onToggle=\{toggle\} \/>/);
   assert.match(dialog, /setPaths\(\(cur\) => toggleFolder\(cur, p\)\)/, 'a tick does not toggle the list');
@@ -142,8 +142,10 @@ test('the dialog keeps a list of folders, sends `paths`, and the browser\'s rows
   // Folder names in <bdi>, a typed one dir="auto": an Arabic page keeps "Aqua Manga (EN)" whole.
   assert.match(dialog, /<bdi>\{p\}<\/bdi>/);
   assert.match(dialog, /dir="auto"/);
-  // One filled key: Save.
-  assert.equal(dialog.match(/btn-key-primary/g)?.length, 1, 'the dialog has more or fewer than one filled key');
+  // One filled key: Save. The "Move the series first?" prompt below it in the file is a dialog of its own, whose one filled key moves with
+  // its step (Preview, then Move, then Save and close -- never two at once), so it is counted apart.
+  const own = dialog.slice(0, dialog.indexOf('function RemovedFoldersPrompt(') >= 0 ? dialog.indexOf('function RemovedFoldersPrompt(') : dialog.length);
+  assert.equal(own.match(/btn-key-primary/g)?.length, 1, 'the dialog has more or fewer than one filled key');
 });
 
 test('every manual AniList surface states that it can cross an automatic opt-out', () => {
@@ -159,12 +161,12 @@ test('a library card and Move to library say the first folder and "+{n} more"', 
   // Reintroduce `{l.path || tr('everything not in another library')}` on the card: "the card shows one folder" fails.
   const admin = code(read('app/admin/page.tsx'));
   const section = slice(admin, 'function LibrariesSection(', 'function LibraryAccessDialog(');
-  assert.match(section, /<LibraryFolders paths=\{foldersOf\(l\)\} className="text-\[11px\] text-fog-500" \/>/, 'the card shows one folder');
+  assert.match(section, /<LibraryFolders paths=\{foldersOf\(l\)\} className="text-xs text-fog-500" \/>/, 'the card shows one folder');
   // The suggested folders still open the dialog on that folder, and named after it.
   assert.match(section, /onClick=\{\(\) => openNew\(\{ name: c\.path\.split\('\/'\)\.pop\(\) \|\| c\.path, paths: \[c\.path\] \}\)\}/, 'a suggested folder no longer opens the dialog on itself');
   const line = code(read('components/LibraryFolders.tsx'));
   assert.match(line, /const more = moreFoldersText\(paths\);/);
   assert.match(line, /<bdi className="min-w-0 truncate font-mono">\{paths\[0\]\}<\/bdi>\s*\{more && <span className="shrink-0/, 'the count can be truncated away by a long first folder');
   const library = code(read('components/MoveToLibrary.tsx'));
-  assert.match(library, /<LibraryFolders paths=\{foldersOf\(l\)\} className="text-\[11px\] text-fog-500" \/>/, 'Move to library shows one folder');
+  assert.match(library, /<LibraryFolders paths=\{foldersOf\(l\)\} className="text-xs text-fog-500" \/>/, 'Move to library shows one folder');
 });

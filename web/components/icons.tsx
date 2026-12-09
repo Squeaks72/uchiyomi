@@ -1,7 +1,11 @@
 import { SVGProps } from 'react';
 
 type P = SVGProps<SVGSVGElement>;
+// Decorative by default: an icon is drawn beside (or inside a button named by) real text, so a screen reader
+// should skip it. A caller that draws an icon ALONE passes its own `aria-label` and `role="img"`.
 const base = (p: P) => ({
+  'aria-hidden': true as const,
+  focusable: false as const,
   width: 24,
   height: 24,
   viewBox: '0 0 24 24',
@@ -77,6 +81,9 @@ export const IcChevronRight = (p: P) => (
 export const IcPlay = (p: P) => (
   <svg {...base(p)} fill="currentColor" stroke="none"><path d="M7 4.5v15l13-7.5L7 4.5Z" /></svg>
 );
+export const IcPause = (p: P) => (
+  <svg {...base(p)} fill="currentColor" stroke="none"><rect x="6" y="4.5" width="4" height="15" rx="1" /><rect x="14" y="4.5" width="4" height="15" rx="1" /></svg>
+);
 export const IcSettings = (p: P) => (
   <svg {...base(p)}><circle cx="12" cy="12" r="3.2" /><path d="M19.4 13.5a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-2.9 1.2v.2a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-2.9-1.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0-1.2-2.9H2a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.3-2.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3 1.7 1.7 0 0 0 1-1.5V2a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 2.9 1.2l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9 1.7 1.7 0 0 0 1.5 1H22a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z" /></svg>
 );
@@ -107,6 +114,9 @@ export const IcBookmark = (p: P) => (
 );
 export const IcSparkle = (p: P) => (
   <svg {...base(p)}><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3Z" /></svg>
+);
+export const IcShuffle = (p: P) => (
+  <svg {...base(p)}><path d="M3 7h4c4 0 6 10 10 10h4M3 17h4c1.5 0 2.6-1.2 3.6-2.8M13.4 9.8C14.4 8.2 15.5 7 17 7h4M18 4l3 3-3 3M18 14l3 3-3 3" /></svg>
 );
 export const IcBell = (p: P) => (
   <svg {...base(p)}><path d="M6 9a6 6 0 1 1 12 0c0 3.6 1.4 5.3 1.4 5.3H4.6S6 12.6 6 9Z" /><path d="M10.2 19a1.8 1.8 0 0 0 3.6 0" /></svg>

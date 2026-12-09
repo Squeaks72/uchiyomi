@@ -5,13 +5,11 @@
 // sort chips keep that shape), so web/test/noPills.test.ts scans this whole file.
 import Link from 'next/link';
 import type { MouseEvent, ReactNode } from 'react';
-import { motion, useReducedMotion } from 'framer-motion';
-import { useReduceEffects } from '@/lib/effects';
 import { t as tr } from '@/lib/i18n';
 import type { SeriesActionGroup, SeriesActionId } from '@/lib/seriesActions';
 import type { MenuItem } from './ContextMenu';
 import { Sheet } from './ui';
-import { IcUpload, IcCheck, IcHeart, IcHourglass, IcMoments, IcMore, IcPencil, IcRefresh, IcTrash } from './icons';
+import { IcUpload, IcCheck, IcHourglass, IcMoments, IcMore, IcPencil, IcRefresh, IcTrash } from './icons';
 
 type Glyph = { size?: number; className?: string };
 /** The icons' own stroke style (components/icons.tsx `base`), for the few glyphs only this page draws. */
@@ -48,6 +46,7 @@ export function ActionIcon({ id, size = 16 }: { id: SeriesActionId; size?: numbe
     case 'openTab': return <IcExternal size={size} />;
     case 'edit': return <IcPencil {...p} />;
     case 'cover': return <IcCover size={size} />;
+    case 'panels': return <IcFindMissing size={size} />;
     case 'newBanner': return <IcBanner size={size} />;
     case 'rename': return <IcFolder size={size} />;
     case 'move': return <IcMove size={size} />;
@@ -60,7 +59,7 @@ export function ActionIcon({ id, size = 16 }: { id: SeriesActionId; size?: numbe
  * width is the grid cell's, never `w-full`: the browser walks find the supply line as the visible
  * `button[aria-haspopup="dialog"].w-full`, and from lg up this row comes before it on the page.
  */
-const KEY = 'btn-key h-auto min-h-[3.75rem] min-w-0 flex-col gap-1 px-1 py-2 text-[11px] leading-tight';
+const KEY = 'btn-key h-auto min-h-[3.75rem] min-w-0 flex-col gap-1 px-1 py-2 text-xs leading-tight';
 /** The same key in the phone's bar: the icon alone, its word for screen readers. */
 const SMALL = 'btn-key h-11 w-11 px-0';
 
@@ -108,32 +107,6 @@ export function SeriesKey({ icon, label, name, title, onClick, disabled, compact
 }
 
 /**
- * Favourite: a toggle (`aria-pressed`), its word the same either way, the heart filled and pink when on. Turning it on
- * pops the heart -- a spring from small, once -- unless Reduce effects or the system's reduced motion asks for
- * stillness. `pops` counts the times it was turned on in this visit: a new count is a new heart that springs in, and a
- * series that opens as a favourite (0) draws its heart still.
- */
-export function FavouriteKey({ on, pops, onToggle, compact }: { on: boolean; pops: number; onToggle: () => void; compact?: boolean }) {
-  // Both hooks on every render and in this order: `a() || b()` would skip the second whenever the first is true.
-  const plain = useReduceEffects();
-  const still = useReducedMotion();
-  const reduced = plain || !!still;
-  const heart = (
-    <motion.span key={pops} aria-hidden className={`grid place-items-center ${on ? 'text-pink-400' : ''}`}
-      initial={reduced || pops === 0 ? false : { scale: 0.45 }}
-      animate={{ scale: 1 }}
-      transition={reduced ? { duration: 0 } : { type: 'spring', stiffness: 600, damping: 13, mass: 0.6 }}>
-      <IcHeart width={20} height={20} fill={on ? 'currentColor' : 'none'} />
-    </motion.span>
-  );
-  const tone = on ? 'border-pink-400/45 bg-pink-500/10 text-pink-200 hover:border-pink-300/70 hover:text-pink-100' : '';
-  return (
-    <SeriesKey icon={heart} label={tr('Favourite')} onClick={onToggle} compact={compact} className={tone}
-      attrs={{ 'aria-pressed': on, 'data-favourite': on ? 'on' : 'off' }} />
-  );
-}
-
-/**
  * More: a menu from lg up, a sheet below (the page decides, it knows the width). `data-series-more` is what a browser
  * walk presses it by (web/test/e2e/seriesMore.mjs), in any language.
  */
@@ -156,6 +129,7 @@ export function moreMenuItems(groups: SeriesActionGroup[], onPick: (id: SeriesAc
     divider: it.danger && i > 0 ? true : undefined,
     disabled: it.disabled,
     hook: it.hook,
+    title: it.why,
     onSelect: () => onPick(it.id),
   })));
 }
@@ -180,7 +154,7 @@ export function SeriesMoreSheet({ title, groups, notesHref, onPick, onClose }: {
       <div data-series-more-sheet className="space-y-4 pb-2">
         {groups.map((g) => (
           <section key={g.id} aria-label={g.heading}>
-            <h3 className="mb-1.5 px-1 text-[11px] font-medium text-fog-500">{g.heading}</h3>
+            <h3 className="mb-1.5 px-1 text-xs font-medium text-fog-500">{g.heading}</h3>
             <div className="overflow-hidden rounded-2xl border border-ink-700/70 bg-ink-900/60">
               {g.items.map((it, i) => {
                 const row = `flex w-full items-center gap-3 px-3.5 py-3 text-start text-sm transition-colors hover:bg-ink-800/70 disabled:opacity-40 ${
@@ -197,7 +171,7 @@ export function SeriesMoreSheet({ title, groups, notesHref, onPick, onClose }: {
                   </Link>
                 ) : (
                   <button key={it.id} type="button" disabled={it.disabled} onClick={() => onPick(it.id)} className={row} {...hooks(it.hook)}>
-                    {icon}<span className="min-w-0 flex-1">{it.label}</span>
+                    {icon}<span className="min-w-0 flex-1">{it.label}{it.why && <span data-archive-why className="mt-0.5 block text-xs text-fog-500">{it.why}</span>}</span>
                   </button>
                 );
               })}

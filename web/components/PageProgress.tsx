@@ -21,7 +21,7 @@ export function PageProgress({ entries, job, className = '' }: { entries: readon
       <div className="h-1 overflow-hidden rounded-full bg-ink-800" role="progressbar" aria-valuemin={0} aria-valuemax={line.total} aria-valuenow={line.done} aria-label={words}>
         <div className={`h-full rounded-full bg-accent ${plain ? '' : 'transition-[width] duration-700 ease-out'}`} style={{ width: `${Math.round(line.fraction * 100)}%` }} />
       </div>
-      <p className="mt-0.5 text-[11px] leading-snug tabular-nums text-fog-400">{words}</p>
+      <p className="mt-0.5 text-xs leading-snug tabular-nums text-fog-400">{words}</p>
     </div>
   );
 }

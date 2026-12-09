@@ -1,4 +1,5 @@
 'use client';
+import { openSurprise } from '@/components/SurpriseMe';
 import { Suspense, useCallback, useEffect, useMemo, useRef } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
 import { useSearchParams, useRouter } from 'next/navigation';
@@ -9,7 +10,7 @@ import { api, ApiError } from '@/lib/api';
 import { Page, Series } from '@/lib/types';
 import { SeriesRow, SeriesTile } from '@/components/cards';
 import { sortValue } from '@/lib/sortValue';
-import { IcSearch, IcPlus, IcImport, IcUpload } from '@/components/icons';
+import { IcSearch, IcImport, IcUpload } from '@/components/icons';
 import { PullToRefresh } from '@/components/PullToRefresh';
 import { triggerRefresh } from '@/lib/refresh';
 import { useToast } from '@/components/Toast';
@@ -17,6 +18,7 @@ import { Modal, ConfirmDialog, msgOf } from '@/components/ConfirmDialog';
 import { MoveToLibrary } from '@/components/MoveToLibrary';
 import { currentSelectionLibrary, moveSeriesToLibrary } from '@/lib/moveLibrary';
 import { refusalBody, requestFailure } from '@/lib/refusals';
+import { invalidateBrowsing } from '@/lib/browseKeys';
 import { useAuth, canDownload, canUploadManually } from '@/lib/auth';
 import { AdultToggle, useAdultFilterConfigured, useAdultShown, useLibraries } from '@/components/AdultToggle';
 import { LibraryFilters, NO_SOURCE, READ_STATES, STATUSES, useLibrarySources } from '@/components/LibraryFilters';
@@ -24,6 +26,8 @@ import { LibrarySortSheet, LibraryToolbar } from '@/components/LibraryToolbar';
 import { SORTS, dirLabel, naturalDir, sortDirOf, sortString, validDir, type SortDir } from '@/lib/librarySort';
 // v0.61.0: the condition tree moved to lib/libraryQuery.ts, where Save as list and the server's port of it read it too.
 import { conditionFrom, queryOfParams, suggestListName } from '@/lib/libraryQuery';
+// Which libraries are on the shelf: the ones visible by default, or the person's pick of several (lib/librarySelection.ts).
+import { ALL_LIBRARIES, defaultSelection, libraryFiltered, libraryParamFor, librarySelection } from '@/lib/librarySelection';
 import { SaveListKeys } from '@/components/SaveListDialog';
 import { gridClass, libraryLayoutOn, setLibraryLayout, type LibraryLayout } from '@/lib/libraryLayout';
 import { Sheet } from '@/components/ui';
@@ -77,9 +81,9 @@ function LibraryInner() {
   const read = params.get('read') || '';
   const status = params.get('status') || '';
   const genres = (params.get('genres') || '').split(',').filter(Boolean);
-  // Which library, or '' for all of them. This lists only what the viewer may open -- the endpoint filters
-  // by their grants -- so the tab row doubles as an honest answer to "what do I actually have access to".
-  const lib = params.get('lib') || '';
+  // Which libraries: the raw `lib` param -- absent for the libraries visible by default, `*` for every one, else a comma
+  // list (lib/librarySelection.ts). The selection it reads as is `libSel`, below, once the libraries are known.
+  const libParam = params.get('lib');
   const src = params.get('src') || '';
   const anysrc = params.get('anysrc') || '';
   // "Search your library" (v0.60.0): the toolbar's field, a title filter the server applies with everything else.
@@ -89,7 +93,7 @@ function LibraryInner() {
   const author = (params.get('author') || '').trim();
   const { data: libSources } = useLibrarySources();
   const sourceName = (id: string) => (id === NO_SOURCE ? tr('No source') : libSources?.sources.find((x) => x.id === id)?.name || id);
-  const { data: allLibs } = useLibraries();
+  const { data: allLibs, isError: librariesFailed } = useLibraries();
   // The 18+ filter can hide series by genre on an install with no 18+ library; the reveal must still render.
   const adultFilter = useAdultFilterConfigured();
   const adultOn = useAdultShown();
@@ -99,6 +103,18 @@ function LibraryInner() {
     () => (allLibs ?? []).filter((l) => adultOn || !l.adult),
     [allLibs, adultOn],
   );
+  // The libraries on the shelf, [] for every one. With no `lib` in the address they are the ones an admin marked visible
+  // by default (Admin -> Libraries); the rest show only once picked in the Library filter, several at a time. The
+  // defaults are known only once the list is: until then the grid waits (`enabled`, below) rather than showing every
+  // library for a moment, the hidden ones included.
+  const libsKnown = allLibs !== undefined || librariesFailed;
+  const libSel = useMemo(() => librarySelection(libParam, libs), [libParam, libs]);
+  const lib = libSel.join(',');
+  // The defaults are narrowing the shelf right now: the plain Library, with some library off by default.
+  const defaultsNarrow = !libraryFiltered(libParam) && libParam !== ALL_LIBRARIES && defaultSelection(libs).length > 0;
+  // The grid may ask: the libraries are known, or the address names them (a pick, or `*`) and the defaults do not matter.
+  const libsReady = libsKnown || libraryFiltered(libParam) || libParam === ALL_LIBRARIES;
+  const setLibs = (next: string[]) => setParam('lib', libraryParamFor(next, libs));
   const [sheet, setSheet] = useState(false);
   // The phone's Sort sheet (v0.60.0), the page's like the Filters sheet: from lg up the Sort key opens a menu instead.
   const [sortSheet, setSortSheet] = useState(false);
@@ -155,7 +171,9 @@ function LibraryInner() {
   // ⚠️ `lib` counts. It used to be left out because it lived in its own tab rail rather than in the sheet,
   // so selecting a library filtered the grid while the badge said nothing was filtered and the "· filtered"
   // hint stayed dark. Now that every way to narrow the shelf is in one panel, every one of them counts.
-  const activeCount = (read ? 1 : 0) + (status ? 1 : 0) + genres.length + (lib ? 1 : 0) + (src ? 1 : 0) + (anysrc ? 1 : 0);
+  // A library pick counts once per library picked; the defaults are the Library's starting point, not a filter
+  // (lib/librarySelection.ts libraryFiltered).
+  const activeCount = (read ? 1 : 0) + (status ? 1 : 0) + genres.length + (libraryFiltered(libParam) ? libSel.length : 0) + (src ? 1 : 0) + (anysrc ? 1 : 0);
   // The shelf is narrowed: a filter, a search or an author. The last two are not filters the panel holds, so they are
   // not in the Filters badge; but an empty grid under one is "nothing matches", never "your library is empty".
   const narrowed = activeCount > 0 || !!q || !!author;
@@ -200,17 +218,20 @@ function LibraryInner() {
     // v0.61.0: the smart list this shelf was opened from (its Edit filters) stays, so filters cleared and chosen again
     // can still Update it.
     if (params.get('list')) n.set('list', params.get('list')!);
+    // "Every library" is not a restriction: clearing never narrows the shelf back to the defaults.
+    if (libParam === ALL_LIBRARIES) n.set('lib', ALL_LIBRARIES);
     router.replace(`/library?${n.toString()}`);
   };
 
   const condition = useMemo(() => conditionFrom(read, status, genres, lib, src, anysrc, author), [read, status, genres.join(','), lib, src, anysrc, author]);
   // v0.61.0: the shelf on screen as a smart list's query -- the order in force included, the account's default too.
-  const shownQuery = useMemo(() => queryOfParams(params, { sort: active.key, dir }), [params, active.key, dir]);
+  // The libraries on screen, the defaults included, so a list saved from the plain Library holds what it showed.
+  const shownQuery = useMemo(() => queryOfParams(params, { sort: active.key, dir, lib: libSel }), [params, active.key, dir, lib]);
 
   const { data, fetchNextPage, hasNextPage, isFetchingNextPage, isFetchNextPageError, isLoading, isError, isFetching, isPlaceholderData, refetch } = useInfiniteQuery({
     queryKey: ['library', active.key, dir, read, status, genres.join(','), lib, src, anysrc, author, q],
     // The Downloads view shows no grid: forty covers fetched to sit unseen behind it would be the wrong work.
-    enabled: view === 'series',
+    enabled: view === 'series' && libsReady,
     initialPageParam: 0,
     // One card per work (v0.52.0, #72): the language editions of a title are one card -- the edition this reader read
     // last, else the original -- whose caption names the work's languages (SeriesTile). Reintroduce by dropping the
@@ -288,20 +309,10 @@ function LibraryInner() {
   }, [deleteRun?.id, deleteRun?.status, qc]);
 
   /**
-   * One series, at random.
-   *
-   * Inherited from the browse page, which is the only place it lived outside the command palette. Note it
-   * asks the server for ONE series rather than sorting the grid randomly: `sortSql` does support a random
-   * order, but the grid pages through it and re-shuffles per page. See the note in lib/librarySort.ts. The toolbar's
-   * sparkle (v0.60.0), where it was a round key in the header.
+   * The toolbar's sparkle: the app's one "Surprise me" sheet (components/SurpriseMe.tsx) -- Open a series (one series
+   * asked of the server, never a shuffled grid: lib/librarySort.ts says why there is none) or Start shuffle read.
    */
-  const surprise = async () => {
-    try {
-      const r = await api<{ seriesId: string | null }>('/api/random');
-      if (r.seriesId) router.push(`/series/?id=${r.seriesId}`);
-      else toast(tr('Nothing to pick from yet'), 'error');
-    } catch { toast(tr('Could not pick a series'), 'error'); }
-  };
+  const surprise = () => openSurprise();
 
   const onRefresh = async () => {
     await triggerRefresh();
@@ -315,6 +326,7 @@ function LibraryInner() {
     setPicked(new Set());
     qc.invalidateQueries({ queryKey: ['library'] });
     qc.invalidateQueries({ queryKey: ['home'] });
+    invalidateBrowsing(qc); // and the recommendation rows, which keep their own caches
   };
 
   const bulkFailure = (error: unknown, fallback: string) => {
@@ -571,7 +583,7 @@ function LibraryInner() {
               sections slid under the bar once the page scrolled. */}
           <div className="sticky top-[var(--topbar-h)] max-h-[calc(100dvh-var(--topbar-h))] overflow-y-auto pb-8 pt-6" data-lenis-prevent>
             <LibraryFilters
-              read={read} status={status} genres={genres} lib={lib} libs={libs} mainSrc={src} anySrc={anysrc}
+              read={read} status={status} genres={genres} libSel={libSel} onLibs={setLibs} defaultsNarrow={defaultsNarrow} libs={libs} mainSrc={src} anySrc={anysrc}
               onSet={setParam}
             />
             {activeCount > 0 && (
@@ -604,11 +616,8 @@ function LibraryInner() {
                 <IcUpload width={15} height={15} aria-hidden />{tr('Upload a series')}
               </Link>
             )}
-            {/* Search and Add live in the top bar on a wide screen, so they are phone-only here. This search is the whole
-                app's (series, sources, places); the toolbar's field below searches the shelf. */}
-            <Link href="/search" className="grid h-10 w-10 place-items-center rounded-full border border-ink-700 bg-ink-850/70 text-fog-300 lg:hidden">
-              <IcSearch width={20} height={20} />
-            </Link>
+            {/* 2026-12-02: no round Search key here (the bottom bar's Search tab is the app's search, the toolbar's field below
+                searches the shelf) and no "+" (the bottom bar's Discover tab is where series are added). */}
             {isAdmin && (
               <Link href="/admin/import/" data-library-import title={tr('Import a list')} aria-label={tr('Import a list')}
                 className="grid h-10 w-10 place-items-center rounded-full border border-ink-700 bg-ink-850/70 text-fog-300 lg:hidden">
@@ -619,11 +628,6 @@ function LibraryInner() {
               <Link href="/upload/" data-library-upload title={tr('Upload a series')} aria-label={tr('Upload a series')}
                 className="grid h-10 w-10 place-items-center rounded-full border border-ink-700 bg-ink-850/70 text-fog-300 lg:hidden">
                 <IcUpload width={19} height={19} />
-              </Link>
-            )}
-            {canDownload(user) && (
-              <Link href="/discover" className="grid h-10 w-10 place-items-center rounded-full border border-accent/40 bg-accent-soft text-accent lg:hidden" title={tr('Add new series')}>
-                <IcPlus width={20} height={20} />
               </Link>
             )}
           </div>
@@ -674,11 +678,11 @@ function LibraryInner() {
                 {tr(dirLabel(active, dir))} ×
               </button>
             )}
-            {lib && (
-              <button onClick={() => setParam('lib', '')} className="chip text-xs">
-                {libs.find((l) => l.id === lib)?.name || lib} ×
+            {libraryFiltered(libParam) && libSel.map((id) => (
+              <button key={id} onClick={() => setLibs(libSel.filter((x) => x !== id))} className="chip text-xs" data-chip-library={id}>
+                {libs.find((l) => l.id === id)?.name || id} ×
               </button>
-            )}
+            ))}
             {src && (
               <button onClick={() => setParam('src', '')} className="chip text-xs">
                 {tr('Main: {name}', { name: sourceName(src) })} ×
@@ -785,10 +789,16 @@ function LibraryInner() {
           may add them) -- where it said "Your library is empty." and nothing else. Empty for THIS viewer, with nothing
           filtered or searched: their 18+ reveal, their library access and a folder not scanned yet all count, and an
           answer that has not come, failed, or is still the previous question's is not "empty". */}
-      {settled && total === 0 && !narrowed && (
+      {settled && total === 0 && !narrowed && !defaultsNarrow && (
         <EmptyState art={ART.emptyLibrary} title={tr('Your library is empty.')}>
           <LibraryStart />
         </EmptyState>
+      )}
+      {/* Nothing in the libraries visible by default is not an empty library: the others are one pick away. */}
+      {settled && total === 0 && !narrowed && defaultsNarrow && (
+        <p className="px-4 pb-10 pt-6 text-center text-sm text-fog-500" data-library-defaults-empty>
+          {tr('Nothing in the libraries shown by default. Pick others in the Library filter.')}
+        </p>
       )}
 
       <div ref={sentinel} className="h-16" />
@@ -830,7 +840,7 @@ function LibraryInner() {
             </span>
             <button disabled={acting} onClick={() => bulk('/api/library/bulk/read', { completed: true }, (error) => bulkFailure(error, tr('Could not mark the selected series as read.')))} className="btn-key">{tr('Mark read')}</button>
             <button disabled={acting} onClick={() => bulk('/api/library/bulk/read', { completed: false }, (error) => bulkFailure(error, tr('Could not mark the selected series as unread.')))} className="btn-key">{tr('Mark unread')}</button>
-            <button disabled={acting} onClick={() => bulk('/api/favorites/bulk', { favorite: true }, (error) => bulkFailure(error, tr('Could not add the selected series to favourites.')))} className="btn-key">{tr('Favourite')}</button>
+            <button disabled={acting} onClick={() => bulk('/api/favorites/bulk', { favorite: true }, (error) => bulkFailure(error, tr('Could not follow the selected series.')))} className="btn-key">{tr('Follow')}</button>
             {/* Server-side fetch, so it follows the same permission as the Add button and the series
                 page's Fetch: a member who may not download does not see it. */}
             {canDownload(user) && <button disabled={acting} onClick={fetchNewest} className="btn-key">{tr('Fetch newest')}</button>}
@@ -976,7 +986,7 @@ function LibraryInner() {
             </div>
           }>
           <LibraryFilters
-            read={read} status={status} genres={genres} lib={lib} libs={libs} mainSrc={src} anySrc={anysrc}
+            read={read} status={status} genres={genres} libSel={libSel} onLibs={setLibs} defaultsNarrow={defaultsNarrow} libs={libs} mainSrc={src} anySrc={anysrc}
             onSet={setParam}
           />
         </Sheet>
@@ -1000,7 +1010,7 @@ function ViewSwitch({ view, onView }: { view: LibraryView; onView: (v: LibraryVi
   const ring = useDownloadsRing();
   const plain = useReduceEffects();
   const still = useReducedMotion();
-  const tabs: [LibraryView, string][] = [['series', tr('Series')], ['downloads', tr('Downloads')]];
+  const tabs: [LibraryView, string][] = [['series', tr('Series')], ['downloads', tr('Server downloads')]];
   return (
     <div role="tablist" aria-label={tr('Library')} className="mt-2 flex items-end gap-6 border-b border-ink-800/80">
       {tabs.map(([v, label]) => {
@@ -1013,7 +1023,7 @@ function ViewSwitch({ view, onView }: { view: LibraryView; onView: (v: LibraryVi
               <ProgressRing progress={ring.progress} size={16} tone={ring.slow ? 'amber' : 'accent'} static={ring.slow} />
             )}
             {v === 'downloads' && ring.count > 0 && (
-              <span className="rounded-[4px] bg-ink-800 px-[3px] text-[10px] font-bold leading-[14px] tabular-nums text-accent">{ring.count}</span>
+              <span className="rounded-[4px] bg-ink-800 px-[3px] text-xs font-bold leading-[14px] tabular-nums text-accent">{ring.count}</span>
             )}
             {v === 'downloads' && ring.attention && <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-amber-400" />}
             {on && (

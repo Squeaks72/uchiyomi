@@ -146,7 +146,7 @@ beforeEach(async () => {
   if (!DSN) return;
   await arch.archiveIdle();
   arch.resetArchiveMemory();
-  await q(`DELETE FROM archive_queue WHERE series_id LIKE 's_ar_%' OR series_id IN (SELECT id FROM lib_series WHERE folder LIKE 'AR ar-add/%')`);
+  await q(`DELETE FROM archive_queue WHERE series_id LIKE 's_ar_%' OR series_id IN (SELECT id FROM lib_series WHERE folder LIKE 'Added %')`);
   await q(`DELETE FROM archive_pace WHERE source_id LIKE 'ar-%'`);
 });
 
@@ -154,9 +154,9 @@ after(async () => {
   if (!DSN) return;
   await arch.archiveIdle();
   await app?.close();
-  await q(`DELETE FROM archive_queue WHERE series_id LIKE 's_ar_%' OR series_id IN (SELECT id FROM lib_series WHERE folder LIKE 'AR ar-add/%')`);
+  await q(`DELETE FROM archive_queue WHERE series_id LIKE 's_ar_%' OR series_id IN (SELECT id FROM lib_series WHERE folder LIKE 'Added %')`);
   await q(`DELETE FROM archive_pace WHERE source_id LIKE 'ar-%'`);
-  await q(`DELETE FROM lib_series WHERE id LIKE 's_ar_%' OR folder LIKE 'AR ar-add/%'`);
+  await q(`DELETE FROM lib_series WHERE id LIKE 's_ar_%' OR folder LIKE 'Added %'`);
   await q('DELETE FROM users WHERE username = ANY($1)', [USERS]);
   await q('UPDATE server_settings SET archive_min_free_gb = 20, archive_paused = false, archive_per_hour = 4, archive_window_from = NULL, archive_window_to = NULL WHERE id = 1');
   const { pool } = await import('../src/lib/db');
@@ -288,8 +288,8 @@ test("the add dialog's 'archive the rest slowly'", { skip }, async () => {
   // An unrestricted member may use the default library; a member granted only
   // library A must choose an allowed destination before any add/archive starts.
   const add = (sourceId: string, extra: Record<string, unknown>) => post('/api/sources/add', h.free, { source: ADD, sourceId, archive: true, ...extra });
-  const idOf = async (sourceId: string) => (await one('SELECT id FROM lib_series WHERE folder = $1', [`AR ${ADD}/Added ${sourceId}`]))?.id as string | undefined;
-  await q(`DELETE FROM lib_series WHERE folder LIKE 'AR ar-add/%'`);
+  const idOf = async (sourceId: string) => (await one('SELECT id FROM lib_series WHERE folder = $1', [`Added ${sourceId}`]))?.id as string | undefined;
+  await q(`DELETE FROM lib_series WHERE folder LIKE 'Added %'`);
 
   // Nothing yet: everything the source lists is the archive's, from chapter one.
   const none = await add('none1', { chapterFrom: 'none' });
@@ -306,7 +306,7 @@ test("the add dialog's 'archive the rest slowly'", { skip }, async () => {
   assert.equal(walled.json().code, 'forbidden', walled.body);
   assert.equal(await idOf('walled1'), undefined);
   assert.equal((await one('SELECT count(*)::int AS n FROM lib_series WHERE source_id=$1 AND source_series_id=$2', [ADD,'walled1'])).n, 0);
-  const walledFolder = `AR ${ADD}/Added walled1`;
+  const walledFolder = `Added walled1`;
   assert.equal(existsSync(join(DL,walledFolder)), false);
   assert.equal(jobBusy(walledFolder), false);
   const jobs = await app.inject({url:'/api/sources/jobs',headers:h.admin});
@@ -335,7 +335,7 @@ test("the add dialog's 'archive the rest slowly'", { skip }, async () => {
   const plain = await post('/api/sources/add', h.free, { source: ADD, sourceId: 'plain1', chapterFrom: 'none' });
   assert.equal(plain.json().archive, undefined);
   assert.equal(await rowOf(plain.json().seriesId), null);
-  await until('the adds to settle', async () => !jobBusy(`AR ${ADD}/Added latest1`) && !jobBusy(`AR ${ADD}/Added all1`));
+  await until('the adds to settle', async () => !jobBusy(`Added latest1`) && !jobBusy(`Added all1`));
 });
 
 test('pacing is the admin\'s: settings round-trip, the window comes in pairs, and a pause shows on the view', { skip }, async () => {

@@ -857,6 +857,15 @@ because its source is down, say. It is in that row's **⋯** menu, and you can p
 file to remove. Once only blocked groups list it, it leaves the series page and Mihon's list, and its failed downloads
 and read marks are cleared. Unblocking the group brings it back as an ordinary chapter.
 
+With **Keep every source's copy** on, a chapter is its file plus the copies kept beside it, and the question counts
+them too. A blocked group's chapter that has another group's copy kept is never removed: that copy is endorsed in its
+place (as **Endorse this version** would), so the chapter, its progress and its star stay, and the blocked group's file
+goes once the new copy lands. If that copy's source no longer lists the chapter, nothing can be endorsed and the
+chapter is left as it is. Kept copies from a blocked group beside a chapter that stays are removed on their own, and a
+removed chapter's kept copies go with it (no file is left behind in `.versions/`).
+**Block group and remove…** follows the same rule: a chapter with another group's copy kept is shown as switching to
+that copy rather than going, and a blocked group's kept copies are removed with it.
+
 **In the series' language** (since v0.62.0). A copy known to be in another language than the series' is never
 taken, exactly like a blocked group's: a Spanish copy never fills a chapter of an English series, whichever source
 ranks first. A copy's language is known when its source names it — MangaDex for each chapter, an extension or a site
@@ -1100,8 +1109,8 @@ under its title (*EN · ES-419*).
   edition, or that edition's page at the chapter when the server does not have it yet.
 - **Admins** set a series' language in *Edit details* (**Language**), link two series already here as editions from
   Health (**Link as editions**, offered on a duplicate pair in two languages), and unlink one with the × in the
-  Languages section; it stays in the library as a series of its own. The age rating and *Always show* set in *Edit
-  details* apply to every edition, so an 18+ work is 18+ in each language.
+  Languages section; it stays in the library as a series of its own. Editions are filed by library like any
+  series, so an 18+ work stays 18+ in each language by sitting in an 18+ library.
 
 ### Mark caught up
 
@@ -1622,6 +1631,27 @@ line under the header says *{n} of {m} chapters match*. Select mode works on the
 "everything one group released that is not here" is that filter, *Select*, *Fetch*. The group filter is not
 remembered between visits; the switch is, per device.
 
+### Reading by the volume (fork)
+
+Some series are better read a whole volume at a time. **Volumes** in the chapter list's toolbar shows the chapters
+grouped into the volumes that collect them -- each says how many of its chapters are here, how many you have read, and
+opens on its next unread chapter. Chapters past the last volume are listed as *Not in a volume yet*. The choice is
+kept per series on each device.
+
+Where the volumes come from, first that answers: an admin's own list (**Edit volumes**), Wikipedia's volume list for
+the series' AniList entry, or the volume tags in the sources' chapter names ("Vol.3 Ch.25"). The list is read again
+every two weeks, so a new volume appears a few weeks after it is published; an admin can press **Look again**.
+
+**Edit volumes** takes one unit per line -- `Volume 3: 17-25`, or `Arc Water 7: 322-430` for an arc. Volumes written
+there replace the automatic ones; arcs can only be written there. When a series has arcs, the view switches between
+Volumes and Arcs.
+
+**Wait for whole volumes** (on the Volumes view) is your own switch for the series: while it is on you are told when a
+whole volume or arc is here -- by this browser's notifications, and by any notification target that sends *Whole
+volumes* (Admin → Settings → Notifications) -- and nothing about its single chapters. A volume counts as here when
+every whole chapter of it is; a half chapter or an extra never holds it back. Volumes that were already complete when
+the list was first read are not announced.
+
 ### Selecting chapters
 
 **Select all** in the selection toolbar picks every chapter matching the current filter, across chapter pages,
@@ -1653,7 +1683,7 @@ order.
 An admin's chapter menu (⋯) also has **Copy file path**: the chapter's file, in full, on the server. The series'
 folder is in *Edit details* (**Folder on the server**), with a Copy beside each path. Since v0.62.0 it has **Fetch
 again** and **Delete from server** too, for that one chapter, on a chapter Uchiyomi downloaded: each asks first, as
-the bar's do (next section). And **Hide chapter *N***, on a chapter row and on a grey row alike (below).
+the bar's do (next section). And **Hide chapter number *N***, on a chapter row and on a grey row alike, and **Remove from series** on a chapter row (below).
 
 ### Deleting a chapter from the server and fetching it again
 
@@ -1689,7 +1719,7 @@ Both ask you to confirm, and both are written to the activity log.
 A source sometimes lists a chapter that is not part of the work at all — a *0.5* from an unrelated title, a number a
 wrong match brought in — and nothing on the source's side takes it away: the grey row stays, every sweep tries to fetch
 it, and Health counts the hole around it. Since v0.76.0 an admin can hide that number from the series (an idea from
-@Squeaks72, #240): **Hide chapter *N*** in a chapter's or a grey row's **⋯**, or **Hide *n* chapters** in the select bar,
+@Squeaks72, #240): **Hide chapter number *N*** in a chapter's or a grey row's **⋯**, or **Hide *n* chapters** in the select bar,
 confirmed once.
 
 A hidden chapter is gone for **everyone**: from the chapter list and its grey rows, the reader's next and previous,
@@ -1704,7 +1734,15 @@ deletes it. A file holding several chapters (*Chapters 1–7*) cannot be hidden 
 (a copy on the server, a number a source lists, or one nothing holds any more), with **Restore** for each and **Restore
 all**. A restored chapter is back on every surface at once, and the next sweep fetches it if it is missing. Merging two
 series keeps what was hidden in either, and renumbering a series by posting order moves a hidden number with its
-post. To get rid of a chapter's file as well, *Delete from server* is still the way.
+post.
+
+**Remove from series** (this server's own) is the hide and the file together: **Remove from series** in a chapter's
+**⋯**, or **Remove *n* from series** in the select bar, confirmed once with the red key. The chapter's file is deleted
+from the server by *Delete from server*'s rules (the download folder only; its row and everyone's reading progress are
+kept) and the number is hidden exactly as above, so it is never listed or fetched again. A chapter somebody bookmarked,
+or one in a library you assembled yourself, is kept, and the toast says so — *Hide chapter number* is the way for those.
+**More → Chapters → Removed chapters (*n*)** lists what was removed, apart from the hidden ones, with **Restore**: the
+chapter is listed again, and the next check fetches its file back.
 
 ### Chapters in another language
 
@@ -2863,7 +2901,13 @@ keeps both, until another chapter of that series is held twice. Fix everything l
 
 **What the nightly never does.** The safe repair never deletes a chapter, never marks one as gone, never merges
 two series and never renumbers anything; with **Every night** set to *Fix everything* the nightly is Fix
-everything, which can. It also never runs beside a chapter sweep: whichever starts second
+everything — but, since 2026-12-08, one that only *proposes* what cannot be undone: each merge, delete of a chapter
+saved twice or numbered impossibly, and safe renumbering it would have done waits on Health's **Last night** strip as
+one plain sentence with **Approve** and **Dismiss** (and **Approve all**, which asks once). One push says how many wait.
+Approving checks the situation again first: when it changed (a series gone, already fixed, a different plan) nothing is
+done and the change reads *Not needed any more*. A proposal nobody decides on within 14 days lapses, and the next night
+proposes it again if it still applies; a dismissed one is not proposed again for 30 days. A *Fix everything* you start
+yourself still does these at once. It also never runs beside a chapter sweep: whichever starts second
 waits ten minutes. Switching it off stops the schedule only — *Run now* and the buttons below keep working.
 Since v0.70.0 a line under Health's header says how the last finished Fix everything went, and when — *Last nightly
 Fix everything 3h ago: 1 needs you* — so a run nobody watched reports at the top of the page, not only in *Recent
@@ -3348,10 +3392,9 @@ limit below 18 is the other thing entirely: those sources are refused by name wh
 switch knew about, so keeping, say, *Ecchi* off the shelf meant moving those series into an 18+ library — a
 filing decision made to get a display outcome, and one the scanner argues with on the next rescan.
 **Admin → Settings → Series & chapters → 18+ filter** says it directly instead: tick the genres (the list is the genres your
-library actually has). With **Show 18+** off, a series carrying one of those genres leaves the same places an 18+
-library does. Nothing is refiled and nothing is refused: it is the same surfacing filter, with the same exceptions as
-above. One title that is tagged wrongly, or that you simply want to keep, can be let through on its own: **Edit
-details → Always show** on the series page. The **Show 18+** button appears on Library and Home whenever the list has
+library actually has). With **Show 18+** off, a title carrying one of those genres is kept out of **Discover**.
+A series already in your library is judged by its library's age rating alone, whatever its genres: to show or hide
+one, file it in a different library (**More → Move library** on the series page, or the right-click menu). The **Show 18+** button appears on Library and Home whenever the list has
 something in it or a source is rated Adult only, even with no 18+ library (never for an account whose age limit is
 below 18). The list is empty until you tick something, so an existing server behaves as before.
 

@@ -385,11 +385,16 @@ test('Because you read draws from every recent read, less what the server holds 
   assert.equal(anyAniList(), 0);
 });
 
-test('Because you read is behind the canDownload gate, as everything on Discover is', { skip }, async () => {
+test('Because you read reads only what is stored, so a reader who may not download still gets it; a source search does not', { skip }, async () => {
+  // Since 2026-11-18 a reader without canDownload has their own Discover (components/MemberDiscover.tsx): the sources.ts
+  // hook lets through the three routes that read only what the server stored -- trending, Because you read and the work
+  // keys -- and refuses every route that asks a source. Reintroduce by dropping `storedOnly` from that hook: 403 here.
   await q(`UPDATE users SET perms = '{"canDownload": false}'::jsonb WHERE id = $1`, [users.reader]);
   try {
-    assert.equal((await get('/api/discover/because')).status, 403);
-    assert.equal((await get('/api/discover/trending?country=JP')).status, 403);
+    assert.equal((await get('/api/discover/because')).status, 200);
+    assert.equal((await get('/api/discover/trending?country=JP')).status, 200);
+    assert.equal((await get('/api/sources/find?q=Rel%20Main')).status, 403, 'a route that asks the sources is still refused');
+    assert.equal(anyAniList(), 0, 'AniList was asked on behalf of a reader who may not download');
   } finally {
     await q(`UPDATE users SET perms = '{}'::jsonb WHERE id = $1`, [users.reader]);
   }

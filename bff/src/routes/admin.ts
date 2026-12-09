@@ -9,15 +9,21 @@ import { q, one, tx } from '../lib/db';
 import { postingOrderSeries, POSTING_ORDER_REFUSAL } from '../lib/numbering';
 import numberingRoutes from './numbering';
 import sourceSettingsRoutes from './sourceSettings';
+import repairProposalRoutes from './repairProposals';
 import { lastNumber } from '../lib/chapterRanges';
 import findSourcesRoutes from './findSources';
 import autoHeroRoutes from './autoHero';
+import { isProvider } from '../lib/trackerProviders';
+import { disconnect as disconnectTracker } from '../lib/trackers';
+import { notifyUser } from '../lib/push';
+import unmappedRoutes from './unmapped';
+import bookorbitSyncRoutes from './bookorbitSync';
 import rescanRoutes from './rescan';
 import { content as komga } from '../lib/backend';
 import { cacheBytes } from '../lib/imageCache';
 import { runtime } from '../lib/runtime';
 import { persistScan, libraryIdFor, libraryRows, LIBRARY_ROOT, DL_ROOT, setBookDates, setBookMeta } from '../lib/library';
-import { applyMoves, heldElsewhere, lockLibrarySaves, previewMoves, setFolders, storedFolders, underSql, LIBRARY_MAX_FOLDERS } from '../lib/libraryFolders';
+import { applyMoves, heldElsewhere, lockLibrarySaves, previewMoves, setFolders, storedFolders, healFolderCase, underSql, LIBRARY_MAX_FOLDERS } from '../lib/libraryFolders';
 import { containedPath, allWritable, realContainedPath } from '../lib/fsGuard';
 import { deleteSeries, restoreSeries, mergeSeries, mergeRefusal, MergeConflictError, getSeriesRow, deleteSeriesFiles, renameSeriesFolder, forgetSeries, diskSpelling, deleteChapterFiles } from '../lib/libraryAdmin';
 import { keepOneOfEach } from '../lib/heldTwice';
@@ -37,6 +43,7 @@ import { runRepair, repairState, repairLiveSnapshot, REPAIR_HOURS, REPAIR_LIMITS
 import { listRunRecords, runDigest, type RunTarget } from '../lib/repairRuns';
 import { worstCase } from '../lib/repairEstimate';
 import { authenticate, requireAdmin, userIdOf, roleOf, revokeAllSessions, revokeRefreshTokenById, passwordError } from '../lib/auth';
+import adminConsoleRoutes, { callerSession } from './adminConsole';
 import {
   DEFAULT_TRUSTED_PROXIES, PRIVATE_NETWORKS, atHome, clientIp, clientZone, localNetworks, networkConfig, networkSettingProblem,
   networkWarnings, saveNetworkSettings, tidyNetworkSetting, unnamedHop, viaCloudflare,
@@ -54,6 +61,7 @@ import { runExtensionMonitor, runExtensionCheck, extState, liveStore as extensio
 import { withInstallLock, BUSY } from '../lib/sources/suwayomi/installLock';
 import { adoptBackup, adoptBackupOfSource, backupRows, refuseBackup, dropLink } from '../lib/backupExtensions';
 import { readSites, writeSites } from '../lib/sources/customSites';
+import { refetchChapters } from '../lib/refetch';
 import { reloadAll, listSources, getSource, sniffSite, listRemoteSources, suwayomiConfigured, suwayomiAbout, swAdapterId, isSwAdapterId, withTimeout } from '../lib/sources';
 import {
   listExtensions, refreshExtensions, setExtensionState, sourcesOfExtension, getRepos, addRepo, removeRepo, altRepoUrl,
@@ -84,19 +92,22 @@ import { NO_LIBRARIES, SHARED_CTX, visibleToAll, sanitiseAdultList, sanitiseSour
 import { cleanSourceOrder, invalidateSourcePrefs } from '../lib/sourcePrefs';
 import { keepRestricted, memberDefaults, memberDefaultsShape, permsShape, saveMemberDefaults } from '../lib/memberDefaults';
 import { FOLLOW_LIMIT_MAX, followerLimit, forgetFollowerLimit } from '../lib/followLimit';
-import { borrowNamesFor, clearBorrowedNames } from '../lib/borrowNames';
+import { borrowNamesFor, clearBorrowedNames, findNameDonors, applyNames } from '../lib/borrowNames';
 import { clearAutoDetails, fillDetailsFromSources, fillDetailsOn } from '../lib/autoDetails';
+import { NIGHTLY_BUDGET_MS, panelSettings, panelState, panelsRemaining, runPanelBackfill } from '../lib/panelJob';
 import { lookupsChanged, libraryChanged, libraryRevision } from '../lib/discoverIdentity';
 import { sanitiseNoticeTypes, visibleBookCount } from '../lib/noticeChapters';
 import { seriesHidesNotices, hiddenCount, refreshNoticesActive } from '../lib/noticeSettings';
 import { HIDE_MAX, hideNumbers, hiddenChapters, unhideNumbers } from '../lib/hiddenChapters';
+import { removeNumbers, removedChapters } from '../lib/removedChapters';
 import { SERIES_TYPES, isKnownSeriesType, learnTypeFromAniList } from '../lib/seriesType';
 import {
   copyPageList, isRefusal, addSeriesFromSource, findBestMatch, resolveCandidate, norm, jobBusy, claimDownloadJob, releaseDownloadJobClaim,
   startDownloadJob, clearLatestCache, FILL_MAX_CHAPTERS, REFRESH_BUDGET_MS,
 } from './sources';
 import { confirmsTitle } from '../lib/confirmTitle';
-import { chapterFileRel } from '../lib/downloader';
+import { sanitize } from '../lib/downloader';
+import { isOwnFile } from '../lib/chapterFile';
 import { REFETCH_BAK } from '../lib/fsAtomic';
 import type { SourceChapter } from '../lib/sources/types';
 import { getPlan, followable } from '../lib/fill';
@@ -128,10 +139,11 @@ import { importReadProgress, readUpTo } from '../lib/importProgress';
 import { linkSeries, seedTrackerFloor, rememberTrackerPrivacy, TOKEN_EXPIRED, TOKEN_REJECTED, TOKEN_UNREADABLE } from '../lib/trackers';
 import { ADAPTERS, PROVIDERS, LIST_STATUSES, TRACKER_LIST_MAX, type Provider, type LibraryEntry } from '../lib/trackerProviders';
 import { open as unseal } from '../lib/secretbox';
-import { findingOf, runHealthChecks } from '../lib/health';
+import { findingOf, groupBySeries, recheckCheck, RECHECKABLE_CHECKS, runHealthChecks } from '../lib/health';
 import { autofixRun, autofixSeriesIds, autofixState, scrubAutofixRecord, scrubAutofixRun, startAutofix, stopAutofix } from '../lib/autofix';
 import { IGNORABLE_CHECKS, ignoreFinding, unignoreFinding } from '../lib/healthIgnore';
-import { readHealthSummary, scheduleHealthSummaryRefresh, storeHealthSummary } from '../lib/healthSummary';
+import { readHealthReport, readHealthSummary, restoreHealthSummary, scheduleHealthSummaryRefresh, storeHealthSummary } from '../lib/healthSummary';
+import { decorateReport, HISTORY_DAYS, readHistory, snooze as snoozeHealth, snoozesOf, unsnooze } from '../lib/healthHistory';
 import { titlesFromMangadexList, entriesFromMangadexList } from '../lib/mangadexList';
 import { MANGADEX_LANGS, canonLang, editionLang, mdLang, setUnstatedLang } from '../lib/lang';
 import { cleanMangadexLangs, mangadexLangs, setMangadexLangs, syncMangadexSources } from '../lib/sources/mangadexLangs';
@@ -669,6 +681,8 @@ export default async function adminRoutes(app: FastifyInstance) {
   await app.register(numberingRoutes);
   // A source pack's declared settings, saved by the server (routes/sourceSettings.ts).
   await app.register(sourceSettingsRoutes);
+  // 2026-12-08: what the unattended nightly left for an OK (lib/repairProposals.ts).
+  await app.register(repairProposalRoutes);
   // v0.49.1: a series' other names and Find other sources, the same way (routes/findSources.ts).
   await app.register(findSourcesRoutes);
   // v0.51.0: a new automatic banner for a series, the same way (routes/autoHero.ts).
@@ -677,6 +691,11 @@ export default async function adminRoutes(app: FastifyInstance) {
   await app.register(rescanRoutes);
   await app.register(pageCleanupRoutes);
   await app.register(titleExtractionRoutes);
+  // Admin -> Library -> Unmapped files (routes/unmapped.ts).
+  await app.register(unmappedRoutes);
+  await app.register(bookorbitSyncRoutes);
+  // Backups list and member token counts/revoke for the console (routes/adminConsole.ts).
+  await app.register(adminConsoleRoutes);
 
   /** Synchronous two-sided hand-off between updateSeries and destructive route writers. */
   const claimSeriesWriter = (seriesIds: readonly string[], folders: readonly string[]) =>
@@ -722,6 +741,9 @@ export default async function adminRoutes(app: FastifyInstance) {
     // Each account's `kind` (lib/profiles.ts) and who manages it, for the profiles that open at home.
     content: (await q<ProfileRow & Record<string, unknown>>(`SELECT u.id, u.username, u.display_name, u.role, u.avatar, u.created_at, u.disabled, u.perms, u.totp_enabled,
         u.max_age_rating, u.oidc_sub IS NOT NULL AS sso, u.password_login, u.local_open, u.managed_by, u.auth_kind,
+        -- Live API and OPDS tokens, for the member card's count and its Revoke all tokens (routes/adminConsole.ts).
+        (SELECT count(*)::int FROM api_tokens t WHERE t.user_id = u.id AND (t.expires_at IS NULL OR t.expires_at > now())) AS api_tokens,
+        (SELECT count(*)::int FROM opds_tokens o WHERE o.user_id = u.id AND (o.expires_at IS NULL OR o.expires_at > now())) AS opds_tokens,
         (SELECT max(created_at) FROM reading_events e WHERE e.user_id = u.id AND NOT e.is_private AND e.origin='web' AND NOT EXISTS(SELECT 1 FROM lib_series ps WHERE ps.id=e.series_id AND ps.is_private)) AS last_active,
         -- NULL, not an empty array, when unrestricted: the UI must tell "every library, including ones
         -- added later" apart from "exactly these", and an empty array is a real setting meaning nothing.
@@ -737,7 +759,7 @@ export default async function adminRoutes(app: FastifyInstance) {
   // ---- server settings ----
   const SETTINGS_COLS = 'server_name, allow_registration, local_pick, automatic_title_logos, automatic_cover_titles, automatic_cover_title_generation, automatic_cover_title_apply, updater_hours, extension_hours, extension_auto_update, '
     + 'update_check, install_ping, install_ping_last, scanlator_prefs, cleanup_read, cleanup_read_days, backup_hour, backup_enabled, auto_follow_on_failure, '
-    + 'repair_enabled, komga_ghost_chapters, adult_genres, adult_sources, adult_hiding, source_prefs, group_upgrade, borrow_names, fill_details, discover_lookups, '
+    + 'repair_enabled, repair_hour, unmapped_recycle_days, komga_ghost_chapters, adult_genres, adult_sources, adult_hiding, source_prefs, group_upgrade, revision_update, borrow_names, fill_details, discover_lookups, '
     + 'mangadex_langs, unstated_lang, hide_notice_types, deleted_as_ghosts, update_smart, finish_downloads, '
     + ARCHIVE_SETTINGS_COLS;
   // `extensions_configured` is not a column: extension_hours has a NOT NULL default, so its presence says
@@ -759,6 +781,8 @@ export default async function adminRoutes(app: FastifyInstance) {
       backup_keep: backups.keep,
       nightlyMode: mode?.m === 'autofix' ? 'autofix' : 'repair',
       hideNoticeShortOnly: shortOnly?.s !== false,
+      // Panel detection (lib/panelJob.ts): what is switched on and when, in the shape PATCH takes it.
+      panels: await panelSettings(),
       extensions_configured: suwayomiConfigured(),
       // How many chapters the read-chapter cleanup would delete if it ran now, at the CURRENT day setting.
       // Computed here rather than only in the tasks list because the tasks list does not show the job until
@@ -852,6 +876,9 @@ export default async function adminRoutes(app: FastifyInstance) {
       cleanupReadDays: z.number().int().min(0).max(3650).optional(),
       // The local hour of the nightly backup. Until v0.39.0 it was shown under Tasks and editable nowhere.
       backupHour: z.number().int().min(0).max(23).optional(),
+      // null = every REPAIR_HOURS from the last run's end (the old rhythm); a number = daily at that local hour.
+      unmappedRecycleDays: z.number().int().min(1).max(365).optional(),
+      repairHour: z.number().int().min(0).max(23).nullable().optional(),
       // v0.61.1 (#199): the nightly backup's switch -- off skips the night, Run now still backs up -- and how many runs
       // to keep. The oldest beyond that go after the NEXT backup, never on save: a number typed in passing deletes nothing.
       backupEnabled: z.boolean().optional(),
@@ -884,6 +911,7 @@ export default async function adminRoutes(app: FastifyInstance) {
        * sheet rates one source at a time (PUT /api/admin/sources/:id/age-rating); this replaces the whole list.
        */
       adultGenres: z.array(z.string().min(1).max(60)).max(60).optional(),
+      // Deprecated (fork): folded into source_ratings at boot and no longer written by the settings page; still honoured if set.
       adultSources: z.array(z.string().min(1).max(120)).max(200).optional(),
       /**
        * Whether this server hides 18+ until someone shows it (#406, lib/visibility.ts adultHidingOn). Off: nothing is
@@ -901,6 +929,7 @@ export default async function adminRoutes(app: FastifyInstance) {
        * preferred group's copy once it exists. Off by default -- it replaces files on disk.
        */
       groupUpgrade: z.boolean().optional(),
+      revisionUpdate: z.boolean().optional(),
       /**
        * Chapter names borrowed from another source (lib/borrowNames.ts, #85), the repair's seventh step. Off by
        * default. Off takes back the names it gave every series that follows this switch.
@@ -912,6 +941,15 @@ export default async function adminRoutes(app: FastifyInstance) {
        * below the scan. Off by default. Off takes back everything it filled in.
        */
       fillDetails: z.boolean().optional(),
+      /**
+       * Panel detection (lib/panelJob.ts): a neural network finds each page's panels for Reader → Panel view. `nightly` runs a pass over
+       * every chapter not yet looked at, at `hour`; `onImport` runs one shortly after new chapters land; `tier` is the model size those
+       * passes use (fast, careful, thorough). All off by default: nothing is detected, and no model is downloaded, until asked.
+       */
+      panels: z.object({
+        nightly: z.boolean().optional(), onImport: z.boolean().optional(),
+        tier: z.enum(['fast', 'careful', 'thorough']).optional(), hour: z.number().int().min(0).max(23).optional(),
+      }).optional(),
       /**
        * Discover's online name lookups (v0.56.0, lib/discoverIdentity.ts): AniList, MangaDex and MangaUpdates are asked,
        * once per name, which work a title shown in Discover is. On by default; off, nothing is sent anywhere and cards
@@ -993,6 +1031,34 @@ export default async function adminRoutes(app: FastifyInstance) {
       if(!current?.automatic_cover_titles&&!(await titleExtractionCapabilities()).automaticAvailable)
         return reply.code(409).send({error:'automatic_unavailable',message:'Automatic cover titles need the verified local OCR profile.'});
     }
+    // FIRST of the writes, because it is the one that can refuse after it began (the blocklist re-apply, 503): anything saved before it
+    // would stay saved while the admin is told the save failed. It is one transaction of its own; nothing else is written until it holds.
+    const nextGlobalSources = b.sourcePrefs === undefined
+      ? undefined
+      : { priority: cleanSourceOrder(b.sourcePrefs.priority) };
+    if (b.scanlatorPrefs !== undefined || nextGlobalSources !== undefined) {
+      try {
+        await tx(async (qq) => {
+          // Global saves take the settings row first, then every affected series in stable id order inside
+          // reapplyBlocklistInTransaction. A listing refresh takes each series row then its advisory lock, so the
+          // two paths cannot publish a choice calculated from the preferences the save just replaced.
+          await qq('SELECT id FROM server_settings WHERE id = 1 FOR UPDATE');
+          if (b.scanlatorPrefs !== undefined) {
+            await qq('UPDATE server_settings SET scanlator_prefs = $1::jsonb, updated_at = now() WHERE id = 1',
+              [JSON.stringify(b.scanlatorPrefs)]);
+          }
+          if (nextGlobalSources !== undefined) {
+            await qq('UPDATE server_settings SET source_prefs = $1::jsonb, updated_at = now() WHERE id = 1',
+              [JSON.stringify(nextGlobalSources)]);
+          }
+          await reapplyBlocklistInTransaction(qq);
+        });
+      } catch (e) {
+        console.warn(`[prefs] applying the global blocklist failed: ${(e as Error)?.message || e}`);
+        return reply.code(503).send({ error: 'blocklist_apply_failed' });
+      }
+      if (nextGlobalSources !== undefined) invalidateSourcePrefs();
+    }
     if (b.serverName !== undefined) await q('UPDATE server_settings SET server_name = $1, updated_at = now() WHERE id = 1', [b.serverName]);
     if (b.allowRegistration !== undefined) await q('UPDATE server_settings SET allow_registration = $1, updated_at = now() WHERE id = 1', [b.allowRegistration]);
     if (b.localPick !== undefined) await q('UPDATE server_settings SET local_pick = $1, updated_at = now() WHERE id = 1', [b.localPick]);
@@ -1023,35 +1089,11 @@ export default async function adminRoutes(app: FastifyInstance) {
       }
     }
     if (b.installPing !== undefined) await setInstallPing(b.installPing);
-    const nextGlobalSources = b.sourcePrefs === undefined
-      ? undefined
-      : { priority: cleanSourceOrder(b.sourcePrefs.priority) };
-    if (b.scanlatorPrefs !== undefined || nextGlobalSources !== undefined) {
-      try {
-        await tx(async (qq) => {
-          // Global saves take the settings row first, then every affected series in stable id order inside
-          // reapplyBlocklistInTransaction. A listing refresh takes each series row then its advisory lock, so the
-          // two paths cannot publish a choice calculated from the preferences the save just replaced.
-          await qq('SELECT id FROM server_settings WHERE id = 1 FOR UPDATE');
-          if (b.scanlatorPrefs !== undefined) {
-            await qq('UPDATE server_settings SET scanlator_prefs = $1::jsonb, updated_at = now() WHERE id = 1',
-              [JSON.stringify(b.scanlatorPrefs)]);
-          }
-          if (nextGlobalSources !== undefined) {
-            await qq('UPDATE server_settings SET source_prefs = $1::jsonb, updated_at = now() WHERE id = 1',
-              [JSON.stringify(nextGlobalSources)]);
-          }
-          await reapplyBlocklistInTransaction(qq);
-        });
-      } catch (e) {
-        console.warn(`[prefs] applying the global blocklist failed: ${(e as Error)?.message || e}`);
-        return reply.code(503).send({ error: 'blocklist_apply_failed' });
-      }
-      if (nextGlobalSources !== undefined) invalidateSourcePrefs();
-    }
     if (b.cleanupRead !== undefined) await q('UPDATE server_settings SET cleanup_read = $1, updated_at = now() WHERE id = 1', [b.cleanupRead]);
     if (b.cleanupReadDays !== undefined) await q('UPDATE server_settings SET cleanup_read_days = $1, updated_at = now() WHERE id = 1', [b.cleanupReadDays]);
     if (b.repairEnabled !== undefined) await q('UPDATE server_settings SET repair_enabled = $1, updated_at = now() WHERE id = 1', [b.repairEnabled]);
+    if (b.repairHour !== undefined) { await q('UPDATE server_settings SET repair_hour = $1, updated_at = now() WHERE id = 1', [b.repairHour]); runtime.rearmRepair?.(); }
+    if (b.unmappedRecycleDays !== undefined) await q('UPDATE server_settings SET unmapped_recycle_days = $1, updated_at = now() WHERE id = 1', [b.unmappedRecycleDays]);
     if (b.nightlyMode !== undefined) await q('UPDATE server_settings SET nightly_mode = $1, updated_at = now() WHERE id = 1', [b.nightlyMode]);
     // The scheduler is re-armed at once, so the change applies to the NEXT run rather than the one after: the
     // timer used to re-read the hour only when it fired (server.ts, the backup block says why).
@@ -1083,6 +1125,7 @@ export default async function adminRoutes(app: FastifyInstance) {
     // not whenever that window happens to lapse.
     if (b.adultGenres !== undefined || b.adultSources !== undefined || b.adultHiding !== undefined) invalidateAdultFilter();
     if (b.groupUpgrade !== undefined) await q('UPDATE server_settings SET group_upgrade = $1, updated_at = now() WHERE id = 1', [b.groupUpgrade]);
+    if (b.revisionUpdate !== undefined) await q('UPDATE server_settings SET revision_update = $1, updated_at = now() WHERE id = 1', [b.revisionUpdate]);
     if (b.discoverLookups !== undefined) {
       await q('UPDATE server_settings SET discover_lookups = $1, updated_at = now() WHERE id = 1', [b.discoverLookups]);
       lookupsChanged();
@@ -1091,6 +1134,13 @@ export default async function adminRoutes(app: FastifyInstance) {
       await q('UPDATE server_settings SET borrow_names = $1, updated_at = now() WHERE id = 1', [b.borrowNames]);
       // "Stop doing that" means the names it wrote go too; a series switched on for itself keeps its own.
       if (!b.borrowNames) await clearBorrowedNames('following-server').catch(() => 0);
+    }
+    if (b.panels !== undefined) {
+      const p = b.panels;
+      if (p.nightly !== undefined) await q('UPDATE server_settings SET panels_nightly = $1, updated_at = now() WHERE id = 1', [p.nightly]);
+      if (p.onImport !== undefined) await q('UPDATE server_settings SET panels_on_import = $1, updated_at = now() WHERE id = 1', [p.onImport]);
+      if (p.tier !== undefined) await q('UPDATE server_settings SET panels_tier = $1, updated_at = now() WHERE id = 1', [p.tier]);
+      if (p.hour !== undefined) await q('UPDATE server_settings SET panels_hour = $1, updated_at = now() WHERE id = 1', [p.hour]);
     }
     if (b.fillDetails !== undefined) {
       await q('UPDATE server_settings SET fill_details = $1, updated_at = now() WHERE id = 1', [b.fillDetails]);
@@ -1148,12 +1198,12 @@ export default async function adminRoutes(app: FastifyInstance) {
     scheduleVars: vars,
   });
   app.get('/api/admin/tasks', async (req) => {
-    const s = await one<{ updater_hours: number; backup_hour: number; backup_enabled: boolean; backup_last_run: string | null; backup_last_result: any; extension_hours: number; extension_auto_update: boolean; extension_last_run: string | null; extension_last_result: any; cleanup_read: boolean; cleanup_read_days: number; cleanup_read_last_run: string | null; cleanup_read_last_result: any; verify_last_run: string | null; verify_last_result: any; repair_enabled: boolean; repair_last_run: string | null; repair_last_result: any; rescan_last_run: string | null; rescan_last_result: any; match_check_last_run: string | null; match_check_last_result: any }>(
+    const s = await one<{ updater_hours: number; backup_hour: number; backup_enabled: boolean; backup_last_run: string | null; backup_last_result: any; extension_hours: number; extension_auto_update: boolean; extension_last_run: string | null; extension_last_result: any; cleanup_read: boolean; cleanup_read_days: number; cleanup_read_last_run: string | null; cleanup_read_last_result: any; verify_last_run: string | null; verify_last_result: any; repair_enabled: boolean; repair_hour: number | null; repair_last_run: string | null; repair_last_result: any; rescan_last_run: string | null; rescan_last_result: any; match_check_last_run: string | null; match_check_last_result: any }>(
       `SELECT updater_hours, backup_hour, backup_enabled, backup_last_run, backup_last_result,
               extension_hours, extension_auto_update, extension_last_run, extension_last_result,
               cleanup_read, cleanup_read_days, cleanup_read_last_run, cleanup_read_last_result,
               verify_last_run, verify_last_result,
-              repair_enabled, repair_last_run, repair_last_result,
+              repair_enabled, repair_hour, repair_last_run, repair_last_result,
               rescan_last_run, rescan_last_result,
               match_check_last_run, match_check_last_result
          FROM server_settings WHERE id = 1`,
@@ -1213,6 +1263,17 @@ export default async function adminRoutes(app: FastifyInstance) {
         running: phState.running,
         remaining: await pageHashRemaining().catch(() => null),
       },
+      {
+        id: 'panels',
+        name: 'Find panels',
+        ...sched('on demand'),
+        lastRun: panelState.finishedAt,
+        lastResult: panelState.finishedAt
+          ? { chapters: panelState.chapters, pages: panelState.pages, failed: panelState.failed, ms: panelState.ms, error: panelState.lastError }
+          : null,
+        running: panelState.running,
+        remaining: await panelsRemaining().catch(() => null),
+      },
       // v0.55.7 (#168): the online matches stored by title before they were checked -- AniList links, covers and banners
       // -- held to the title check (lib/matchCheck.ts): in the background after a boot, then every 6h for whatever is
       // still unchecked; Run now checks every automatic one again. Its line is the last run that checked something,
@@ -1259,7 +1320,9 @@ export default async function adminRoutes(app: FastifyInstance) {
         name: 'Repair library',
         ...(s?.repair_enabled === false
           ? sched('switched off · on demand')
-          : sched('every {h}h · never during a chapter sweep', { h: REPAIR_HOURS })),
+          : s?.repair_hour != null
+            ? sched('daily at {hh}:00 · never during a chapter sweep', { hh: String(s.repair_hour).padStart(2, '0') })
+            : sched('every {h}h · never during a chapter sweep', { h: REPAIR_HOURS })),
         // Memory wins once this process has run it, including a run that threw (finishedAt set, lastResult
         // null): the verify's precedent above says why falling through to the stored row there would put an
         // older healthy result back on the panel over a run that died.
@@ -1521,6 +1584,12 @@ export default async function adminRoutes(app: FastifyInstance) {
       const run = runChapterCleanup(app.log);
       if (!run) return { ok: false, error: 'busy' };
       run.catch(() => {}); // runChapterCleanup logs it; this only stops an unhandled rejection
+      return { ok: true, started: true };
+    }
+    if (id === 'panels') {
+      if (panelState.running) return { ok: false, error: 'busy' };
+      // Run now is one nightly's worth, newest first: the whole backlog of a large library is days.
+      runPanelBackfill({ budgetMs: NIGHTLY_BUDGET_MS }).catch(() => {});
       return { ok: true, started: true };
     }
     if (id === 'pagehash') {
@@ -2093,6 +2162,19 @@ export default async function adminRoutes(app: FastifyInstance) {
     return { ok: true, from: out.from, to: out.to, old: out.old, ...(out.langPinned ? { langPinned: out.langPinned } : {}), sources: list };
   });
 
+  /** The web page of this series on one source it follows, as the source itself reports it. `{url}`, or 404 when it has none. */
+  app.get('/api/admin/series/:id/sources/:sourceId/url', async (req, reply) => {
+    const { id, sourceId } = req.params as { id: string; sourceId: string };
+    const follow = (await seriesSourcesFor(id)).find((x) => x.sourceId === sourceId);
+    const src = follow ? getSource(follow.sourceId) : null;
+    if (!follow || !src) return reply.code(404).send({ error: 'not_found', message: 'That source does not follow this series.' });
+    try {
+      const sr = await withTimeout(src.getSeries(follow.sourceSeriesId), 20_000);
+      if (!sr?.url || !/^https?:\/\//i.test(sr.url)) return reply.code(404).send({ error: 'no_url', message: 'That source gave no web address for this series.' });
+      return { url: sr.url };
+    } catch { return reply.code(502).send({ error: 'unavailable', message: 'The source did not answer.' }); }
+  });
+
   /** A hand attach or detach refused (lib/manualAttach.ts): 404 when the series is not there, else 409 with its said code. */
   const refusedAttach = (reply: FastifyReply, out: AttachRefused) => {
     if (out.refused === 'not_found' || !out.said) return reply.code(404).send({ error: 'not_found' });
@@ -2206,7 +2288,11 @@ export default async function adminRoutes(app: FastifyInstance) {
     const p = z.object({ seriesId: z.string().min(1).max(64).optional() }).safeParse(req.query ?? {});
     if (!p.success) return reply.code(400).send({ error: 'bad_request' });
     const found = await blockedChaptersOf(p.data.seriesId ?? null);
-    return { chapters: found.books.length, series: found.series, readers: found.readers, books: found.books };
+    // `copies`: kept copies by blocked groups beside chapters that stay; `endorsing`: chapters whose other group's kept copy replaces them.
+    return {
+      chapters: found.books.length, series: found.series, readers: found.readers, books: found.books,
+      copies: found.copies, endorsing: found.books.filter((x) => x.keptCopy).length,
+    };
   });
 
   /**
@@ -2215,12 +2301,15 @@ export default async function adminRoutes(app: FastifyInstance) {
    * task is changing is skipped and named in `busy`.
    */
   app.post('/api/admin/blocked-chapters/purge', async (req, reply) => {
-    const b = z.object({ bookIds: z.array(z.string().min(1).max(128)).min(1).max(5000) }).strict().safeParse(req.body);
+    const b = z.object({
+      bookIds: z.array(z.string().min(1).max(128)).max(5000).default([]),
+      copies: z.array(z.string().min(1).max(260)).max(5000).default([]),
+    }).strict().refine((v) => v.bookIds.length + v.copies.length > 0).safeParse(req.body);
     if (!b.success) return reply.code(400).send({ error: 'bad_request', message: 'Which chapters?' });
     try {
       const out = await purgeBlockedChapters(b.data.bookIds, {
         userId: userIdOf(req), req, claim: (id, folder) => claimSeriesWriter([id], [folder]),
-      });
+      }, b.data.copies);
       return { ok: out.left.length === 0 && out.busy.length === 0, ...out };
     } catch (e) {
       if (e instanceof BlockedPurgeRefused) return reply.code(409).send({ error: e.reason, message: e.message, ...(e.fix ? { fix: e.fix } : {}) });
@@ -2240,6 +2329,8 @@ export default async function adminRoutes(app: FastifyInstance) {
     // Picked chapters not downloaded (a listed number whose download fails): asked about in the preview, and in the
     // commit the ones it showed, cleared when still only blocked groups' (lib/blockedPurge.ts clearBlockedNumbers).
     numbers: z.array(z.number().finite().min(0).max(1e6)).max(5000).optional(),
+    // Kept copies (Keep every source's copy) by blocked groups the preview listed, `bookId|sourceId`: dropped too.
+    copies: z.array(z.string().min(1).max(260)).max(5000).optional(),
   }).strict();
   const blockFor = async (req: FastifyRequest, reply: FastifyReply, commit: boolean) => {
     const { id } = req.params as { id: string };
@@ -2247,7 +2338,12 @@ export default async function adminRoutes(app: FastifyInstance) {
     if (!b.success) return reply.code(400).send({ error: 'bad_request', message: 'Which groups?' });
     try {
       const out = await blockGroupsFor(id, b.data.groups, { selected: b.data.selected, numbers: b.data.numbers, commit });
-      const chapters = { chapters: out.books.length, series: out.series, readers: out.readers, books: out.books, groups: out.groups, numbers: out.numbers };
+      // `copies` and `endorsing` as GET /api/admin/blocked-chapters answers them: a chapter with another group's kept copy
+      // switches to it instead of going (lib/blockedPurge.ts header).
+      const chapters = {
+        chapters: out.books.length, series: out.series, readers: out.readers, books: out.books, groups: out.groups, numbers: out.numbers,
+        copies: out.copies, endorsing: out.books.filter((x) => x.keptCopy).length,
+      };
       if (!commit) return chapters;
       if (out.added.length) {
         await logAudit('series.settings', { userId: userIdOf(req), detail: { id, blocked: out.added, from: 'chapter' }, req });
@@ -2255,9 +2351,12 @@ export default async function adminRoutes(app: FastifyInstance) {
       // Only this series' chapters, and of those only what was shown: the purge re-checks each under its claim.
       const mine = new Set((await q<{ id: string }>('SELECT id FROM lib_books WHERE series_id = $1 AND id = ANY($2::text[])',
         [id, b.data.bookIds ?? []])).map((r) => r.id));
-      const purged = mine.size
-        ? await purgeBlockedChapters([...mine], { userId: userIdOf(req), req, claim: (sid, folder) => claimSeriesWriter([sid], [folder]) })
-        : { removed: 0, bytes: 0, left: [], busy: [] };
+      // Kept copies: only this series' blocked ones (purgeBlockedChapters re-checks each under its own read).
+      const ours = new Set(out.copies.map((c) => `${c.bookId}|${c.sourceId}`));
+      const copyKeys = (b.data.copies ?? []).filter((k) => ours.has(k));
+      const purged = mine.size || copyKeys.length
+        ? await purgeBlockedChapters([...mine], { userId: userIdOf(req), req, claim: (sid, folder) => claimSeriesWriter([sid], [folder]) }, copyKeys)
+        : { removed: 0, bytes: 0, left: [], busy: [], endorsed: 0, copiesDropped: 0 };
       const cleared = b.data.numbers?.length ? await clearBlockedNumbers(id, b.data.numbers, { userId: userIdOf(req), req }) : [];
       // `found` is what the block made removable, before any purge: with no ids to remove (a Block under "Translated
       // by"), the question the sheet then asks at once.
@@ -2319,6 +2418,37 @@ export default async function adminRoutes(app: FastifyInstance) {
 
   // "Check for new chapters" for one series. updateSeries downloads synchronously and can run for minutes,
   // so this starts it and returns; the UI polls the status below rather than holding a request open.
+  // "Fetch better chapter names" on the series page: lib/borrowNames.ts run now, switch or no switch. Bounded (one minute), so it
+  // answers with what it did rather than a job to poll: { named, donor?, why? }.
+  app.post('/api/admin/series/:id/names/fetch', async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const row = await getSeriesRow(id);
+    if (!row) return reply.code(404).send({ error: 'not_found' });
+    if (jobBusy(row.folder)) return reply.code(409).send({ error: 'busy', message: 'Another task is changing that series.' });
+    const r = await borrowNamesFor(id, { force: true, manual: true });
+    return r;
+  });
+  // The "Fetch names" dialog: every source that could name this series' chapters (search), then the names a person approved (apply).
+  // Search is bounded (a minute); apply is a plain write. See lib/borrowNames.ts findNameDonors / applyNames.
+  app.post('/api/admin/series/:id/names/search', async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const row = await getSeriesRow(id);
+    if (!row) return reply.code(404).send({ error: 'not_found' });
+    const only = z.object({ sources: z.array(z.string().max(120)).max(12).optional() }).safeParse(req.body ?? {});
+    return findNameDonors(id, { only: only.success ? only.data.sources : undefined });
+  });
+  app.post('/api/admin/series/:id/names/apply', async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const b = z.object({
+      source: z.string().min(1).max(120),
+      names: z.array(z.object({ number: z.number().finite(), name: z.string().max(400) })).max(5000),
+    }).safeParse(req.body);
+    if (!b.success) return reply.code(400).send({ error: 'bad_request' });
+    const row = await getSeriesRow(id);
+    if (!row) return reply.code(404).send({ error: 'not_found' });
+    if (jobBusy(row.folder)) return reply.code(409).send({ error: 'busy', message: 'Another task is changing that series.' });
+    return applyNames(id, b.data.source, b.data.names);
+  });
   app.post('/api/admin/series/:id/check', async (req, reply) => {
     const { id } = req.params as { id: string };
     if (seriesChecks.get(id)?.running) return reply.code(409).send({ error: 'busy', message: 'Already checking that series.' });
@@ -2679,6 +2809,9 @@ export default async function adminRoutes(app: FastifyInstance) {
     // save from the edit modal 500'd -- not just rating changes: retitling, the summary, the author and the
     // genres all failed the same way, under a message that only said "Could not save". `?? null` because
     // the field is nullish: absent and null both mean "inherit whatever ComicInfo said".
+    const prior = await one<{ shown: string; folder: string }>(
+      `SELECT COALESCE(NULLIF(btrim(o.title), ''), s.title) AS shown, s.folder FROM lib_series s
+         LEFT JOIN series_overrides o ON o.series_id = s.id WHERE s.id = $1`, [id]);
     const sentDirection = b.data.readingDirection !== undefined;
     const sentType = b.data.seriesType !== undefined;
     // "unknown" is the absence of a type, not one: stored as NULL, so "Automatic" and "Unknown" cannot disagree.
@@ -2717,7 +2850,31 @@ export default async function adminRoutes(app: FastifyInstance) {
     // marked Completed went on promising "Next chapter ~Friday". Reintroduce by dropping this: "marking a series
     // Completed ends its estimate at once" in releaseRadar.int.test.ts still finds a next chapter.
     await refreshRadar(id).catch((e) => console.warn(`[radar] refresh after an edit failed for ${id}: ${(e as Error)?.message || e}`));
-    return { ok: true };
+
+    // A title the admin chooses is the folder's name too. The title it replaces is kept as an alternative title (so
+    // swapping back is one press, and searches still know the old name). The folder rename is reported, not assumed:
+    // a refusal (another series there, a download running) leaves the title saved and says why.
+    const chosen = norm(b.data.title);
+    let folder: { status: 'renamed' | 'unchanged' | 'refused'; to?: string; reason?: string; fix?: string } | undefined;
+    if (prior && chosen && chosen.toLowerCase() !== prior.shown.trim().toLowerCase()) {
+      await recordAltTitles(id, [prior.shown], 'admin', { userId: userIdOf(req) }).catch(() => []);
+      const cut = prior.folder.lastIndexOf('/');
+      const dest = `${cut >= 0 ? prior.folder.slice(0, cut + 1) : ''}${sanitize(chosen)}`;
+      if (dest === prior.folder) folder = { status: 'unchanged', to: dest };
+      else {
+        const claim = claimSeriesWriter([id], [prior.folder, dest]);
+        if (!claim) folder = { status: 'refused', reason: 'Another task is using this series right now.', fix: 'Save the title again when it has finished.' };
+        else {
+          try {
+            const r = await renameSeriesFolder(id, dest);
+            folder = r.ok ? { status: 'renamed', to: dest } : { status: 'refused', reason: r.reason, fix: r.fix };
+            if (r.ok) await logAudit('series.rename_folder', { userId: userIdOf(req), detail: { id, folder: dest, via: 'title' }, req });
+          } catch (e) { folder = { status: 'refused', reason: (e as Error).message }; }
+          finally { claim.release(); }
+        }
+      }
+    }
+    return { ok: true, ...(folder ? { folder } : {}) };
   });
 
   /**
@@ -2911,10 +3068,6 @@ export default async function adminRoutes(app: FastifyInstance) {
   // own collection that we did not put there. Neither takes a typed confirmation -- that is the series-level
   // rule, where the blast radius is a whole folder -- and the client confirms with a dialog naming the count.
 
-  /** The rows a chapter action was asked about, with everything the classification below needs. */
-  const chapterRows = (seriesId: string, ids: string[]) =>
-    q<{ id: string; root: string | null; file: string; number: number; pruned_at: string | null }>(
-      'SELECT id, root, file, number, pruned_at FROM lib_books WHERE series_id = $1 AND id = ANY($2)', [seriesId, ids]);
 
   /**
    * Delete the files of chosen chapters and keep their rows as tombstones, so reading history survives and
@@ -2998,6 +3151,37 @@ export default async function adminRoutes(app: FastifyInstance) {
     return { ok: true, restored: r.restored };
   });
 
+  /**
+   * Fork: Remove from series (lib/removedChapters.ts) -- hide the numbers AND delete their files, download folder only, by
+   * Delete from server's rules; recorded as removed, so the series page's Removed chapters can restore them (with
+   * /chapters/unhide, which makes the removal's tombstones fetchable again). Under the series' folder-writer claim, as
+   * Delete from server is: nothing lands in the folder while its files go. 200 `{removed, skipped, applied, bytes}`.
+   */
+  app.post('/api/admin/series/:id/chapters/remove', async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const b = z.object({ numbers: hideNumbersBody }).safeParse(req.body);
+    if (!b.success) return reply.code(400).send({ error: 'bad_request' });
+    const row = await getSeriesRow(id);
+    if (!row) return reply.code(404).send({ error: 'not_found' });
+    const claim = claimSeriesWriter([id], [row.folder]);
+    if (!claim) return reply.code(409).send({ error: 'busy', message: 'Another task is changing that series.' });
+    try {
+      const r = await removeNumbers(id, b.data.numbers, { userId: userIdOf(req), req });
+      if ('refused' in r) {
+        if (typeof r.refused === 'object') return reply.code(409).send({ error: 'refused', message: r.refused.reason, fix: r.refused.fix });
+        return r.refused === 'not_found' ? reply.code(404).send({ error: 'not_found' }) : reply.code(409).send({ error: r.refused });
+      }
+      return { ok: true, removed: r.removed, skipped: r.skipped, applied: r.applied, bytes: r.bytes };
+    } finally { claim.release(); }
+  });
+
+  /** Fork: the numbers removed from a series (Remove from series), lowest first, with what each one is: Removed chapters. */
+  app.get('/api/admin/series/:id/chapters/removed', async (req, reply) => {
+    const { id } = req.params as { id: string };
+    if (!(await getSeriesRow(id))) return reply.code(404).send({ error: 'not_found' });
+    return { content: await removedChapters(id) };
+  });
+
   /** The numbers hidden from a series, lowest first, with what each one is: Show hidden chapters. */
   app.get('/api/admin/series/:id/chapters/hidden', async (req, reply) => {
     const { id } = req.params as { id: string };
@@ -3049,186 +3233,127 @@ export default async function adminRoutes(app: FastifyInstance) {
       .refine((v) => (v.bookIds?.length ?? 0) + (v.picks?.length ?? 0) <= FILL_MAX_CHAPTERS, { message: 'too many' })
       .safeParse(req.body);
     if (!b.success) return reply.code(400).send({ error: 'bad_request' });
-    const s = await one<any>(
-      `SELECT id, title, folder, summary, author, genres, web, status, source_id FROM lib_series WHERE id = $1`, [id]);
-    if (!s) return reply.code(404).send({ error: 'not_found' });
-    // First pick per row wins; a row named in both lists is fetched as its pick, the more specific ask. A
-    // second pick for the same row is reported as `duplicate`, as on POST /api/sources/fetch, rather than
-    // dropped without a word.
-    const skipped: Array<{ id: string; reason: string; source?: string; sourceId?: string }> = [];
-    const pickOf = new Map<string, { source: string; sourceId: string }>();
-    for (const pk of b.data.picks ?? []) {
-      if (!pickOf.has(pk.bookId)) pickOf.set(pk.bookId, pk);
-      // Named like the fetch route's entry: a scripted caller sending two copies for one row must be able
-      // to tell WHICH one was ignored.
-      else skipped.push({ id: pk.bookId, reason: 'duplicate', source: pk.source, sourceId: pk.sourceId });
-    }
-    const ids = [...new Set([...(b.data.bookIds ?? []), ...pickOf.keys()])];
-    const rows = new Map((await chapterRows(id, ids)).map((r) => [r.id, r]));
+    const r = await refetchChapters(id, b.data, { by: userIdOf(req), req });
+    return reply.code(r.code).send(r.body);
+  });
 
-    const eligible: Array<{ id: string; number: number; file: string; abs: string; pruned: boolean }> = [];
-    const root = resolve(DL_ROOT);
-    for (const bid of ids) {
-      const r = rows.get(bid);
-      if (!r) { skipped.push({ id: bid, reason: 'not_found' }); continue; }
-      if (r.root !== DL_ROOT) { skipped.push({ id: bid, reason: 'not_owned' }); continue; }
-      const number = Number(r.number);
-      const abs = containedPath(DL_ROOT, r.file);
-      const realSafe = abs ? await realContainedPath(DL_ROOT, r.file) : null;
-      // The root itself can never be the chapter file (the path check below already forbids it: a chapter
-      // file ends in `Chapter <n>.cbz`), but the rename below is a destructive move and the comparison is
-      // free -- the same guard the delete route and the cleanup carry.
-      if (!abs || realSafe !== abs || abs === root || r.file !== chapterFileRel(s.folder, number)) { skipped.push({ id: bid, reason: 'not_ours' }); continue; }
-      eligible.push({ id: bid, number, file: r.file, abs, pruned: !!r.pruned_at });
-    }
-    // The listing is refreshed FIRST, so the copy fetched is the one the release rules choose NOW -- which
-    // is the promise this route makes ("after a change of priority ... another group's"). A preferences
-    // save never touches series_listing, so without this the row still held the copy the LAST sweep chose:
-    // an admin who ranked Group B and clicked Fetch again got Group A's identical copy back and a toast
-    // saying nothing had changed. maxNew 0 lists and persists and breaks before any download; a source
-    // that does not answer leaves the previous listing standing (stale beats empty, lib/updater.ts), and
-    // the not_listed / source_unavailable paths below handle that. Best effort: the refresh must never be
-    // the thing that stops a fetch.
-    // Reintroduce by dropping this call: "fetch again takes the copy the rules choose now, not the one the
-    // last check chose" in chapterActions.int.test.ts downloads the old group's copy.
-    // Bounded like the member-facing fetch (REFRESH_BUDGET_MS, see routes/sources.ts), and only once the
-    // folder is known to be free: a busy folder is a 409 either way, and it should not cost a source call.
-    if (eligible.length) {
-      if (jobBusy(s.folder)) return reply.code(409).send({ error: 'busy', message: 'A download for that series is already running.' });
-      await withTimeout(updateSeries(id, 0), REFRESH_BUDGET_MS).catch(() => {});
-    }
-    // The listing is the authorisation, exactly as POST /api/sources/fetch: what is fetched is the chosen
-    // copy in it, and a number the sources no longer list has nothing to fetch.
-    const listed = new Map((await q<{ number: number; title: string | null; source_id: string; status: string; chosen: SourceChapter; copies: ListingCopy[] }>(
-      'SELECT number, title, source_id, status, chosen, copies FROM series_listing WHERE series_id = $1 AND number = ANY($2::real[])',
-      [id, eligible.map((e) => e.number)],
+  /**
+   * Fetch chapters the library is MISSING, from whichever source can serve them (Health → Chapters that would not download,
+   * "Fetch now"). The chapter is taken from the series' listing as the sweep takes it -- its chosen copy -- and goes through
+   * the same download job as every fetch, which falls to the other sources the series follows when the first refuses or
+   * serves it short, and writes the best copy it was served with placeholders for the missing pages when none has it
+   * whole. So this is "try again, from everywhere", not a second download path: the listing is refreshed first, a source
+   * the series does not follow is never asked, and a source in a cooldown or switched off is reported, not hammered.
+   */
+  app.post('/api/admin/series/:id/chapters/fetch-missing', async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const b = z.object({ numbers: z.array(z.number().finite().min(-1000).max(100000)).min(1).max(20) }).safeParse(req.body);
+    if (!b.success) return reply.code(400).send({ error: 'bad_request' });
+    const s = await one<any>(
+      `SELECT id, title, folder, summary, author, genres, web, status, source_id FROM lib_series WHERE id = $1 AND ${visibleToAll('lib_series')}`, [id]);
+    if (!s) return reply.code(404).send({ error: 'not_found' });
+    if (jobBusy(s.folder)) return reply.code(409).send({ error: 'busy', message: 'A download for that series is already running.' });
+    await withTimeout(updateSeries(id, 0), REFRESH_BUDGET_MS).catch(() => {});
+    const listed = new Map((await q<{ number: number; source_id: string; status: string; chosen: SourceChapter }>(
+      'SELECT number, source_id, status, chosen FROM series_listing WHERE series_id = $1 AND number = ANY($2::real[])',
+      [id, b.data.numbers],
     )).map((r) => [Number(r.number), r]));
-    // A listing row's source_id is trusted only while the series still follows that source: the primary,
-    // or a series_sources row. An unfollow drops the rows it carried (the route above), but a stale row --
-    // one the next check has not rewritten yet, or one the unfollow's best-effort DELETE missed -- must
-    // never authorise a download from a source the admin removed.
-    // Reintroduce by dropping the `followed` check in stateOf: "a stale listing row never authorises a
-    // source the series does not follow" in chapterActions.int.test.ts starts a download from it.
     const followed = new Set([
       ...(s.source_id ? [s.source_id as string] : []),
       ...(await q<{ source_id: string }>('SELECT source_id FROM series_sources WHERE series_id = $1', [id]).catch(() => [])).map((r) => r.source_id),
     ]);
-    // The series' language rules (v0.62.0), read once and only when a blocked number needs explaining.
-    let languageRules: Promise<LanguageRules> | null = null;
-    const languageOf = () => (languageRules ??= languageRulesFor(id, [...followed]).catch((): LanguageRules => ({})));
-    const sourceState = new Map<string, 'ok' | 'source_unavailable' | 'cooldown'>();
-    const stateOf = async (sid: string) => {
-      let st = sourceState.get(sid);
-      if (st) return st;
-      if (!followed.has(sid) || !getSource(sid) || await isDisabled(sid).catch(() => false)) st = 'source_unavailable';
-      else if (await blockedNow(sid).catch(() => null)) st = 'cooldown';
-      else st = 'ok';
-      sourceState.set(sid, st);
-      return st;
-    };
-    const todo: Array<{ row: typeof eligible[number]; chapter: SourceChapter & { pinned?: boolean } }> = [];
-    for (const e of eligible) {
-      const l = listed.get(e.number);
-      const pick = pickOf.get(e.id);
-      if (pick) {
-        // The named copy, and nothing about the number's status: the blocklist is the sweep's rule, not
-        // the admin's hand (the route comment). The source gate still applies to the copy's own source.
-        const copy = l?.copies?.find((c) => c.source === pick.source && c.sourceId === pick.sourceId);
-        if (!l || !copy) { skipped.push({ id: e.id, reason: 'not_listed' }); continue; }
-        const st = await stateOf(copy.source);
-        if (st !== 'ok') { skipped.push({ id: e.id, reason: st }); continue; }
-        // Carry the explicit-pick marker into startDownloadJob. It is the downloader's authorization to
-        // use this blocked copy, and also prevents downloadWithFallback from silently choosing another
-        // version if the named copy fails.
-        todo.push({ row: e, chapter: { ...copyToChapter(copy, { number: e.number, title: l.title }), pinned: true } });
-        continue;
-      }
-      if (!l) { skipped.push({ id: e.id, reason: 'not_listed' }); continue; }
-      if (l.status === 'blocked') {
-        // v0.62.0: every copy in another language than the series' (lib/copyLanguage.ts) reads as its own reason.
-        const language = (await languageOf()).inLanguage;
-        const otherLanguage = !!language && l.copies.length > 0 && l.copies.every((c) => !language(c));
-        skipped.push({ id: e.id, reason: otherLanguage ? 'other_language' : 'blocked_group' });
-        continue;
-      }
-      const st = await stateOf(l.source_id);
-      if (st !== 'ok') { skipped.push({ id: e.id, reason: st }); continue; }
-      todo.push({ row: e, chapter: { ...l.chosen, source: l.source_id } });
+    const skipped: Array<{ number: number; reason: string }> = [];
+    const chapters: Array<SourceChapter> = [];
+    for (const n of [...new Set(b.data.numbers)]) {
+      const l = listed.get(n);
+      if (!l) { skipped.push({ number: n, reason: 'not_listed' }); continue; }
+      if (l.status === 'blocked') { skipped.push({ number: n, reason: 'blocked_group' }); continue; }
+      if (!followed.has(l.source_id) || !getSource(l.source_id) || await isDisabled(l.source_id).catch(() => false)) { skipped.push({ number: n, reason: 'source_unavailable' }); continue; }
+      if (await blockedNow(l.source_id).catch(() => null)) { skipped.push({ number: n, reason: 'cooldown' }); continue; }
+      chapters.push({ ...l.chosen, source: l.source_id });
     }
-    if (!todo.length) {
-      return reply.code(409).send({ error: 'nothing_to_fetch', message: 'None of those chapters can be fetched again right now.', skipped });
-    }
-    if (jobBusy(s.folder)) return reply.code(409).send({ error: 'busy', message: 'A download for that series is already running.' });
+    if (!chapters.length) return reply.code(409).send({ error: 'nothing_to_fetch', message: 'None of those chapters can be fetched right now.', skipped });
     const w = await allWritable([DL_ROOT]);
     if (!w.ok) return reply.code(409).send({ error: 'refused', message: w.reason, fix: w.fix });
-    // Reserve synchronously before the first set-aside rename. A bulk cleanup may have claimed the shared
-    // folder while allWritable was awaited; in that case this refuses instead of renaming under its unlink.
     const claim = claimDownloadJob(s.folder, id);
     if (!claim) return reply.code(409).send({ error: 'busy', message: 'Another task is changing that series.' });
-
     try {
-      // `allWritable`, the listing refresh and the claim all awaited after the first validation. Check every path
-      // again before the first set-aside rename so an intermediate symlink swapped in meanwhile cannot move a file
-      // outside DL_ROOT. Nothing has been mutated yet, so one unsafe row refuses the whole replacement cleanly.
-      for (const t of todo) {
-        if (await realContainedPath(DL_ROOT, t.row.file) !== t.row.abs) {
-          return reply.code(409).send({ error: 'nothing_to_fetch', message: 'None of those chapters can be fetched again safely.',
-            skipped: [...skipped, { id: t.row.id, reason: 'not_ours' }] });
-        }
-      }
-      // Set aside, mark, forget the failures -- per row, before the job starts, so the downloader's own
-      // "already on disk" check does not skip the very file we are replacing.
-      const byNumber = new Map(todo.map((t) => [t.row.number, t.row]));
-      for (const t of todo) {
-        await rename(t.row.abs, `${t.row.abs}${REFETCH_BAK}`).catch((e: any) => {
-          // No file behind a tombstone is expected; anything else is worth a line, and the settle hook
-          // below still handles it (the file is where it was, so the downloader skips and the mark clears).
-          if (e?.code !== 'ENOENT') console.warn(`[refetch] could not set aside ${t.row.file}: ${e?.message || e}`);
-        });
-        // A live row is marked only while its old file is aside. A deliberate tombstone is already marked,
-        // and overwriting its reason with NULL would make a failed restore lose deletion provenance.
-        if (!t.row.pruned) await tombstoneBooks([t.row.id]);
-      }
-      await q('DELETE FROM chapter_failures WHERE series_id = $1 AND number = ANY($2::real[])',
-        [id, todo.map((t) => t.row.number)]).catch(() => {});
-      const picks = todo.filter((t) => pickOf.has(t.row.id)).map((t) => ({ bookId: t.row.id, number: t.row.number, source: t.chapter.source, sourceId: t.chapter.sourceId }));
-      await logAudit('series.chapters_refetch', {
-        userId: userIdOf(req),
-        detail: { id, title: s.title, bookIds: todo.map((t) => t.row.id), numbers: todo.map((t) => t.row.number), ...(picks.length ? { picks } : {}), skipped },
-        req,
-      });
+      await logAudit('series.chapters_fetch_missing', { userId: userIdOf(req), detail: { id, title: s.title, numbers: chapters.map((c) => c.number), skipped }, req });
       const { total } = startDownloadJob({
-        origin: 'refetch',
-        folder: s.folder, title: s.title, seriesId: id,
-        chapters: todo.map((t) => t.chapter).sort((a, b) => a.number - b.number),
+        origin: 'fetch', folder: s.folder, title: s.title, seriesId: id,
+        chapters: chapters.sort((a, c) => a.number - c.number),
         meta: { series: s.title, summary: s.summary, author: s.author, genres: s.genres, url: s.web, status: s.status },
         by: userIdOf(req),
-        // A Cancel (#82) settles every chapter the job did not reach as not landed, so each set-aside copy
-        // below is put back exactly as for a chapter that failed.
-        onSettled: async (ch, landed) => {
-          const r = byNumber.get(ch.number);
-          if (!r) return;
-          const bak = `${r.abs}${REFETCH_BAK}`;
-          if (landed) {
-            await rm(bak, { force: true });
-            // A copy picked by name is the admin's choice, and the nightly group upgrade (lib/repair.ts
-            // stepGroups) leaves it alone; a plain Fetch again hands the choice back to the preferences.
-            await q('UPDATE lib_books SET picked_at = $2 WHERE id = $1', [r.id, pickOf.has(r.id) ? new Date() : null]).catch(() => {});
-            return;
-          }
-          // Not landed: put the old copy back if it was set aside, and un-mark the row whenever a file is
-          // there to read -- the restored one, or the original a failed rename left in place. A row that had
-          // no file to begin with (a tombstone being fetched again) keeps its mark: the bytes are still gone.
-          const exists = (p: string) => stat(p).then(() => true, () => false);
-          if (await exists(bak) && !(await exists(r.abs))) await rename(bak, r.abs).catch(() => {});
-          if (await exists(r.abs)) await q('UPDATE lib_books SET pruned_at = NULL WHERE id = $1', [r.id]).catch(() => {});
-        },
       }, claim);
       return { ok: true, started: true, folder: s.folder, total, skipped };
     } finally {
       releaseDownloadJobClaim(claim);
     }
   });
+
+  // Health → Tracker sync. Only the member can sign in again, so the admin can ask them to (a push to their own devices, naming
+  // nothing but the tracker) or drop a connection nobody will renew. Both are audited, and neither touches reading progress.
+  const trackerTarget = z.object({ userId: z.string().min(1).max(64), provider: z.string().min(1).max(40) });
+  app.post('/api/admin/trackers/remind', async (req, reply) => {
+    const b = trackerTarget.safeParse(req.body);
+    if (!b.success || !isProvider(b.data.provider)) return reply.code(400).send({ error: 'bad_request' });
+    const row = await one<{ username: string }>(
+      'SELECT u.username FROM user_trackers t JOIN users u ON u.id = t.user_id WHERE t.user_id = $1 AND t.provider = $2', [b.data.userId, b.data.provider]);
+    if (!row) return reply.code(404).send({ error: 'not_found' });
+    const sent = await notifyUser(b.data.userId, 'Sign in to your tracker again', `Your ${b.data.provider} connection needs signing in again. Open Profile → Connections.`, '/profile/', 'tracker');
+    await logAudit('tracker.remind', { userId: userIdOf(req), detail: { member: row.username, provider: b.data.provider, sent }, req });
+    return { ok: true, sent, username: row.username };
+  });
+  app.post('/api/admin/trackers/disconnect', async (req, reply) => {
+    const b = trackerTarget.safeParse(req.body);
+    if (!b.success || !isProvider(b.data.provider)) return reply.code(400).send({ error: 'bad_request' });
+    const row = await one<{ username: string }>(
+      'SELECT u.username FROM user_trackers t JOIN users u ON u.id = t.user_id WHERE t.user_id = $1 AND t.provider = $2', [b.data.userId, b.data.provider]);
+    if (!row) return reply.code(404).send({ error: 'not_found' });
+    await disconnectTracker(b.data.userId, b.data.provider);
+    await logAudit('tracker.disconnect', { userId: userIdOf(req), detail: { member: row.username, provider: b.data.provider, by: 'admin' }, req });
+    return { ok: true, username: row.username };
+  });
+
+  type FolderMove = { id: string; title: string; from: string; to: string; status: 'planned' | 'conflict' | 'moved' | 'refused'; reason?: string; fix?: string };
+
+  /** `<target>/<leaf>` for each series, with collisions (two in this move, or a folder already taken) flagged. */
+  async function planFolderMoves(rows: { id: string; title: string; folder: string }[], target: string): Promise<FolderMove[]> {
+    const takenRows = await q<{ folder: string; id: string; title: string }>(`SELECT s.folder, s.id, s.title FROM lib_series s WHERE ${visibleToAll('s')}`);
+    const taken = new Map(takenRows.map((r) => [r.folder, r]));
+    const claimed = new Map<string, string>();
+    return rows.map((r) => {
+      const leaf = r.folder.slice(r.folder.lastIndexOf('/') + 1);
+      const to = target ? `${target}/${leaf}` : leaf;
+      const m: FolderMove = { id: r.id, title: r.title, from: r.folder, to, status: 'planned' };
+      if (to === r.folder) return m;
+      if (claimed.has(to.toLowerCase())) {
+        m.status = 'conflict';
+        m.reason = `Another series in this move ("${claimed.get(to.toLowerCase())}") also has the folder name "${leaf}", so both would land in "${to}".`;
+        m.fix = 'Rename one of the two folders, then try again.';
+      } else if (taken.has(to) && taken.get(to)!.id !== r.id) {
+        m.status = 'conflict';
+        m.reason = `"${to}" is already the folder of "${taken.get(to)!.title}".`;
+        m.fix = 'Rename one of the two folders, or merge the series, then try again.';
+      } else claimed.set(to.toLowerCase(), r.title);
+      return m;
+    });
+  }
+
+  /** Renames each planned folder on disk and in the database. A series already at its destination counts as moved. */
+  async function runFolderMoves(moves: FolderMove[]): Promise<void> {
+    for (const m of moves) {
+      if (m.status !== 'planned') continue;
+      if (m.to === m.from) { m.status = 'moved'; continue; }
+      const claim = claimSeriesWriter([m.id], [m.from, m.to]);
+      if (!claim) { m.status = 'refused'; m.reason = 'Another task (a download, scan or rename) is using that series right now.'; m.fix = 'Try again when it has finished.'; continue; }
+      try {
+        const r = await renameSeriesFolder(m.id, m.to);
+        if (r.ok) m.status = 'moved'; else { m.status = 'refused'; m.reason = r.reason; m.fix = (r as { fix?: string }).fix; }
+      } catch (e) { m.status = 'refused'; m.reason = (e as Error).message; }
+      finally { claim.release(); }
+    }
+  }
 
   /**
    * Move one series into a library by hand, regardless of where its folder lives.
@@ -3283,6 +3408,33 @@ export default async function adminRoutes(app: FastifyInstance) {
     return fileSelection(req,reply,body.data.seriesIds,body.data.libraryId,body.data.confirmVisibilityChange===true);
   });
 
+  // Add and/or remove genres on a whole selection. Written to series_overrides, the layer a scan never overwrites.
+  app.post('/api/admin/series/bulk/genres', async (req, reply) => {
+    const g = z.string().trim().min(1).max(60);
+    const b = z.object({
+      seriesIds: z.array(z.string().min(1).max(64)).min(1).max(500),
+      add: z.array(g).max(30).default([]),
+      remove: z.array(g).max(30).default([]),
+    }).safeParse(req.body);
+    if (!b.success || (!b.data.add.length && !b.data.remove.length)) return reply.code(400).send({ error: 'bad_request' });
+    const rows = await q<{ id: string; genres: string[] }>(
+      `SELECT s.id, COALESCE(NULLIF(o.genres, '{}'::text[]), s.genres, '{}') AS genres
+         FROM lib_series s LEFT JOIN series_overrides o ON o.series_id = s.id
+        WHERE s.id = ANY($1) AND ${visibleToAll('s')}`, [b.data.seriesIds]);
+    const drop = new Set(b.data.remove.map((x) => x.toLowerCase()));
+    let applied = 0;
+    for (const r of rows) {
+      const have = new Set(r.genres.map((x) => x.toLowerCase()));
+      const next = [...r.genres.filter((x) => !drop.has(x.toLowerCase())), ...b.data.add.filter((x) => !have.has(x.toLowerCase()) && !drop.has(x.toLowerCase()))];
+      if (next.length === r.genres.length && next.every((x, i) => x === r.genres[i])) continue;
+      await q(`INSERT INTO series_overrides (series_id, genres) VALUES ($1, $2::text[])
+               ON CONFLICT (series_id) DO UPDATE SET genres = $2::text[], updated_at = now()`, [r.id, next]);
+      applied++;
+    }
+    await logAudit('series.genres_bulk', { userId: userIdOf(req), detail: { n: rows.length, add: b.data.add, remove: b.data.remove }, req });
+    return { applied, skipped: b.data.seriesIds.length - rows.length };
+  });
+
   app.post('/api/admin/series/:id/rename-folder', async (req, reply) => {
     const { id } = req.params as { id: string };
     const b = z.object({ folder: z.string().min(1).max(400) }).safeParse(req.body);
@@ -3319,15 +3471,16 @@ export default async function adminRoutes(app: FastifyInstance) {
   });
 
   app.get('/api/admin/libraries', async (req) => {
+    await healFolderCase().catch(() => 0);
     const viewer = await viewCtxFor(userIdOf(req),roleOf(req));
     const counts = new Params();
     const countable = visible('s',viewer,counts);
     const owner = counts.add(userIdOf(req));
     const candidatesParams = new Params();
     const candidateVisible = visible('s',viewer,candidatesParams);
-    const rows = await q<{ id: string; name: string; path: string; paths: string[]; age_rating: number | null; anilist_lookup: boolean; reader_prefs: unknown; managed_private: boolean; owner_user_id: string | null; n: number; pinned: number; members: string[] }>(
+    const rows = await q<{ id: string; name: string; path: string; paths: string[]; age_rating: number | null; anilist_lookup: boolean; default_visible: boolean; reader_prefs: unknown; managed_private: boolean; owner_user_id: string | null; n: number; pinned: number; members: string[] }>(
       // `paths`: every folder it holds (v0.55.1, #148), the first -- `path`, all a v0.55.0 reads -- first, then by name.
-      `SELECT l.id, l.name, l.path, l.age_rating, l.anilist_lookup, l.reader_prefs, l.managed_private, l.owner_user_id,
+      `SELECT l.id, l.name, l.path, l.age_rating, l.kind, l.auto_genres, l.anilist_lookup, l.default_visible, l.reader_prefs, l.managed_private, l.owner_user_id,
               (SELECT coalesce(array_agg(lp.path ORDER BY lp.path <> l.path, lp.path), '{}') FROM library_paths lp
                 WHERE lp.library_id = l.id) AS paths,
               (SELECT count(*)::int FROM lib_series s WHERE s.library_id = l.id AND ${countable}) AS n,
@@ -3475,6 +3628,11 @@ export default async function adminRoutes(app: FastifyInstance) {
       ageRating: z.number().int().min(0).max(18).nullable().optional(),
       // Automatic title/id enrichment only. Manual Admin Art, relink and tracker actions remain available.
       anilistLookup: z.boolean().optional(),
+      // Whether the library view starts with it selected.
+      defaultVisible: z.boolean().optional(),
+      kind: z.enum(['manga', 'manga_adult', 'webtoon', 'webtoon_adult', 'genre', 'ignore']).nullable().optional(),
+      // kind 'genre': the genres that send a series here (case-blind). Ignored for every other kind.
+      autoGenres: z.array(z.string().trim().min(1).max(60)).max(30).nullable().optional(),
       // Reading defaults for its series (lib/libraryReader.ts). null clears them.
       readerPrefs: LIBRARY_READER.nullable().optional(),
     }).safeParse(req.body);
@@ -3492,8 +3650,9 @@ export default async function adminRoutes(app: FastifyInstance) {
       // Checked under the lock, so two saves cannot both take one folder.
       const held = await heldElsewhere(qq, id, paths);
       if (held) return { held };
-      await qq(`INSERT INTO libraries (id, name, path, age_rating, anilist_lookup, reader_prefs) VALUES ($1,$2,$3,$4,$5,$6)`,
-        [id, b.data.name.trim(), paths[0], b.data.ageRating ?? null, b.data.anilistLookup ?? true, cleanLibraryReader(b.data.readerPrefs)]);
+      await qq(`INSERT INTO libraries (id, name, path, age_rating, anilist_lookup, default_visible, reader_prefs, kind, auto_genres) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+        [id, b.data.name.trim(), paths[0], b.data.ageRating ?? null, b.data.anilistLookup ?? true, b.data.defaultVisible ?? true, cleanLibraryReader(b.data.readerPrefs), b.data.kind ?? null,
+         b.data.kind === 'genre' ? (b.data.autoGenres ?? []) : null]);
       // Reassignment is deliberate and happens here, not in a scan: the scanner keeps an existing folder in
       // the library it is already in, precisely so it can never re-mint an id by recomputing. The longest folder
       // wins, so a new `Manga/Seinen` takes from `Manga` and never the other way, and a pinned series stays put:
@@ -3521,6 +3680,12 @@ export default async function adminRoutes(app: FastifyInstance) {
       ageRating: z.number().int().min(0).max(18).nullable().optional(),
       // false stops future implicit AniList calls for series currently in this library; it does not erase metadata.
       anilistLookup: z.boolean().optional(),
+      // Whether the library view starts with it selected.
+      defaultVisible: z.boolean().optional(),
+      // What it is for (lib/libraryKind.ts): where an Automatic add files a series of that kind. null clears it.
+      kind: z.enum(['manga', 'manga_adult', 'webtoon', 'webtoon_adult', 'genre', 'ignore']).nullable().optional(),
+      // kind 'genre': the genres that send a series here (case-blind). Ignored for every other kind.
+      autoGenres: z.array(z.string().trim().min(1).max(60)).max(30).nullable().optional(),
       // Reading defaults for its series (lib/libraryReader.ts). null clears them.
       readerPrefs: LIBRARY_READER.nullable().optional(),
       // Who may see it. See the note below: this is not simply "insert a row".
@@ -3555,11 +3720,17 @@ export default async function adminRoutes(app: FastifyInstance) {
     if (b.data.name !== undefined) {
       await q('UPDATE libraries SET name = $2 WHERE id = $1', [id, b.data.name.trim()]);
     }
+    if (b.data.kind !== undefined) {
+      await q('UPDATE libraries SET kind = $2, auto_genres = $3 WHERE id = $1', [id, b.data.kind, b.data.kind === 'genre' ? (b.data.autoGenres ?? []) : null]);
+    }
     if (b.data.ageRating !== undefined) {
       await q('UPDATE libraries SET age_rating = $2 WHERE id = $1', [id, b.data.ageRating]);
     }
     if (b.data.anilistLookup !== undefined) {
       await q('UPDATE libraries SET anilist_lookup = $2 WHERE id = $1', [id, b.data.anilistLookup]);
+    }
+    if (b.data.defaultVisible !== undefined) {
+      await q('UPDATE libraries SET default_visible = $2 WHERE id = $1', [id, b.data.defaultVisible]);
     }
     if (b.data.readerPrefs !== undefined) {
       await q('UPDATE libraries SET reader_prefs = $2 WHERE id = $1', [id, cleanLibraryReader(b.data.readerPrefs)]);
@@ -3608,6 +3779,129 @@ export default async function adminRoutes(app: FastifyInstance) {
 
     await logAudit('library.update', { userId: userIdOf(req), detail: { id, ...b.data, moved }, req });
     return { ok: true, moved };
+  });
+
+  // Gather every series of a library under one folder: <target>/<last segment of its current folder>. The source
+  // folder (`MangaDex/`) falls away, the title folder stays. dryRun answers what would happen and touches nothing.
+  app.post('/api/admin/libraries/:id/consolidate', async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const b = z.object({ target: z.string().max(300), dryRun: z.boolean().optional() }).safeParse(req.body);
+    if (!b.success) return reply.code(400).send({ error: 'bad_request' });
+    if (!(await one('SELECT 1 FROM libraries WHERE id = $1', [id]))) return reply.code(404).send({ error: 'not_found' });
+    const typed = b.data.target.trim();
+    const stored = typed ? await storedFolders([typed]) : [];
+    if (!stored) return reply.code(400).send({ error: 'bad_path', message: 'Use a folder path relative to your library root.' });
+    const target = stored[0] ?? '';
+    const mine = (await q<{ path: string }>(
+      `SELECT path FROM library_paths WHERE library_id = $1 UNION SELECT path FROM libraries WHERE id = $1 AND path <> ''`, [id])).map((r) => r.path);
+    const others = (await q<{ path: string }>(
+      `SELECT path FROM library_paths WHERE library_id <> $1 UNION SELECT path FROM libraries WHERE id <> $1 AND path <> ''`, [id])).map((r) => r.path);
+    const under = (f: string, p: string) => f === p || f.startsWith(`${p}/`);
+    // A series keeps its library only if its new folder is still one of that library's: otherwise the next scan
+    // would hand it to a different library.
+    const stays = (dest: string) => id === 'lib' ? !others.some((p) => under(dest, p)) : mine.some((p) => under(dest, p));
+    if (!stays(target || 'x') && target) {
+      return reply.code(400).send({ error: 'outside_library', message: id === 'lib'
+        ? 'That folder belongs to another library.' : 'Pick a folder inside this library (one of its folders, or below one).' });
+    }
+
+    const rows = await q<{ id: string; title: string; folder: string }>(
+      `SELECT s.id, s.title, s.folder FROM lib_series s WHERE s.library_id = $1 AND ${visibleToAll('s')} ORDER BY s.folder`, [id]);
+    const takenRows = await q<{ folder: string; id: string; title: string }>(`SELECT s.folder, s.id, s.title FROM lib_series s WHERE ${visibleToAll('s')}`);
+    const taken = new Map(takenRows.map((r) => [r.folder, r.id]));
+    const titleOf = new Map(takenRows.map((r) => [r.folder, r.title]));
+    const claimedBy = new Map<string, string>();
+    const claimedDest = new Set<string>();
+    type Move = { id: string; title: string; from: string; to: string; status: 'planned' | 'same' | 'conflict' | 'outside' | 'moved' | 'refused'; reason?: string; fix?: string };
+    const moves: Move[] = rows.map((r) => {
+      const leaf = r.folder.slice(r.folder.lastIndexOf('/') + 1);
+      const to = target ? `${target}/${leaf}` : leaf;
+      const m: Move = { id: r.id, title: r.title, from: r.folder, to, status: 'planned' };
+      if (to === r.folder) m.status = 'same';
+      else if (!stays(to)) {
+        m.status = 'outside';
+        m.reason = `"${to}" is not inside one of this library's folders, so a later scan would hand the series to another library.`;
+        m.fix = 'Pick a gather folder that is inside this library.';
+      } else if (claimedDest.has(to.toLowerCase())) {
+        m.status = 'conflict';
+        m.reason = `Another series in this move ("${claimedBy.get(to.toLowerCase())}") also has the folder name "${leaf}", so both would land in "${to}".`;
+        m.fix = 'Rename one of the two folders, then run the gather again.';
+      } else if (taken.has(to) && taken.get(to) !== r.id) {
+        m.status = 'conflict';
+        m.reason = `"${to}" is already the folder of "${titleOf.get(to)}".`;
+        m.fix = 'Rename one of the two folders, or merge the series, then run the gather again.';
+      }
+      if (m.status === 'planned') { claimedDest.add(to.toLowerCase()); claimedBy.set(to.toLowerCase(), r.title); }
+      return m;
+    });
+
+    if (!b.data.dryRun) {
+      for (const m of moves) {
+        if (m.status !== 'planned') continue;
+        const claim = claimSeriesWriter([m.id], [m.from, m.to]);
+        if (!claim) { m.status = 'refused'; m.reason = 'Another task (a download, scan or rename) is using that series right now.'; m.fix = 'Try again when it has finished.'; continue; }
+        try {
+          const r = await renameSeriesFolder(m.id, m.to);
+          if (r.ok) m.status = 'moved'; else { m.status = 'refused'; m.reason = r.reason; m.fix = (r as { fix?: string }).fix; }
+        } catch (e) { m.status = 'refused'; m.reason = (e as Error).message; }
+        finally { claim.release(); }
+      }
+      // The folder the series were gathered into is one of the library's folders from now on, so the list shows
+      // where they went. Not for the default library (it has no list) and not when it already is one, or is
+      // another library's own folder.
+      const gathered = moves.some((m) => m.status === 'moved');
+      if (gathered && id !== 'lib' && target && !mine.includes(target) && !others.includes(target)) {
+        await q('INSERT INTO library_paths (library_id, path) VALUES ($1, $2) ON CONFLICT (path) DO NOTHING', [id, target]);
+      }
+      await logAudit('library.consolidate', {
+        userId: userIdOf(req), detail: { id, target, moved: moves.filter((m) => m.status === 'moved').length }, req });
+    }
+    const count = (st: Move['status']) => moves.filter((m) => m.status === st).length;
+    return {
+      dryRun: !!b.data.dryRun, target,
+      planned: count('planned'), moved: count('moved'), same: count('same'),
+      problems: moves.filter((m) => ['conflict', 'outside', 'refused'].includes(m.status)),
+      sample: moves.filter((m) => m.status === 'planned' || m.status === 'moved').slice(0, 5).map((m) => ({ from: m.from, to: m.to })),
+    };
+  });
+
+  // Before folders are taken out of a library: move the series that live in them to <target>/<series folder name>,
+  // so they are not handed to whichever library holds the old place. `folders` are the ones being removed, `keep`
+  // the ones the library will still hold. dryRun answers what would happen and touches nothing.
+  app.post('/api/admin/libraries/:id/relocate', async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const b = z.object({
+      folders: z.array(z.string().max(300)).min(1).max(LIBRARY_MAX_FOLDERS),
+      keep: z.array(z.string().max(300)).max(LIBRARY_MAX_FOLDERS).optional(),
+      target: z.string().min(1).max(300),
+      dryRun: z.boolean().optional(),
+    }).safeParse(req.body);
+    if (!b.success) return reply.code(400).send({ error: 'bad_request' });
+    if (id === 'lib') return reply.code(400).send({ error: 'bad_request', message: 'The default library has no folder list.' });
+    if (!(await one('SELECT 1 FROM libraries WHERE id = $1', [id]))) return reply.code(404).send({ error: 'not_found' });
+    const target = (await storedFolders([b.data.target]))?.[0];
+    const leaving = await storedFolders(b.data.folders);
+    const keep = b.data.keep?.length ? (await storedFolders(b.data.keep)) : [];
+    if (!target || !leaving || !keep) return reply.code(400).send({ error: 'bad_path', message: 'Use a folder path relative to your library root.' });
+    const under = (f: string, p: string) => f === p || f.startsWith(`${p}/`);
+    // Not into a folder that is being removed, nor one the library keeps: that would not take them out.
+    if (leaving.some((p) => under(target, p))) return reply.code(400).send({ error: 'bad_path', message: 'Pick a folder outside the ones you are removing.' });
+    const all = await q<{ id: string; title: string; folder: string }>(
+      `SELECT s.id, s.title, s.folder FROM lib_series s WHERE s.library_id = $1 AND ${visibleToAll('s')} ORDER BY s.folder`, [id]);
+    const rows = all.filter((r) => leaving.some((p) => under(r.folder, p)) && !keep.some((p) => under(r.folder, p)));
+    const moves = await planFolderMoves(rows, target);
+    if (!b.data.dryRun) {
+      await runFolderMoves(moves);
+      await logAudit('library.relocate', {
+        userId: userIdOf(req), detail: { id, target, moved: moves.filter((m) => m.status === 'moved').length }, req });
+    }
+    const count = (st: FolderMove['status']) => moves.filter((m) => m.status === st).length;
+    return {
+      dryRun: !!b.data.dryRun, target, total: moves.length,
+      planned: count('planned'), moved: count('moved'),
+      problems: moves.filter((m) => m.status === 'conflict' || m.status === 'refused'),
+      sample: moves.filter((m) => m.status === 'planned' || m.status === 'moved').slice(0, 5).map((m) => ({ from: m.from, to: m.to })),
+    };
   });
 
   app.delete('/api/admin/libraries/:id', async (req, reply) => {
@@ -3721,6 +4015,26 @@ export default async function adminRoutes(app: FastifyInstance) {
     });
     await logAudit('series.art_override', { userId: userIdOf(req), detail: { id, kind, mode }, req });
     return { ok: true };
+  });
+
+  // Refresh the banner (Edit details > Banner > ...): look the series up online again and make the picture again from
+  // whatever it has now -- a new cover included. An uploaded banner is the admin's file, so there is nothing to refresh.
+  app.post('/api/admin/series/:id/banner/refresh', async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const row = await getSeriesRow(id);
+    if (!row) return reply.code(404).send({ error: 'not_found' });
+    const ovr = await one<{ banner: string | null; cover: string | null }>('SELECT banner, cover FROM series_overrides WHERE series_id = $1', [id]);
+    if (ovr?.banner === 'upload') return reply.code(409).send({ error: 'not_refreshable', message: 'That banner is an uploaded file.' });
+    let found: 'banner' | 'cover' | null = null;
+    // A chosen banner (a link) is fetched again below; the lookup is for a banner nobody chose, and never for a series
+    // whose cover is its first page by choice, which keeps online art away (lib/seriesArt.ts FIRST_PAGE).
+    if (!ovr?.banner && ovr?.cover !== FIRST_PAGE) found = await huntArt({ id, title: row.title }).catch(() => null);
+    await q(
+      `INSERT INTO series_overrides (series_id, updated_at) VALUES ($1, now())
+       ON CONFLICT (series_id) DO UPDATE SET updated_at = now()`, [id],
+    );
+    await logAudit('series.banner_refresh', { userId: userIdOf(req), detail: { id, found }, req });
+    return { ok: true, found };
   });
 
   // The covers the sources this series uses have for it (#242), for the series page's Change cover. Each is answered by
@@ -4207,6 +4521,47 @@ export default async function adminRoutes(app: FastifyInstance) {
     return { ok: true, enabled: r.enabled, wiring: r.wiring };
   });
 
+  // The extensions in this server's repositories that would supply the sources a list import could not use (the list
+  // carries the exporter's package name, or only a source name for older files). Only reads the catalogue: installing
+  // is the catalogue's own install route, pressed per extension by the admin.
+  app.post('/api/admin/extensions/match', async (req, reply) => {
+    if (needExt(reply)) return;
+    const b = z.object({ sources: z.array(z.object({
+      source: z.string().min(1).max(200), name: z.string().max(200).nullish(), pkgName: z.string().max(200).nullish(),
+    })).max(200) }).safeParse(req.body);
+    if (!b.success) return reply.code(400).send({ error: 'bad_request' });
+    let all;
+    try { all = await listExtensions(); } catch (e) {
+      return reply.code(502).send({ error: 'unreachable', message: (e as Error)?.message || 'Could not reach the extension server.' });
+    }
+    const norm = (n: string) => n.replace(/^tachiyomi:\s*/i, '').replace(/\s\((?:[A-Z]{2,3}(?:-[A-Z]{2,4})?|ALL)\)$/, '').trim().toLowerCase();
+    const found = new Map<string, { pkgName: string; name: string; lang: string | null; nsfw: boolean; installed: boolean }>();
+    const unmatched: string[] = [];
+    for (const s of b.data.sources) {
+      const hit = (s.pkgName && all.find((e) => e.pkgName === s.pkgName))
+        || (s.name ? all.find((e) => !e.obsolete && norm(e.name) === norm(s.name!)) : undefined);
+      if (hit) found.set(hit.pkgName, { pkgName: hit.pkgName, name: hit.name, lang: hit.lang, nsfw: hit.nsfw, installed: hit.installed });
+      else unmatched.push(s.name || s.source);
+    }
+    return { content: [...found.values()], unmatched };
+  });
+
+  /**
+   * Keep every backup extension (fork): each becomes the admin's -- in Discover, never removed for being unused -- in one call, and
+   * the sources are reloaded once. The Extensions panel's "Keep all". A package that is not a backup is theirs already.
+   */
+  app.post('/api/admin/extensions/backups/keep-all', async (req, reply) => {
+    if (needExt(reply)) return;
+    const rows = await backupRows();
+    let kept = 0;
+    for (const [pkg, r] of rows) {
+      if (r.state !== 'active' && r.state !== 'trial') continue;
+      if (await adoptBackup(pkg, { userId: userIdOf(req), reload: false })) kept++;
+    }
+    if (kept) await reloadAll().catch(() => null);
+    return { ok: true, kept };
+  });
+
   app.post('/api/admin/extensions/catalog/:pkgName', async (req, reply) => {
     if (needExt(reply)) return reply;
     const { pkgName } = req.params as { pkgName: string };
@@ -4486,12 +4841,72 @@ export default async function adminRoutes(app: FastifyInstance) {
   // `view=series` (v0.72.0, the page's By series view): also every series with a finding, grouped from each card's full
   // list (lib/health.ts groupBySeries) -- only when the page shows that view.
   app.get('/api/admin/health', async (req, reply) => {
-    const v = z.object({ view: z.enum(['checks', 'series']).optional() }).safeParse(req.query ?? {});
+    const v = z.object({ view: z.enum(['checks', 'series']).optional(), run: z.enum(['0', '1']).optional() }).safeParse(req.query ?? {});
     if (!v.success) return reply.code(400).send({ error: 'bad_request', message: 'view is checks or series' });
-    const report = await runHealthChecks({ bySeries: v.data.view === 'series' });
-    // What the header shows (#101): refreshed whenever somebody looks, so it never disagrees with the page.
+    const bySeries = v.data.view === 'series';
+    // The last run's report, as it was stored (2026-11-18): opening Health, or the Admin overview, no longer runs the checks. They run
+    // on the server's schedule and after whatever changes a finding (scheduleHealthSummaryRefresh), and here on `run=1` -- the page's
+    // Re-check -- or when nothing has been stored yet. `stored` says which the page is looking at.
+    // 2026-12-02 (lib/healthHistory.ts decorateReport): every answer carries `stale` (stored more than 7 h ago) and the
+    // report's `fingerprint`, and each check its `since`, `trend`, `snoozedUntil`, `nightlyFixes`, `rootCause` and
+    // `fingerprint`; snoozes are applied here, on every read, so one that ends needs no new run.
+    if (v.data.run !== '1') {
+      const last = await readHealthReport();
+      if (last) {
+        const d = await decorateReport(last);
+        return { ...d, stored: true, ...(bySeries ? { bySeries: await groupBySeries(d.checks) } : {}) };
+      }
+    }
+    const report = await runHealthChecks();
+    // What the header shows (#101), and the whole report the page reads next time.
     await storeHealthSummary(report).catch(() => {});
-    return report;
+    const d = await decorateReport(report);
+    return { ...d, ...(bySeries ? { bySeries: await groupBySeries(d.checks) } : {}) };
+  });
+  /** What each check said at each stored report, for the last `days` (1-90, default 30): the page's history and sparklines. */
+  app.get('/api/admin/health/history', async (req, reply) => {
+    const v = z.object({ days: z.coerce.number().int().min(1).max(HISTORY_DAYS).optional() }).safeParse(req.query ?? {});
+    if (!v.success) return reply.code(400).send({ error: 'bad_request', message: `days is 1 to ${HISTORY_DAYS}` });
+    return { content: await readHistory(v.data.days ?? 30) };
+  });
+  /**
+   * Snooze a check, or findings in it (their `key`, else `series:<id>` / `source:<id>`), for 1, 7 or 30 days
+   * (lib/healthHistory.ts): until then they count for no status, banner or push. DELETE ends the check's snoozes -- all of
+   * them, or only `findings` ('' is the whole-check snooze). Both answer the check's snoozes as they are now. Audited.
+   */
+  const snoozeBody = z.object({ days: z.union([z.literal(1), z.literal(7), z.literal(30)]), findings: z.array(z.string().min(1).max(500)).max(500).optional() }).strict();
+  const snoozeCheckId = (req: { params: unknown }) => {
+    const id = String((req.params as { check?: string }).check ?? '');
+    return /^[a-z][a-z-]{0,39}$/.test(id) ? id : null;
+  };
+  app.post('/api/admin/health/:check/snooze', async (req, reply) => {
+    const check = snoozeCheckId(req);
+    if (!check) return reply.code(400).send({ error: 'bad_request', message: 'Unknown check' });
+    const b = snoozeBody.safeParse(req.body ?? {});
+    if (!b.success) return reply.code(400).send({ error: 'bad_request', message: 'days is 1, 7 or 30' });
+    await snoozeHealth(check, b.data.days, b.data.findings, userIdOf(req) ?? null);
+    await logAudit('health.snooze', { userId: userIdOf(req), detail: { check, days: b.data.days, findings: b.data.findings?.length ?? 0 }, req });
+    await restoreHealthSummary().catch(() => null);
+    return { ok: true, check, ...(await snoozesOf(check)) };
+  });
+  app.delete('/api/admin/health/:check/snooze', async (req, reply) => {
+    const check = snoozeCheckId(req);
+    if (!check) return reply.code(400).send({ error: 'bad_request', message: 'Unknown check' });
+    const b = z.object({ findings: z.array(z.string().max(500)).max(500).optional() }).safeParse(req.body ?? {});
+    if (!b.success) return reply.code(400).send({ error: 'bad_request', message: 'findings is a list of keys' });
+    const ended = await unsnooze(check, b.data.findings);
+    if (ended) await logAudit('health.unsnooze', { userId: userIdOf(req), detail: { check, ended }, req });
+    await restoreHealthSummary().catch(() => null);
+    return { ok: true, check, ended, ...(await snoozesOf(check)) };
+  });
+  /**
+   * Run ONE check again (the Recheck beside a finding): read-only, never stored, so the header summary keeps saying
+   * what the last full run said. `check` is null when the check has nothing to report any more.
+   */
+  app.post('/api/admin/health/recheck', async (req, reply) => {
+    const b = z.object({ check: z.enum(RECHECKABLE_CHECKS) }).safeParse(req.body ?? {});
+    if (!b.success) return reply.code(400).send({ error: 'bad_request', message: b.error.issues[0]?.message ?? 'Bad body' });
+    return { generatedAt: new Date().toISOString(), check: await recheckCheck(b.data.check) };
   });
   // The header's question, answered from what is stored: never runs the checks (lib/healthSummary.ts).
   app.get('/api/admin/health/summary', async () => ({ summary: await readHealthSummary() }));
@@ -4522,6 +4937,8 @@ export default async function adminRoutes(app: FastifyInstance) {
       await unignoreFinding(check, key);
       await logAudit('health.unignore', { userId: userIdOf(req), detail: { check, key }, req });
     }
+    // The stored report the page reads (readHealthReport) catches up, as after any change to a finding.
+    scheduleHealthSummaryRefresh();
     return { ok: true };
   });
 
@@ -5567,11 +5984,14 @@ export default async function adminRoutes(app: FastifyInstance) {
   });
 
   // ---- sessions across all users ----
-  app.get('/api/admin/sessions', async () => ({
-    content: await q(`SELECT r.id, r.user_id, u.username, u.display_name, r.device_name, r.ip, r.user_agent, r.created_at, r.last_seen
+  // `current` marks the caller's own session, as /auth/sessions does: the page draws "You" there instead of Revoke.
+  app.get('/api/admin/sessions', async (req) => {
+    const own = await callerSession(req);
+    const rows = await q<{ id: string }>(`SELECT r.id, r.user_id, u.username, u.display_name, r.device_name, r.ip, r.user_agent, r.created_at, r.last_seen
       FROM refresh_tokens r JOIN users u ON u.id = r.user_id
-      WHERE r.revoked_at IS NULL AND r.expires_at > now() ORDER BY r.last_seen DESC LIMIT 300`),
-  }));
+      WHERE r.revoked_at IS NULL AND r.expires_at > now() ORDER BY r.last_seen DESC LIMIT 300`);
+    return { content: rows.map((r) => ({ ...r, current: !!own && own === r.id })) };
+  });
   app.delete('/api/admin/sessions/:id', async (req) => {
     await revokeRefreshTokenById((req.params as { id: string }).id);
     await logAudit('admin.session_revoke', { userId: userIdOf(req), req });

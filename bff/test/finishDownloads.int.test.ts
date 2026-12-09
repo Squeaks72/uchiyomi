@@ -102,9 +102,9 @@ after(async () => {
   if (!DSN) return;
   await q('UPDATE server_settings SET finish_downloads = true WHERE id = 1').catch(() => {});
   await q(`DELETE FROM lib_books WHERE series_id LIKE 's_fin_%'`).catch(() => {});
-  await q(`DELETE FROM lib_series WHERE id LIKE 's_fin_%' OR folder LIKE 'Fin Refuse/%' OR library_id = $1`, [LIB]).catch(() => {});
+  await q(`DELETE FROM lib_series WHERE id LIKE 's_fin_%' OR folder = ANY($2) OR library_id = $1`, [LIB, ['Refused First', 'Refused Off']]).catch(() => {});
   await q('DELETE FROM source_health WHERE source_id = ANY($1::text[])', [[FIN, REF, COOLED, PLREF]]).catch(() => {});
-  await q(`DELETE FROM lib_series WHERE folder LIKE 'Fin Cooled/%' OR folder LIKE 'Fin Page List/%'`).catch(() => {});
+  await q(`DELETE FROM lib_series WHERE folder = ANY($1)`, [['Cooled At Start', 'Page List Refused']]).catch(() => {});
   await q('DELETE FROM libraries WHERE id = $1', [LIB]).catch(() => {});
 });
 
@@ -251,7 +251,7 @@ test('an add whose first chapter a site refused keeps the series, behind', { ski
   try {
     const r = await addSeriesFromSource({ source: REF, sourceId: `${REF}-1`, wait: false });
     assert.equal(r.started, true, r.message);
-    const row = await settle('Fin Refuse/Refused First');
+    const row = await settle('Refused First');
     // Reintroduce by answering the refusal alone (routes/sources.ts keepForLater): no row, and nothing to resume.
     assert.ok(row, 'the series is saved although no chapter landed');
     assert.equal(row.source_checked_at, null, 'never checked: the finishing sweep takes it first');
@@ -266,10 +266,10 @@ test('an add whose first chapter a site refused keeps the series, behind', { ski
     await q('DELETE FROM source_health WHERE source_id = $1', [REF]); // the first refusal's cooldown
     const off = await addSeriesFromSource({ source: REF, sourceId: `${REF}-off`, wait: false });
     assert.equal(off.started, true, off.message);
-    assert.equal(await settle('Fin Refuse/Refused Off'), undefined, 'switched off, a refused first chapter keeps nothing');
+    assert.equal(await settle('Refused Off'), undefined, 'switched off, a refused first chapter keeps nothing');
   } finally {
     await q('UPDATE server_settings SET finish_downloads = true WHERE id = 1');
-    await q(`DELETE FROM lib_series WHERE folder LIKE 'Fin Refuse/%'`).catch(() => {});
+    await q(`DELETE FROM lib_series WHERE folder = ANY($1)`, [['Refused First', 'Refused Off']]).catch(() => {});
     await q('DELETE FROM source_health WHERE source_id = $1', [REF]).catch(() => {});
   }
 });
@@ -357,7 +357,7 @@ test('an add whose source is cooling keeps the series, and so does one whose pag
              ON CONFLICT (source_id) DO UPDATE SET blocked_until = EXCLUDED.blocked_until`, [COOLED]);
     const r1 = await addSeriesFromSource({ source: COOLED, sourceId: `${COOLED}-1`, wait: false });
     assert.equal(r1.started, true, r1.message);
-    const row1 = await settle('Fin Cooled/Cooled At Start');
+    const row1 = await settle('Cooled At Start');
     assert.ok(row1, 'the series is kept although its source was cooling');
     assert.equal(row1.source_checked_at, null);
     assert.equal(Number(row1.source_missing), 3);
@@ -370,12 +370,12 @@ test('an add whose source is cooling keeps the series, and so does one whose pag
     // list's error bare: no blockStatus, 422, no row.
     const r2 = await addSeriesFromSource({ source: PLREF, sourceId: `${PLREF}-1`, wait: false });
     assert.equal(r2.started, true, r2.message);
-    const row2 = await settle('Fin Page List/Page List Refused');
+    const row2 = await settle('Page List Refused');
     assert.ok(row2, 'the series is kept although its source refused the page list');
     assert.equal(row2.source_checked_at, null);
   } finally {
     await q('DELETE FROM source_health WHERE source_id = ANY($1::text[])', [[COOLED, PLREF]]).catch(() => {});
-    await q(`DELETE FROM lib_series WHERE folder LIKE 'Fin Cooled/%' OR folder LIKE 'Fin Page List/%'`).catch(() => {});
+    await q(`DELETE FROM lib_series WHERE folder = ANY($1)`, [['Cooled At Start', 'Page List Refused']]).catch(() => {});
   }
 });
 

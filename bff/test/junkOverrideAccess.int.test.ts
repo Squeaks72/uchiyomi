@@ -8,6 +8,10 @@
 // with no access to a library could hide pages inside it, in a chapter nobody with access had ever opened,
 // and the flag would then apply to the admin as well.
 //
+// Since ae4f101b only an admin may set it at all (actsAsAdmin: a member, or an admin's token without the admin scope, is
+// refused 403). The visibility gate below still holds for the admin: a series nobody can see (soft-deleted) is not
+// writable either, and the page number is bounded by the resolved page list.
+//
 // The two books here are IDENTICAL apart from visibility — same page dimensions, same shape — so a pass
 // cannot come from one of them merely failing to resolve for some unrelated reason.
 //
@@ -29,6 +33,8 @@ const HIDDEN = 's_jo_hidden';     // soft-deleted: visible to nobody
 const ALL = [OPEN, HIDDEN];
 const BOOK = (s: string) => `b_${s}`;
 const USER = 'jo-user';
+const ADMIN = 'jo-admin';
+const USERS = [USER, ADMIN];
 const DIMS = JSON.stringify([
   { name: '001.png', width: 600, height: 900 },
   { name: '002.png', width: 600, height: 900 },
@@ -46,7 +52,7 @@ async function setup() {
   await q('DELETE FROM page_hashes WHERE book_id = ANY($1)', [ALL.map(BOOK)]).catch(() => {});
   await q('DELETE FROM lib_books WHERE id = ANY($1)', [ALL.map(BOOK)]).catch(() => {});
   await q('DELETE FROM lib_series WHERE id = ANY($1)', [ALL]).catch(() => {});
-  await q('DELETE FROM users WHERE username = $1', [USER]).catch(() => {});
+  await q('DELETE FROM users WHERE username = ANY($1)', [USERS]).catch(() => {});
 
   for (const id of ALL) {
     await q(`INSERT INTO lib_series (id, source, title, folder, books_count) VALUES ($1,'T!jo',$1,$2,1)`,
@@ -59,14 +65,20 @@ async function setup() {
   }
   await q('UPDATE lib_series SET deleted_at = now() WHERE id = $1', [HIDDEN]);
 
-  const u = await q<{ id: string }>(
+  const mk = async (name: string, role: string) => (await q<{ id: string }>(
     `INSERT INTO users (username, display_name, password_hash, role, auth_kind)
-     VALUES ($1,$1,'x','user','password') RETURNING id`, [USER]);
+     VALUES ($1,$1,'x',$2,'password') RETURNING id`, [name, role]))[0].id;
+  const member = await mk(USER, 'user');
+  const admin = await mk(ADMIN, 'admin');
   const app = Fastify();
   await app.register(jwt, { secret: process.env.JWT_SECRET! });
   await app.register(catalogRoutes);
   await app.ready();
-  return { app, q, auth: { authorization: `Bearer ${app.jwt.sign({ sub: u[0].id, role: 'user' })}` } };
+  return {
+    app, q,
+    auth: { authorization: `Bearer ${app.jwt.sign({ sub: admin, role: 'admin' })}` },
+    member: { authorization: `Bearer ${app.jwt.sign({ sub: member, role: 'user' })}` },
+  };
 }
 
 // Cleaning up AFTER as well as before. Hygiene, not a fix: a user left behind by this file is what first
@@ -80,13 +92,13 @@ after(async () => {
   await q('DELETE FROM page_hashes WHERE book_id = ANY($1)', [ALL.map(BOOK)]).catch(() => {});
   await q('DELETE FROM lib_books WHERE id = ANY($1)', [ALL.map(BOOK)]).catch(() => {});
   await q('DELETE FROM lib_series WHERE id = ANY($1)', [ALL]).catch(() => {});
-  await q('DELETE FROM users WHERE username = $1', [USER]).catch(() => {});
+  await q('DELETE FROM users WHERE username = ANY($1)', [USERS]).catch(() => {});
 });
 
 const put = (app: any, book: string, page: number, junk: boolean | null, auth: any) =>
   app.inject({ method: 'PUT', url: `/api/books/${book}/pages/${page}/junk`, headers: auth, payload: { junk } });
 
-test('a page in a series you can see can be marked by hand', { skip }, async () => {
+test('a page in a series you can see can be marked by hand (by an admin)', { skip }, async () => {
   const { app, q, auth } = await setup();
   try {
     const r = await put(app, BOOK(OPEN), 2, true, auth);
@@ -98,13 +110,24 @@ test('a page in a series you can see can be marked by hand', { skip }, async () 
 
 test('a page in a series you cannot see cannot be touched', { skip }, async () => {
   // Reintroduce by writing setPageOverride straight from :id and :n, skipping the bookPages resolve: this
-  // returns 200 and the row appears, so a member hides pages in a library they have no access to.
+  // returns 200 and the row appears, so pages are flagged in a series nobody can open.
   const { app, q, auth } = await setup();
   try {
     const r = await put(app, BOOK(HIDDEN), 2, true, auth);
     assert.equal(r.statusCode, 404, `expected 404 for a hidden series, got ${r.statusCode}`);
     const rows = await q('SELECT 1 FROM page_hashes WHERE book_id = $1', [BOOK(HIDDEN)]);
     assert.equal(rows.length, 0, 'nothing may be written for a book the caller cannot see');
+  } finally { await app.close(); }
+});
+
+test('a member cannot mark a page, not even in a series they can see: the flag changes what everyone sees', { skip }, async () => {
+  // Reintroduce by dropping the actsAsAdmin check: 200, and a member's call hides a page for every account.
+  const { app, q, member } = await setup();
+  try {
+    const r = await put(app, BOOK(OPEN), 2, true, member);
+    assert.equal(r.statusCode, 403, r.body);
+    const rows = await q('SELECT 1 FROM page_hashes WHERE book_id = $1', [BOOK(OPEN)]);
+    assert.equal(rows.length, 0, 'nothing may be written for a member');
   } finally { await app.close(); }
 });
 

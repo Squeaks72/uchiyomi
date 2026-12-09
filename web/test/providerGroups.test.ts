@@ -50,10 +50,11 @@ test('a source says its state in words: a word on its row, a mark in its sheet, 
   assert.doesNotMatch(row, /\{s\.(state|standing)\}<|>\{s\.(state|standing)\}/, 'the row prints the server\'s token');
   assert.match(read('components/SourceSheet.tsx'), /<StatusMark tone=\{says\.tone\} label=\{says\.word\} size="md" \/>/, 'the sheet does not say its state as a mark');
   assert.doesNotMatch(panel + read('components/SourceSheet.tsx'), /'rate-limited'|\bSTATUS_STYLE\b/, 'the server\'s token, or the capsule tints, are back');
-  // MangaDex's languages and the language of sites that do not say are offered where the cards were: Add sources, and
-  // a MangaDex source's own sheet. Drop either: "… offered nowhere" fails.
-  const add = slice(panel, 'function AddSources(', 'function AddSite(');
-  assert.match(add, /<MangadexLanguages sources=\{\(overview\?\.sources \?\? \[\]\)\.filter\(\(s\) => s\.kind === 'mangadex'\)\}/, 'MangaDex\'s languages are offered nowhere');
-  assert.match(add, /<UnstatedLanguageRow \/>/, 'the language of sites that do not say is offered nowhere');
-  assert.match(read('components/SourceSheet.tsx'), /\{s\?\.kind === 'mangadex' && \(\s*<div[^>]*>\s*<MangadexLanguages open /, 'a MangaDex source\'s sheet has no languages');
+  // MangaDex's languages and the language of sites that do not say are in ONE place, Sources → Languages (2026-12-02); a
+  // MangaDex source's own sheet links there. Drop either: "… offered nowhere" fails.
+  const langs = slice(panel, 'function SourceLanguages(', 'function SourcePacksRow(');
+  assert.match(langs, /<MangadexLanguages open sources=\{\(overview\?\.sources \?\? \[\]\)\.filter\(\(s\) => s\.kind === 'mangadex'\)\}/, 'MangaDex\'s languages are offered nowhere');
+  assert.match(langs, /<UnstatedLanguageRow \/>/, 'the language of sites that do not say is offered nowhere');
+  assert.doesNotMatch(slice(panel, 'function AddSources(', 'function SourceLanguages('), /<MangadexLanguages|<UnstatedLanguageRow/, 'the languages are in two places again');
+  assert.match(read('components/SourceSheet.tsx'), /\{s\?\.kind === 'mangadex' && \(\s*<div[^>]*>\s*<button type="button" onClick=\{onSourceLanguages \?\? onClose\} data-source-languages-link/, 'a MangaDex source\'s sheet does not link to its languages');
 });

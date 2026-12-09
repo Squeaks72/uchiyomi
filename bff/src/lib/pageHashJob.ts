@@ -1,6 +1,8 @@
 import { join } from 'path';
-import { pool, q } from './db';
-import { cbzPageAt, LIBRARY_ROOT } from './library';
+import { q } from './db';
+import { tryJobLock } from './jobLock';
+import { waitQuiet } from './quietGate';
+import { eachChapterPage, LIBRARY_ROOT } from './library';
 import { catalogRootUnavailable } from './catalogRootGuard';
 import { pageHash } from './pageHash';
 
@@ -65,24 +67,27 @@ async function pool_<T>(items: T[], n: number, worker: (t: T) => Promise<void>):
 
 interface Row { id: string; root: string | null; file: string }
 
+const TRANSIENT = new Set(['EBUSY', 'EIO', 'EMFILE', 'ENFILE', 'EAGAIN', 'ETIMEDOUT', 'ENOMEM', 'ESTALE', 'EINTR']);
+
 /** Hash every page of one chapter. Returns how many pages were read and how many could not be. */
-async function hashChapter(b: Row): Promise<{ ok: number; bad: number }> {
+async function hashChapter(b: Row): Promise<{ ok: number; bad: number; retry?: boolean }> {
   const abs = join(b.root || LIBRARY_ROOT, b.file);
   let ok = 0;
   let bad = 0;
   const rows: Array<[string, number, string | null]> = [];
-  for (let i = 0; ; i++) {
-    let page: Awaited<ReturnType<typeof cbzPageAt>> = null;
-    try {
-      page = await cbzPageAt(abs, i);
-    } catch {
-      break; // the archive itself is unreadable; stop rather than spin
+  try {
+    let i = 0;
+    for await (const page of eachChapterPage(abs)) {
+      const h = await pageHash(page.bytes);
+      rows.push([b.id, ++i, h]);
+      if (h) ok++; else bad++;
     }
-    if (!page) break;
-    const h = await pageHash(page.bytes);
-    rows.push([b.id, i + 1, h]);
-    if (h) ok++; else bad++;
-    if (i + 1 >= page.total) break;
+  } catch (e) {
+    // A read that FAILED because the machine was busy or unwell is not a chapter that was looked at: stamping the mark would retire it
+    // from the junk rule for good (healthFiles.ts made the same mistake and documents it). Those errors pass without a mark, so the
+    // next run tries again. A file that is not there, or an archive that is not readable, IS stamped as before -- it would only fail the
+    // same way on every run, and the count would never reach zero.
+    if (TRANSIENT.has((e as NodeJS.ErrnoException)?.code ?? '')) return { ok, bad: bad + 1, retry: true };
   }
   // ⚠️ EVERY chapter gets the page-0 mark, whether or not it produced anything. That row is what "this
   // chapter has been looked at" MEANS, and the queue below asks for exactly that -- so the two can never
@@ -114,15 +119,9 @@ async function hashChapter(b: Row): Promise<{ ok: number; bad: number }> {
 
 /** Hash pages for every chapter not yet looked at. Safe to call repeatedly; safe to interrupt. */
 export async function runPageHashBackfill(opts: { max?: number } = {}): Promise<PageHashProgress> {
-  const client = await pool.connect();
-  let held = false;
-  try {
-    const got = await client.query<{ ok: boolean }>('SELECT pg_try_advisory_lock($1) AS ok', [LOCK]);
-    held = !!got.rows[0]?.ok;
-    if (!held) return phState;
-  } finally {
-    if (!held) client.release();
-  }
+  // On the job-lock connection, not a pooled one held for the whole pass (lib/jobLock.ts).
+  const release = await tryJobLock(LOCK);
+  if (!release) return phState;
 
   phState.running = true;
   phState.startedAt = Date.now();
@@ -148,6 +147,8 @@ export async function runPageHashBackfill(opts: { max?: number } = {}): Promise<
       if (why) { down.push(root); console.warn(`[pagehash] ${root} cannot be read (${why}) -- is the volume mounted? Its chapters were left for a later pass`); }
     }
     for (;;) {
+      // Give way to the backup, a repair or a full sweep between batches, and carry on after (lib/quietGate.ts).
+      if (!(await waitQuiet({ onPause: (why) => console.log(`[pagehash] paused while the ${why} runs`) }))) break;
       const batch = await q<Row>(
         `SELECT b.id, b.root, b.file FROM lib_books b
           WHERE b.pruned_at IS NULL
@@ -174,8 +175,7 @@ export async function runPageHashBackfill(opts: { max?: number } = {}): Promise<
     phState.running = false;
     phState.finishedAt = Date.now();
     phState.ms = phState.finishedAt - (phState.startedAt ?? phState.finishedAt);
-    await client.query('SELECT pg_advisory_unlock($1)', [LOCK]).catch(() => {});
-    client.release();
+    await release();
     if (phState.chapters) {
       console.log(`[pagehash] ${phState.chapters} chapters, ${phState.pages} pages, ${phState.failed} unreadable, ${phState.ms}ms`);
     }

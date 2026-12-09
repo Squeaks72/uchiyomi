@@ -544,8 +544,12 @@ async function syncFailed(userId: string, provider: Provider, e: unknown): Promi
   const err = e as Error & { authFailed?: boolean };
   // a bad token will fail on every future chapter too -- disable it rather than retry forever
   if (err.authFailed) {
-    await q('UPDATE user_trackers SET enabled=false, last_error=$3 WHERE user_id=$1 AND provider=$2',
+    // EDGE-TRIGGERED (2026-12-02): the connection used to switch itself off in silence, and its owner found out weeks later
+    // that nothing had reached the tracker. The one write that turns it off tells them -- push, and their own email when
+    // they have it -- and a connection already off says nothing again.
+    const off = await q<{ provider: string }>('UPDATE user_trackers SET enabled=false, last_error=$3 WHERE user_id=$1 AND provider=$2 AND enabled RETURNING provider',
       [userId, provider, TOKEN_REJECTED]);
+    if (off.length) void tellSignInAgain(userId, provider);
   } else if (isRateLimit(e)) {
     // The service asked for room and every retry was spent: a state the next good push clears, never an error.
     // Reintroduce by writing the message: "a 429 that does not end reads 'syncing slowly'" in anilistQuota.int.test.ts.
@@ -553,6 +557,22 @@ async function syncFailed(userId: string, provider: Provider, e: unknown): Promi
   } else {
     await markError(userId, provider, err.message?.slice(0, 200) || 'sync failed');
   }
+}
+
+/** "AniList needs you to sign in again", to the account whose connection was just switched off. Never throws. */
+export async function tellSignInAgain(userId: string, provider: Provider): Promise<void> {
+  try {
+    const name = ADAPTERS[provider]?.label ?? provider;
+    const title = `${name} needs you to sign in again`;
+    const body = `${name} stopped accepting this connection, so your reading is not being sent there. Connect it again in Profile → Connections.`;
+    // Loaded here, not at the top: push and the notify modules reach far into the app, and this module loads early.
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { notifyUser } = require('./push') as typeof import('./push');
+    await notifyUser(userId, title, body, '/profile/', `tracker-${provider}`).catch(() => false);
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { emailUser } = require('./notify/readerEmail') as typeof import('./notify/readerEmail');
+    await emailUser(userId, title, body).catch(() => false);
+  } catch { /* a notice that could not be sent; the Connections page still says so */ }
 }
 
 async function markError(userId: string, provider: Provider, msg: string): Promise<void> {

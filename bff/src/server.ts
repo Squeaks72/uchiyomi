@@ -3,6 +3,18 @@
 // reading anything, but that order is an accident this line stops relying on. A no-op on a server.
 import './lib/desktop';
 import { uploadSeriesRoutes } from './routes/upload';
+import versionRoutes from './routes/versions';
+import requestRoutes from './routes/requests';
+import shuffleRoutes from './routes/shuffle';
+import readerEmailRoutes from './routes/readerEmail';
+import edgeMarkRoutes from './routes/edgeMarks';
+import { scheduleEdgeMarks, runEdgeMarks } from './lib/edgeMarks';
+import { bootDelay, stampRun, stamped } from './lib/jobClock';
+import { catchUp, CATCH_UP_MS } from './lib/notify/catchUp';
+import notifyPrefsRoutes from './routes/notifyPrefs';
+import bookorbitMeRoutes from './routes/bookorbitMe';
+import { scheduleVersionKeeper } from './lib/versionKeeper';
+import { scheduleEndorser } from './lib/endorse';
 import Fastify from 'fastify';
 import { APP_ROUTER_OPTIONS } from './lib/httpLimits';
 import cookie from '@fastify/cookie';
@@ -19,14 +31,18 @@ import { DL_ROOT } from './lib/library';
 import { OWNED } from './lib/backend';
 import { migrate } from './lib/migrate';
 import { loadSources, loadCustomSites, loadBuiltins, listSources, loadSuwayomiSources, scheduleSuwayomiRetry, suwayomiConfigured } from './lib/sources';
-import { scheduleFingerprintBackfill } from './lib/fingerprintJob';
-import { schedulePageHashBackfill } from './lib/pageHashJob';
+import { scheduleFingerprintBackfill, scheduledPass as scheduledFingerprintPass } from './lib/fingerprintJob';
+import { schedulePageHashBackfill, runPageHashBackfill, RECHECK_MS as PAGE_HASH_RECHECK_MS } from './lib/pageHashJob';
+import { schedulePanelJobs } from './lib/panelJob';
+import panelRoutes from './routes/panels';
 import { solverHealth } from './lib/health';
 import { refreshHealthSummary } from './lib/healthSummary';
+import { recountUnreadable } from './lib/healthFiles';
 import { scheduleMatchCheck } from './lib/matchCheck';
 import { startTitleWorks } from './lib/discoverIdentity';
 import { scheduleMergeLeftovers } from './lib/mergeLeftovers';
 import { scheduleAniListScores } from './lib/anilistScores';
+import { scheduleVolumes } from './lib/volumes';
 import { initializeTitleLogoScan, startTitleLogoScan } from './lib/titleLogoScan';
 import { initializeTitleExtractions, startTitleExtractions } from './lib/titleExtraction';
 import { initializeTitleExtractionBatch, startTitleExtractionBatch } from './lib/titleExtractionBatch';
@@ -35,13 +51,19 @@ import { runSourceCheck } from './lib/sourceWatchdog';
 import { runSweep } from './lib/updater';
 import { behindCount, finishDownloadsOn, nextCooldownEnd as finishCooldownEnd, wantQuiet, FINISH_MINUTES, FINISH_PER_SERIES, FINISH_SWEEP_MAX } from './lib/finishDownloads';
 import { refreshMissingRadars } from './lib/releaseRadar';
-import { runRepair, setRepairNext, REPAIR_HOURS } from './lib/repair';
-import { AFTER_NIGHTLY_AUTOFIX, autofixSettled, closeInterruptedAutofix, startAutofix } from './lib/autofix';
+import { purgeRecycled } from './lib/unmapped';
+import { runSync } from './lib/bookorbitSync';
+import { runRepair, setRepairNext, REPAIR_HOURS, repairHourOf, recordNightlyEnd, type NightlyGate, type RepairResult } from './lib/repair';
+import { checkNightly, engineWatchTick } from './lib/healthAlerts';
+import { backupWithin, BACKUP_WARN_H, jobClocks } from './lib/healthExtra';
+import { extensionEngineCheck } from './lib/engineHealth';
+import { engineState } from './lib/sources/suwayomi/engineState';
+import { AFTER_NIGHTLY_AUTOFIX, autofixSettled, autofixState, closeInterruptedAutofix, startAutofix } from './lib/autofix';
 import { startArchive } from './lib/archive';
 import { startHeroWarmup } from './lib/autoHero';
 import { closeInterruptedFindRuns, findSettledWithin } from './lib/findSources';
 import { loadUnstatedLang } from './lib/seriesLang';
-import { refreshNoticesActive } from './lib/noticeSettings';
+import { applyNoticeDefault, refreshNoticesActive } from './lib/noticeSettings';
 import { loadAdultSources } from './lib/visibility';
 import { loadMangadexLangs } from './lib/sources/mangadexLangs';
 import { runChapterCleanup, unpruneRestored } from './lib/chapterCleanup';
@@ -51,7 +73,7 @@ import { startSweeper } from './lib/imageCache';
 import { pruneAudit } from './lib/audit';
 import { pruneRing } from './lib/deviceRing';
 import { startActivityLog, flushActivityLog } from './lib/activityLog';
-import { runBackup, backupDelay, backupSettings, stampDelay } from './lib/backup';
+import { runBackup, backupDelay, backupSettings, stampDelay, msUntilHour } from './lib/backup';
 import { firstRunFloor, DESKTOP_FLOORS } from './lib/desktop';
 import { scoutTick, storeLook, SCOUT_TICK_MS } from './lib/sourceScout';
 import { backupUpkeep, BACKUP_UPKEEP_MS } from './lib/backupExtensions';
@@ -79,12 +101,14 @@ import kosyncRoutes from './routes/kosync';
 import externalReaderRoutes from './routes/externalReaders';
 import { privateLibraryRoutes, privateResponseHeaders } from './routes/privateLibrary';
 import { privateAdminContentGuard, privateAdminResponse } from './lib/privateAdmin';
-import notifyRoutes from './routes/notify';
+import notifyRoutes, { myNotifyRoutes } from './routes/notify';
 import translateRoutes from './routes/translate';
 import { stopEngine } from './lib/translate/engine';
 import commentRoutes from './routes/comments';
 import { isDesktop } from './lib/desktop';
+import { healFolderCase } from './lib/libraryFolders';
 import { installDesktopGuards } from './lib/desktopGuard';
+import { acceptChunkedNoBody } from './lib/chunkedNoBody';
 import { ensureDesktopUser } from './lib/desktopUser';
 import { initialiseBulkChapterDeleteRuns } from './lib/bulkChapterDelete';
 import { authFacts, authModeProblems, authModeWarnings } from './lib/authMode';
@@ -125,11 +149,13 @@ async function main() {
     process.exit(1);
   }
   for (const w of await authModeWarnings()) console.warn(`[auth] ${w}`);
+  await healFolderCase().catch((e) => console.warn(`[library] could not respell renamed folders: ${(e as Error)?.message || e}`));
   // The language of sources and series that do not say (lib/lang.ts), before anything compares languages. A
   // database that cannot be read here leaves English, the default, and never stops the boot.
   await loadUnstatedLang().catch((e) => console.warn(`[lang] could not read the unstated language: ${(e as Error)?.message || e}`));
   // Whether any notice-chapter switch is on (lib/noticeChapters.ts), before the first query is built: while none is,
   // every query is the one the previous release ran. Unreadable leaves them off, as they were before the feature.
+  await applyNoticeDefault();
   await refreshNoticesActive().catch((e) => console.warn(`[notices] could not read the switches: ${(e as Error)?.message || e}`));
   // The sources the admin rated Adult only (lib/visibility.ts sourceRatedAdult), before anything asks which sources an
   // account may reach. Unreadable, the first read of the 18+ lists loads them.
@@ -230,6 +256,8 @@ async function main() {
   // Desktop only: the Host allowlist (DNS rebinding) and the hidden routes, as one root onRequest hook that runs
   // ahead of every route, /livez included, and of every plugin's own auth (lib/desktopGuard.ts).
   if (isDesktop()) installDesktopGuards(app);
+  // A body-less POST from a proxy that frames it as chunked is not a body of an unknown type (lib/chunkedNoBody.ts).
+  acceptChunkedNoBody(app);
 
   /**
    * Liveness, deliberately separate from readiness.
@@ -290,7 +318,9 @@ async function main() {
   await app.register(adminRoutes);
   // Notification targets (#70): admin-only, with its own hooks, like admin.ts.
   await app.register(notifyRoutes);
+  await app.register(myNotifyRoutes);
   await app.register(catalogRoutes);
+  await app.register(panelRoutes);
   await app.register(imageRoutes);
   await app.register(personalRoutes);
   await app.register(privateLibraryRoutes);
@@ -299,6 +329,14 @@ async function main() {
   await app.register(downloadRoutes);
   await app.register(uploadSeriesRoutes);
   await app.register(sourceRoutes);
+  await app.register(versionRoutes);
+  await app.register(requestRoutes);
+  await app.register(shuffleRoutes);
+  await app.register(readerEmailRoutes);
+  // Quiet hours, 18+ in notifications and the last email failure (Profile -> Notifications), and the targets' quiet hours.
+  await app.register(notifyPrefsRoutes);
+  await app.register(bookorbitMeRoutes);
+  await app.register(edgeMarkRoutes);
   // Translated pages (v0.85.0): answers "off" until an admin downloads the engine and turns it on. Hidden on desktop
   // (DESKTOP_HIDDEN_ROUTES), whose server runs inside the app, where the engine's processes cannot (docs/DESKTOP.md).
   await app.register(translateRoutes);
@@ -331,6 +369,13 @@ async function main() {
     pruneRing().catch((e) => app.log.warn({ err: e }, 'device ring prune failed'));
   };
   setTimeout(pruneRefusals, 10 * 60_000).unref();
+  // Chapter files flagged "no page can be read" by a failed read, not a broken file (lib/pageCount.ts countPagesOrNull): counted
+  // again once, a few minutes after boot, slowly. Real zeros stay; the rest leave Health's card.
+  setTimeout(() => {
+    recountUnreadable({ max: 50_000, conc: 3 })
+      .then((r) => { if (r.fixed) app.log.info(`health: ${r.fixed} of ${r.checked} flagged chapter files can be read after all`); })
+      .catch((e) => app.log.warn({ err: e }, 'recount of flagged chapter files failed'));
+  }, 4 * 60_000).unref();
   setInterval(pruneRefusals, 24 * 60 * 60_000).unref();
 
   // Periodic new-chapter check (owned mode), self-rescheduling so the admin can change the interval live.
@@ -481,6 +526,10 @@ async function main() {
    * announced, in both directions, so recovery is told too.
    * Reintroduce by pushing whenever the status is bad rather than when it changes: a solver that dies on
    * Friday sends 48 notifications by Sunday and the operator turns them off.
+   *
+   * The FIRST look counts as a change when it is bad (2026-12-02): `null` is "nothing known yet", and a solver already
+   * dead when the server started never changed from bad to bad, so it was never told at all. A first look that is fine
+   * says nothing -- there is no recovery to report.
    */
   {
     const HOUR = 60 * 60 * 1000;
@@ -489,9 +538,9 @@ async function main() {
       try {
         const h = await solverHealth();
         const bad = h.status === 'problem' || h.status === 'warn';
-        if (lastBad !== null && bad !== lastBad) {
+        if (lastBad === null ? bad : bad !== lastBad) {
           await notifyAdmins(
-            bad ? 'Cloudflare solver needs attention' : 'Cloudflare solver recovered',
+            bad ? 'Cloudflare helper needs attention' : 'Cloudflare helper recovered',
             h.summary,
             '/admin/',
             'solver',
@@ -504,6 +553,48 @@ async function main() {
         app.log.error(e as any);
       }
       setTimeout(tick, HOUR).unref();
+    };
+    setTimeout(tick, firstRunFloor(10 * 60 * 1000, 'solverHealth')).unref();
+  }
+
+  /**
+   * Notifications that waited (2026-12-02, lib/notify/catchUp.ts): every ten minutes, what quiet hours held goes to whoever's
+   * hours have ended, as one catch-up, and the finishing sweep's chapters that no full sweep's digest took within six
+   * hours go out on their own. With nothing held it is one small query per channel.
+   */
+  {
+    const tick = async () => {
+      await catchUp();
+      setTimeout(tick, CATCH_UP_MS).unref();
+    };
+    setTimeout(tick, firstRunFloor(5 * 60 * 1000, 'solverHealth')).unref();
+  }
+
+  /**
+   * The nightly's clock for the alerts (lib/healthAlerts.ts checkNightly): its last end and interval, null while it is
+   * switched off.
+   */
+  const nightlyAlerts = async () => {
+    const clock = (await jobClocks().catch(() => [])).find((j) => j.id === 'repair');
+    await checkNightly(clock ? { lastEnd: clock.last, everyMs: clock.everyMs, running: !!clock.running } : null);
+  };
+
+  /**
+   * The extension engine's watch (2026-12-02, lib/healthAlerts.ts engineWatchTick): the solver's watch above, for the
+   * engine -- a push when it stops answering or starts refusing Uchiyomi, and when it is back, under the admins' 'engine'
+   * switch. Every fifteen minutes: one memoised probe (lib/extensionEngine.ts engineProbe). The first look after a boot
+   * counts as a change when the engine is already down.
+   */
+  if (suwayomiConfigured()) {
+    const QUARTER = 15 * 60 * 1000;
+    const tick = async () => {
+      try {
+        const c = await extensionEngineCheck();
+        await engineWatchTick(suwayomiConfigured() ? engineState() : null, c?.summary ?? '');
+      } catch (e) {
+        app.log.error(e as any);
+      }
+      setTimeout(tick, QUARTER).unref();
     };
     setTimeout(tick, firstRunFloor(10 * 60 * 1000, 'solverHealth')).unref();
   }
@@ -523,6 +614,10 @@ async function main() {
       } catch (e) {
         app.log.warn(`health summary: ${(e as Error)?.message || e}`);
       }
+      // 2026-12-02 (lib/healthAlerts.ts): a nightly that failed, was interrupted (told at the first refresh after the
+      // restart that cut it off) or is overdue is pushed to the admins, each once. The refresh itself pushes what got worse.
+      await nightlyAlerts();
+      await stampRun('healthSummary');
       setTimeout(tick, SIX_HOURS).unref();
     };
     setTimeout(tick, firstRunFloor(20 * 60 * 1000, 'healthSummary')).unref();
@@ -534,7 +629,10 @@ async function main() {
    * for whatever is still unchecked. Health's Duplicate series reads only checked links (lib/health.ts), so nothing is
    * grouped -- or merged by Fix everything -- on a link this has not looked at yet.
    */
-  scheduleMatchCheck(app.log);
+  // 2026-12-02: these periodic jobs resume their rhythm from a stored last run (lib/jobClock.ts) and, when due at boot,
+  // start in their own slot over the first two hours rather than all within half an hour of every restart.
+  const SIX_HOURS_MS = 6 * 60 * 60 * 1000;
+  void bootDelay('matchCheck', SIX_HOURS_MS).then((d) => scheduleMatchCheck(app.log, d, SIX_HOURS_MS, 'matchCheck'));
 
   /**
    * Discover's name lookups (v0.56.0, lib/discoverIdentity.ts): the known names load, and the asking -- AniList, MangaDex,
@@ -553,7 +651,13 @@ async function main() {
    * The outside rating (v0.58.0, lib/anilistScores.ts): AniList's score and popularity for every series linked to its
    * entry, a few minutes after boot and then every six hours -- each round only what is missing or three days old.
    */
-  scheduleAniListScores(app.log);
+  void bootDelay('anilistScores', SIX_HOURS_MS).then((d) => scheduleAniListScores(app.log, d, SIX_HOURS_MS, 'anilistScores'));
+  // Fork: each series' volume list (lib/volumes), every six hours from its stored last run.
+  void bootDelay('volumes', SIX_HOURS_MS).then((d) => scheduleVolumes(app.log, d, SIX_HOURS_MS, 'volumes'));
+  // Series that keep every source's copy of a chapter (lib/versionKeeper.ts): a pass every half hour. The first passes of
+  // these two half-hourly jobs are spread out after boot too (they were at 10 and 12 minutes, beside everything else).
+  if (OWNED) scheduleVersionKeeper(app.log, firstRunFloor(25 * 60 * 1000, 'scout'));
+  if (OWNED) scheduleEndorser(app.log, firstRunFloor(40 * 60 * 1000, 'backups'));
 
   // Opt-in discovery continues across the whole library and after restart, without needing page views.
   const stopTitleLogoScan = startTitleLogoScan(app.log);
@@ -562,6 +666,9 @@ async function main() {
   app.addHook('onClose',async()=>{stopTitleExtractions();});
   const stopTitleExtractionBatch=startTitleExtractionBatch(app.log);
   app.addHook('onClose',async()=>{stopTitleExtractionBatch();});
+  // Panel detection's timers (started further down, once the server is up): hooks cannot be added after listen.
+  let stopPanelJobs = () => {};
+  app.addHook('onClose', async () => { stopPanelJobs(); });
 
   /**
    * The opt-in install count.
@@ -613,6 +720,10 @@ async function main() {
    * Daily rather than hourly because each sweep genuinely scrapes every source, and they share one
    * Cloudflare solver. The first run waits ten minutes so a restart loop cannot turn this into a flood, and
    * so a server that has just booted is answering readers before it starts checking itself.
+   *
+   * 2026-12-02: the server too counts from the stored last run (job_runs 'watchdog', lib/jobClock.ts; the newest
+   * source_health.checked_at before that existed), so a source check that ran in the last day does not run again on every
+   * boot; when it is due at boot it waits for its slot, an hour in.
    */
   {
     const DAY = 24 * 60 * 60 * 1000;
@@ -623,6 +734,7 @@ async function main() {
       } catch (e) {
         app.log.error(e as any);
       }
+      await stampRun('watchdog');
       setTimeout(tick, DAY).unref();
     };
     // Desktop: from the last check's stamp, not from boot. The server is up for weeks, so "ten minutes after
@@ -635,7 +747,12 @@ async function main() {
         const last = row?.last ? new Date(row.last).getTime() : 0;
         setTimeout(tick, stampDelay({ last, interval: DAY, floor: DESKTOP_FLOORS.watchdog, now: Date.now() })).unref();
       })();
-    } else setTimeout(tick, 10 * 60 * 1000).unref();
+    } else {
+      void bootDelay('watchdog', DAY, 'SELECT max(checked_at) AS at FROM source_health').then((d) => {
+        app.log.info(`source check: first run in ${Math.round(d / 60000)} min`);
+        setTimeout(tick, d).unref();
+      });
+    }
   }
 
   /**
@@ -662,10 +779,59 @@ async function main() {
    * does not have. `OWNED`, for the reason given at the sweep above.
    */
   if (OWNED) {
-    const tick = async () => {
+    // ONE timer, always cleared before it is set, so a re-arm from the settings route (repair_hour) replaces the pending
+    // run instead of adding a second. `hourDelay` is the wall-clock rhythm: with a repair hour set, the next such hour
+    // whatever the last run's end was, never sooner than the boot floor. Null with no hour: the interval rhythm.
+    const repairFloor = () => firstRunFloor(30 * 60 * 1000, 'repair');
+    let timer: NodeJS.Timeout | null = null;
+    const armRepair = (delay: number) => {
+      if (timer) clearTimeout(timer);
+      setRepairNext(Date.now() + delay);
+      timer = setTimeout(tick, delay);
+      timer.unref();
+    };
+    const hourDelay = async (): Promise<number | null> => {
+      const h = repairHourOf((await pool.query('SELECT repair_hour FROM server_settings WHERE id = 1').catch(() => null))?.rows[0]?.repair_hour);
+      return h === null ? null : Math.max(repairFloor(), msUntilHour(h));
+    };
+    runtime.rearmRepair = () => { void (async () => {
+      const d = await hourDelay();
+      if (d !== null) armRepair(d);
+      else armRepair(Math.max(repairFloor(), (await lastRepairEnd()) + REPAIR_HOURS * 60 * 60 * 1000 - Date.now()));
+    })(); };
+    /** The nightly's last end, whichever it ran: the full repair writes repair_last_run, and a nightly Fix everything
+     *  (v0.55.0) is a repair_runs row of its own -- without it a deploy after a nightly Fix everything ran the next one
+     *  thirty minutes after boot. */
+    const lastRepairEnd = async (): Promise<number> => {
+      try {
+        const s = await pool.query(
+          `SELECT GREATEST(st.repair_last_run,
+                           (SELECT max(r.finished_at) FROM repair_runs r WHERE r.kind = 'autofix' AND r.origin = 'nightly' AND r.status <> 'interrupted')) AS last
+             FROM server_settings st WHERE st.id = 1`);
+        return s.rows[0]?.last ? new Date(s.rows[0].last).getTime() : 0;
+      } catch { return 0; /* settings row not readable yet -- run on the floor */ }
+    };
+    async function tick() {
       let next = REPAIR_HOURS * 60 * 60 * 1000;
       try {
         const s = await pool.query('SELECT repair_enabled, nightly_mode FROM server_settings WHERE id = 1');
+        // The safety gate (2026-12-02): Fix everything merges, deletes and renumbers, which nothing undoes, and it runs
+        // with nobody watching. Only after a backup that succeeded in the last 26 hours; otherwise the safe repair runs
+        // in its place and says why (RepairResult.gate), and the admins are told (lib/healthAlerts.ts checkNightly).
+        // Since 2026-12-08 the unattended Fix everything only PROPOSES its merges, deletes and renumbers (lib/repairProposals.ts);
+        // the gate stays, for its Replace runs and installs, and so an approval made next morning has a backup behind it.
+        let gate: NightlyGate | null = null;
+        const chosen: unknown = s.rows[0]?.nightly_mode;
+        if (s.rows[0]?.repair_enabled !== false && chosen === 'autofix') {
+          const b = await backupWithin(BACKUP_WARN_H).catch(() => ({ ok: false, lastGood: null }));
+          if (!b.ok) {
+            gate = {
+              lastBackup: b.lastGood ? new Date(b.lastGood).toISOString() : null,
+              reason: `The nightly is set to Fix everything, but no backup succeeded in the last ${BACKUP_WARN_H} hours, so the safe repair ran instead: nothing that cannot be undone.`,
+            };
+            app.log.warn(`repair: no backup in the last ${BACKUP_WARN_H} h, so the nightly runs the safe repair instead of Fix everything`);
+          }
+        }
         if (s.rows[0]?.repair_enabled === false) {
           app.log.info('repair: switched off in settings, nothing to do');
         } else if (runtime.updating && runtime.finishing) {
@@ -677,7 +843,7 @@ async function main() {
         } else if (runtime.updating) {
           app.log.info('repair: a chapter sweep is running, trying again in 10 minutes');
           next = 10 * 60 * 1000;
-        } else if (s.rows[0]?.nightly_mode === 'autofix') {
+        } else if (s.rows[0]?.nightly_mode === 'autofix' && !gate) {
           // v0.55.0: Admin → Settings chose Fix everything for the nightly (lib/autofix.ts), as if an admin had pressed it
           // on Health, with nobody's name on it -- the background view that sees everything, as the scanner's. Read every
           // tick, so the choice applies to the next night without a restart. Beside a repair, a Find or another Fix
@@ -689,9 +855,13 @@ async function main() {
           } else {
             await autofixSettled();
             // v0.60.1: then the repair steps Fix everything does not drive itself (lib/autofix.ts AFTER_NIGHTLY_AUTOFIX),
-            // as the plain nightly would have run them. A partial run: its own Tasks card, and repair_last_run left alone.
+            // as the plain nightly would have run them. A partial run: its own Tasks card.
             const rest = runRepair(app.log, { only: [...AFTER_NIGHTLY_AUTOFIX] });
-            if (rest) await rest;
+            const restResult: RepairResult | null = rest ? await rest.catch(() => null) : null;
+            // 2026-12-02: and the nightly's end is kept where a full repair's is (repair_last_run / repair_last_result), with
+            // how the Fix everything run ended beside the follow-up's result (lib/repair.ts recordNightlyEnd).
+            const last = (await autofixState().catch(() => null))?.last;
+            await recordNightlyEnd(restResult, last ? { runId: last.id, status: last.status } : null);
           }
         } else if (runtime.autofixing) {
           app.log.info('repair: Fix everything is running, trying again in 10 minutes');
@@ -699,7 +869,7 @@ async function main() {
         } else {
           // No opts at all: an automatic run honours the switch (checked again inside the job) and audits
           // with a null user, which is what tells the Activity feed nobody pressed anything.
-          const run = runRepair(app.log);
+          const run = runRepair(app.log, gate ? { gate } : {});
           if (run) await run;
           else app.log.info('repair: the previous run is still going, skipping this tick');
         }
@@ -707,27 +877,19 @@ async function main() {
         // Outside the re-arm below, so a run that threw does not end the schedule.
         app.log.error(e as any);
       }
-      // Told to the Health page and the Tasks row ("next run in 21 h") every time the timer is armed.
-      setRepairNext(Date.now() + next);
-      setTimeout(tick, next).unref();
-    };
+      // A nightly that failed or was gated is told about now, not at the next Health refresh (lib/healthAlerts.ts).
+      await nightlyAlerts().catch(() => {});
+      // With a repair hour set the next run is that hour, read now so a change needs no restart. Told to the Health page
+      // and the Tasks row ("next run in 21 h") every time the timer is armed.
+      const atHour = await hourDelay().catch(() => null);
+      armRepair(atHour ?? next);
+    }
     void (async () => {
-      let last = 0;
-      try {
-        // The nightly's last end, whichever it ran: the full repair writes repair_last_run, and a nightly Fix everything
-        // (v0.55.0) is a repair_runs row of its own -- without it a deploy after a nightly Fix everything ran the next
-        // one thirty minutes after boot.
-        const s = await pool.query(
-          `SELECT GREATEST(st.repair_last_run,
-                           (SELECT max(r.finished_at) FROM repair_runs r WHERE r.kind = 'autofix' AND r.origin = 'nightly' AND r.status <> 'interrupted')) AS last
-             FROM server_settings st WHERE st.id = 1`);
-        last = s.rows[0]?.last ? new Date(s.rows[0].last).getTime() : 0;
-      } catch { /* settings row not readable yet -- run on the floor */ }
-      const delay = Math.max(firstRunFloor(30 * 60 * 1000, 'repair'), last + REPAIR_HOURS * 60 * 60 * 1000 - Date.now());
+      const last = await lastRepairEnd();
+      const delay = (await hourDelay()) ?? Math.max(repairFloor(), last + REPAIR_HOURS * 60 * 60 * 1000 - Date.now());
       app.log.info(`repair: first run in ${Math.round(delay / 60000)} min`
         + (last ? ` (last completed ${new Date(last).toISOString()})` : ' (no completed run on record)'));
-      setRepairNext(Date.now() + delay);
-      setTimeout(tick, delay).unref();
+      armRepair(delay);
     })();
   }
 
@@ -745,7 +907,41 @@ async function main() {
    * run twenty minutes after boot, then daily; a series someone opens makes its own on demand meanwhile. Owned mode
    * only: it reads lib_books.
    */
-  if (OWNED) startHeroWarmup(app.log);
+  if (OWNED) void bootDelay('autoHero', 24 * 60 * 60 * 1000).then((d) => startHeroWarmup(app.log, d, 'autoHero'));
+
+  // BookOrbit reading-state sync (lib/bookorbitSync.ts): a pass every BOOKORBIT_SYNC_SECONDS (30), looking only at what
+  // moved since the last one; a full look on enabling and once a day from 14:00 (FULL_HOUR; it was every six hours, the night
+  // included). Every enabled link is passed over, one per account. Nothing happens until an admin sets it up.
+  if (OWNED) {
+    const every = Math.max(10, Number(process.env.BOOKORBIT_SYNC_SECONDS) || 30) * 1000;
+    const tick = async () => {
+      try {
+        const r = await runSync();
+        if (r?.error) app.log.warn(`bookorbit sync: ${r.error}`);
+        else if (r && (r.pushed || r.pulled)) app.log.info(`bookorbit sync: pushed ${r.pushed}, pulled ${r.pulled}${r.full ? ' (full)' : ''}`);
+      } catch (e) {
+        app.log.error(e as any);
+      }
+      setTimeout(tick, every).unref();
+    };
+    setTimeout(tick, firstRunFloor(2 * 60 * 1000, 'bookorbitSync')).unref();
+  }
+
+  // The unmapped-files bin (lib/unmapped.ts): files an admin deleted from Admin -> Library wait here for
+  // `unmapped_recycle_days`, then go for good. Daily, first look twenty minutes after boot; the limit is read each time.
+  if (OWNED) {
+    const DAY = 24 * 60 * 60 * 1000;
+    const tick = async () => {
+      try {
+        const n = await purgeRecycled();
+        if (n) app.log.info(`unmapped bin: removed ${n} expired file${n === 1 ? '' : 's'}`);
+      } catch (e) {
+        app.log.error(e as any);
+      }
+      setTimeout(tick, DAY).unref();
+    };
+    setTimeout(tick, firstRunFloor(20 * 60 * 1000, 'unmappedBin')).unref();
+  }
 
   // Drop import batches nobody will come back to (`sweepImportBatches` in routes/admin.ts owns the rule:
   // finished ones after a week, unfinished ones after a month). Daily, first run fifteen minutes after
@@ -926,7 +1122,7 @@ async function main() {
    * there lives in Komga rather than in read_progress, so the rule this job applies would be reading the
    * wrong table about the wrong files.
    */
-  if (process.env.LIBRARY_BACKEND !== 'komga') {
+  if (OWNED) {
     const HOUR = 60 * 60 * 1000;
     const tick = async () => {
       try {
@@ -988,12 +1184,15 @@ async function main() {
   // everything tells a moved or renamed file from a gone one, and LIBRARY_REMATCH a moved folder, only by a
   // fingerprint taken BEFORE the move. So besides a pass a minute after boot and every six hours, a scan that meets
   // files with no fingerprint arms one a few minutes on (lib/fingerprintJob.ts, v0.55.7).
-  if (process.env.LIBRARY_BACKEND !== 'komga') scheduleFingerprintBackfill();
+  if (OWNED) void bootDelay('fingerprint', 6 * 60 * 60 * 1000).then((d) => scheduleFingerprintBackfill(d, 6 * 60 * 60 * 1000, stamped('fingerprint', scheduledFingerprintPass)));
 
   // Page hashes, for skipping the pages that are not the story. Started later than the fingerprint job and
   // deliberately last: it decodes every page in the library, which is the heaviest thing this process ever
   // does. Nothing breaks while it is unfinished -- an un-hashed page is simply never skipped.
-  if (process.env.LIBRARY_BACKEND !== 'komga') schedulePageHashBackfill();
+  if (OWNED) void bootDelay('pageHash', PAGE_HASH_RECHECK_MS).then((d) => schedulePageHashBackfill(d, PAGE_HASH_RECHECK_MS, stamped('pageHash', runPageHashBackfill)));
+  if (OWNED) void bootDelay('edgeMarks', 6 * 60 * 60 * 1000).then((d) => scheduleEdgeMarks(d, 6 * 60 * 60 * 1000, stamped('edgeMarks', runEdgeMarks)));
+  // Panel detection (Admin -> Panel detection): nightly and on import, each only if an admin switched it on.
+  stopPanelJobs = OWNED ? schedulePanelJobs() : () => {};
 }
 
 main().catch((e) => {

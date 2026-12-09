@@ -2,17 +2,19 @@
  * reading_events.origin values that are external completions, as an SQL list: each counts a chapter once
  * (external_completion_once), and every statement that relies on that index names the same list. v0.108.0 (#377):
  * 'opds', a chapter paged through to the end over OPDS page streaming (lib/externalReading.ts rememberOpdsEstimate).
+ * 2026-12-02: 'bookorbit', a chapter finished in BookOrbit and pulled by the sync (lib/bookorbitSync.ts), which until then
+ * was written as if it had been read in the web reader.
  */
-export const EXTERNAL_ORIGINS = `'komga', 'koreader', 'opds'`;
+export const EXTERNAL_ORIGINS = `'komga', 'koreader', 'opds', 'bookorbit'`;
 
 /** Additive external-reader schema; migrate.ts installs this after the owned-library tables. */
 export const EXTERNAL_READER_DDL = `
 ALTER TABLE reading_events ADD COLUMN IF NOT EXISTS origin text NOT NULL DEFAULT 'web';
--- An index's predicate cannot be changed in place, so one built before 'opds' was in it (v0.107.0) is dropped here and
--- built again below, once: after that its definition names 'opds' and this finds nothing to do.
+-- An index's predicate cannot be changed in place, so one built before 'opds' was in it (v0.107.0), or before 'bookorbit'
+-- (2026-12-02), is dropped here and built again below, once: after that its definition names both and this finds nothing to do.
 DO $$ BEGIN
   IF EXISTS (SELECT 1 FROM pg_indexes WHERE schemaname = current_schema() AND indexname = 'external_completion_once'
-                AND indexdef NOT LIKE '%opds%') THEN
+                AND (indexdef NOT LIKE '%opds%' OR indexdef NOT LIKE '%bookorbit%')) THEN
     DROP INDEX external_completion_once;
   END IF;
 END $$;

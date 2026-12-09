@@ -100,7 +100,7 @@ export function HealthBySeries({ rows, checks }: { rows: SeriesFindings[]; check
                   <span dir="auto" className="min-w-0 break-words text-sm text-fog-100">{r.title}</span>
                   <StatusMark {...mark} size="xs" />
                 </p>
-                <p className="mt-0.5 text-[11px] text-fog-500">{findingsText(r.findings.length)}</p>
+                <p className="mt-0.5 text-xs text-fog-500">{findingsText(r.findings.length)}</p>
               </div>
               <div className="ms-auto flex shrink-0 flex-wrap items-center justify-end gap-x-3 gap-y-2">
                 {/* Goes somewhere: a text link, as on every row. Does something: a key. */}
@@ -115,7 +115,7 @@ export function HealthBySeries({ rows, checks }: { rows: SeriesFindings[]; check
                 // Keyed as on its card (lib/healthKeys.ts), so a key's state stays with its finding through a re-check.
                 const key = `${f.check}:${itemKey(f.check, f.item)}`;
                 return (
-                  <HealthRow key={key} rowKey={itemKey(f.check, f.item)} check={check} item={f.item}
+                  <HealthRow key={key} rowKey={itemKey(f.check, f.item)} check={check} item={f.item} bySeries
                     links={healthLinks(f.check, f.item).map((l) => (
                       <Link key={l.href} href={l.href} className="line-clamp-2 max-w-[11rem] break-words text-end text-xs text-accent hover:underline"
                         title={l.label} aria-label={l.label ? `${tr('Open')}: ${l.label}` : undefined}
@@ -125,7 +125,7 @@ export function HealthBySeries({ rows, checks }: { rows: SeriesFindings[]; check
                     ))}>
                     {/* The card it comes from, then the row's own words (a downloads row's title is its folder). */}
                     <p className="text-xs text-fog-300">{checkTitle(check)}</p>
-                    <p dir="auto" className="text-[11px] text-fog-500">{itemDetail(f.item)}</p>
+                    <p dir="auto" className="text-xs text-fog-500">{itemDetail(f.item)}</p>
                   </HealthRow>
                 );
               })}

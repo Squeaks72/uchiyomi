@@ -70,20 +70,20 @@ export function EngineInstall({ span = '' }: { span?: string }) {
 
       {!b ? (
         // The server says desktop but this window has no bridge: nothing here can fetch the engine.
-        <p className="text-[11px] leading-relaxed text-fog-500">{tr('The extension engine isn’t running')}</p>
+        <p className="text-xs leading-relaxed text-fog-500">{tr('The extension engine isn’t running')}</p>
       ) : !st && !asked ? (
-        <p className="text-[11px] text-fog-500">{tr('Loading…')}</p>
+        <p className="text-xs text-fog-500">{tr('Loading…')}</p>
       ) : state === 'absent' || state === 'failed' ? (
         <>
-          <p className="max-w-prose text-[11px] leading-relaxed text-fog-500">
+          <p className="max-w-prose text-xs leading-relaxed text-fog-500">
             {tr('Extensions run in the extension engine, a separate download of about 200 MB. It is fetched once and runs only on this computer.')}
             {/* The whole path in one place: the repository row opens by itself once the engine is up. */}
             {' '}{tr('Once it is running, add an extension repository here, then choose your extensions.')}
           </p>
           {state === 'failed' && (
-            <p role="alert" className="mt-2 max-w-prose text-[11px] leading-relaxed text-red-300">
+            <p role="alert" className="mt-2 max-w-prose text-xs leading-relaxed text-red-300">
               {tr('The extension engine could not be installed.')}
-              {st?.error ? <span className="block break-words font-mono text-[10px] text-red-300/80">{st.error}</span> : null}
+              {st?.error ? <span className="block break-words font-mono text-xs text-red-300/80">{st.error}</span> : null}
             </p>
           )}
           <button type="button" onClick={install} className="btn-accent mt-3 px-4 py-2 text-sm">
@@ -99,16 +99,16 @@ export function EngineInstall({ span = '' }: { span?: string }) {
           </p>
           {(state === 'asking' || state === 'downloading') && (
             <>
-              <div className="mt-2" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(pct * 100)}>
+              <div className="mt-2" role="progressbar" aria-label={tr('Downloading the extension engine…')} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(pct * 100)}>
                 <ProgressBar value={Math.min(1, Math.max(0, pct))} />
               </div>
-              <p className="mt-1 text-[11px] tabular-nums text-fog-500">
+              <p className="mt-1 text-xs tabular-nums text-fog-500">
                 {st?.total ? tr('{done} of {total}', { done: bytes(st.bytes ?? 0), total: bytes(st.total) }) : `${Math.round(pct * 100)}%`}
               </p>
             </>
           )}
           {(state === 'starting' || state === 'running') && (
-            <p className="mt-1 max-w-prose text-[11px] leading-relaxed text-fog-500">
+            <p className="mt-1 max-w-prose text-xs leading-relaxed text-fog-500">
               {tr('Uchiyomi reconnects to it by itself; the extension list appears here in a few seconds.')}
             </p>
           )}

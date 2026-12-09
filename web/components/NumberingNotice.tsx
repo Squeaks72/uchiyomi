@@ -122,7 +122,7 @@ export function NumberingNotice({ seriesId, numbering, isAdmin, onReview }: {
           )}
         </div>
       ) : (kind === 'review' || kind === 'remap') && (
-        <p className="mt-1 text-[11px] text-fog-500">{tr('An admin reviews this from the series page.')}</p>
+        <p className="mt-1 text-xs text-fog-500">{tr('An admin reviews this from the series page.')}</p>
       )}
     </div>
   );

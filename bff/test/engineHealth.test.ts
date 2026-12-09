@@ -123,7 +123,7 @@ test('a solver that is not answering: the engine row says so too, never that it 
   assert.equal(quiet.summary, 'Ready (v2.3.2243); its Cloudflare helper is not answering');
   assert.equal(quiet.status, 'ok', 'the solver row is the warning: nothing is seen failing here');
   assert.equal(findings(quiet).length, 0);
-  assert.match(quiet.items[0].detail, /the Cloudflare solver row says what to do/);
+  assert.match(quiet.items[0].detail, /the Cloudflare helper row says what to do/);
   assert.equal(quiet.items[0].actions, undefined, 'it is connected already: Connect would change nothing');
   const seen = extensionEngine(base({ solverAnswering: false, cloudflare: [{ sourceId: 'sw:2', name: 'Night Shelf', bypass: false }] }))!;
   assert.equal(seen.status, 'warn', 'a source seen behind Cloudflare makes it a finding');

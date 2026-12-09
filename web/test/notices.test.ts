@@ -219,7 +219,7 @@ test('docked in the nav band, a notice covers the nav bar exactly: its bottom, i
   // card (or drop the measurement from BottomNav): "the docked notice is not as tall as the nav bar" fails;
   // restyle the nav's padding without this offset: the pins below fail first.
   const nav = code(read('components/BottomNav.tsx'));
-  assert.match(nav, /<nav className="safe-bottom fixed inset-x-0 bottom-0 z-40 lg:hidden">\s*<div className="mx-auto max-w-2xl px-4 pb-2">\s*<div ref=\{barRef\} className="glass grad-border [^"]*rounded-3xl/,
+  assert.match(nav, /<nav aria-label=\{tr\('Main'\)\} className="safe-bottom fixed inset-x-0 bottom-0 z-40 lg:hidden">\s*<div className="mx-auto max-w-2xl px-4 pb-2">\s*<div ref=\{barRef\} className="glass grad-border [^"]*rounded-3xl/,
     'the nav bar moved or changed shape -- redo the nav-band offset, width and corners in lib/notices.ts and Toast.tsx');
   assert.match(nav, /useLayer\('nav', true, \{ ref: barRef \}\);/, 'the nav bar is not measured');
   const css = read('app/globals.css');
@@ -311,7 +311,7 @@ test('from lg up the column beside a centred dialog never reaches it', () => {
   for (const [rel, what] of Object.entries(CLEAR_OF_THE_CORNER)) {
     const src = code(read(rel));
     assert.match(src, /\saria-modal="true"/, `${rel} is no longer a dialog: drop it from CLEAR_OF_THE_CORNER`);
-    assert.match(src, /className="fixed inset-0 [^"]*\blg:pb-28\b/, `${what} reaches into the notices' corner from lg up (${rel})`);
+    assert.match(src, /className=\{?[`"]fixed inset-0 [^`"]*\blg:pb-28\b/, `${what} reaches into the notices' corner from lg up (${rel})`);
   }
 });
 
@@ -577,11 +577,12 @@ test('every busy message says so: an ellipsis toast passes busy, and no finished
   }
   assert.ok(busy >= 18, `only ${busy} busy messages found -- the scan is broken`);
   assert.ok(calm >= 40, `only ${calm} other messages found -- the scan is broken`);
-  // The check for new chapters (the top bar's Refresh until the UI refresh, a key on Updates now) is translated, and its
-  // result takes the busy card's place.
+  // Updates' key (the top bar's Refresh until the UI refresh): a member's rescan is translated, and its result takes the
+  // busy card's place. An admin's asks the sources (2026-12-02) and says where the sweep's progress is.
   const nav = code(read('components/CheckForNew.tsx'));
-  assert.match(nav, /toast\(tr\('Checking for new chapters…'\), 'info', \{ busy: true, key: 'refresh' \}\);/, 'the check is untranslated or not busy');
-  assert.match(nav, /toast\(tr\('Library refreshed'\), 'success', \{ key: 'refresh' \}\);/, 'the result is untranslated or stacks under the busy card');
+  assert.match(nav, /toast\(tr\('Rescanning the library…'\), 'info', \{ busy: true, key: 'refresh' \}\);/, 'the rescan is untranslated or not busy');
+  assert.match(nav, /toast\(tr\('Library rescanned'\), 'success', \{ key: 'refresh' \}\);/, 'the result is untranslated or stacks under the busy card');
+  assert.match(nav, /api\('\/api\/updates\/check', \{ method: 'POST' \}\)/, 'an admin\'s check does not ask the sources');
 });
 
 test('a sheet on a page with the bottom nav clears it; only the reader\'s sheets run to the bottom edge', () => {
@@ -608,5 +609,5 @@ test('a sheet on a page with the bottom nav clears it; only the reader\'s sheets
   assert.match(code(read('components/ui.tsx')), /<div\s+ref=\{panelRef\}/, 'the measured element is not the sheet\'s panel');
   const rs = code(read('components/ReaderSettings.tsx'));
   assert.match(rs, /useLayer\('dialog', true, \{ ref: panelRef \}\);/, 'the reader settings sheet is not measured');
-  assert.match(rs, /<motion\.div\s+ref=\{panelRef\}\s+initial=\{\{ y: '100%' \}\}/, 'the measured element is not the settings panel');
+  assert.match(rs, /<div\s+ref=\{panelRef\}\s+role="dialog"/, 'the measured element is not the settings panel');
 });

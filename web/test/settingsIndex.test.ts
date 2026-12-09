@@ -29,7 +29,7 @@ const code = (src: string): string =>
   src.replace(/\/\*[\s\S]*?\*\//g, '').split('\n').filter((l) => !l.trim().startsWith('//')).join('\n');
 const PAGES: Array<[SettingsIndex, string[]]> = [
   [PROFILE_SETTINGS, ['components/ProfileSettings.tsx']],
-  [ADMIN_SETTINGS, ['components/AdminSettings.tsx', 'components/ArchiveSettings.tsx', 'components/PolitenessSettings.tsx', 'components/AdminNotifications.tsx', 'components/TranslateSettings.tsx', 'components/NetworkSettings.tsx']],
+  [ADMIN_SETTINGS, ['components/AdminSettings.tsx', 'components/ArchiveSettings.tsx', 'components/PolitenessSettings.tsx', 'components/AdminNotifications.tsx', 'components/TranslateSettings.tsx', 'components/NetworkSettings.tsx', 'components/BackupList.tsx']],
 ];
 const ALL: Record<SettingsCondition, boolean> = { web: true, 'local-accounts': true, extensions: true, pointer: true, talk: true, 'native-app-controls': true };
 const en = (k: string) => k;
@@ -109,7 +109,7 @@ test('search finds a row by its words, in the reader\'s language, by its old nam
   // name finds nothing" fails; drop the conditions from the filter: "Desktop is offered" fails.
   const find = (index: SettingsIndex, q: string, o: Partial<{ conds: Record<SettingsCondition, boolean>; label: (k: string) => string }> = {}) =>
     searchSettings(index, q, o.conds ?? ALL, o.label ?? en, 20).map((e) => e.id);
-  assert.deepEqual(find(ADMIN_SETTINGS, 'backup').slice(0, 2).sort(), ['backups-keep', 'nightly-backup']);
+  assert.deepEqual(find(ADMIN_SETTINGS, 'backup').slice(0, 3).sort(), ['backup-list', 'backups-keep', 'nightly-backup']);
   assert.ok(find(ADMIN_SETTINGS, 'discord').includes('notify-targets'), 'a word someone types does not find it');
   assert.equal(find(PROFILE_SETTINGS, 'rtl')[0], 'reading-direction');
   assert.equal(find(PROFILE_SETTINGS, 'dire')[0], 'reading-direction');

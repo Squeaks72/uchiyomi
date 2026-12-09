@@ -2,14 +2,14 @@
 import Link from 'next/link';
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, img } from '@/lib/api';
 import { ConfirmDialog, Modal, listActionFailure } from '@/components/ConfirmDialog';
 import { useToast } from '@/components/Toast';
 import { useAuth } from '@/lib/auth';
 import { EmptyState } from '@/components/EmptyState';
 import { ART } from '@/lib/art';
-import { IcChevronLeft, IcChevronRight, IcHome, IcPlus, IcTrash } from '@/components/icons';
+import { IcChevronLeft, IcChevronRight, IcHeart, IcHome, IcPlus, IcTrash } from '@/components/icons';
 import { useRtl } from '@/components/ui';
 import { t as tr } from '@/lib/i18n';
 import { ACCENTS, homeIdsOf, isMine, type ListRow } from '@/lib/lists';
@@ -37,6 +37,7 @@ export default function CollectionsPage() {
   // v0.61.0: every list this reader may read (lib/lists.ts) -- their own, hand-picked and smart, then the household's
   // shared ones -- in two sections. Its own key: ['collections'] stays the plain answer the series page's sheet reads.
   const { data, isLoading } = useListsAll();
+  const { data: following } = useQuery({ queryKey: ['favorite-ids-count'], queryFn: () => api<{ ids: string[] }>('/api/favorites/ids'), staleTime: 60_000 });
   const items = data?.content ?? [];
   const mine = items.filter(isMine);
   const theirs = items.filter((c) => !isMine(c));
@@ -138,7 +139,7 @@ export default function CollectionsPage() {
             {c.owner && <ListOwnerLine owner={c.owner} className="mt-1.5" />}
           </div>
         </Link>
-        <div className="flex items-center gap-1.5 px-4 pb-4 pt-3">
+        <div className="flex flex-wrap items-center gap-1.5 px-4 pb-4 pt-3 pointer-coarse:gap-2">
           <button type="button" onClick={() => toggleHome(c.id)} disabled={homeSaving}
             aria-pressed={on} className={`btn-key ${on ? 'btn-key-accent' : ''}`}>
             <IcHome width={13} height={13} aria-hidden />
@@ -147,11 +148,11 @@ export default function CollectionsPage() {
           {on && homeIds.length > 1 && (
             <>
               <button type="button" disabled={homeSaving || homeIds.indexOf(c.id) === 0}
-                onClick={() => moveHome(c.id, -1)} aria-label={tr('Move earlier')} className="btn-key w-8 px-0">
+                onClick={() => moveHome(c.id, -1)} aria-label={tr('Move earlier')} className="btn-key w-8 px-0 pointer-coarse:w-10">
                 {rtl ? <IcChevronRight width={14} height={14} /> : <IcChevronLeft width={14} height={14} />}
               </button>
               <button type="button" disabled={homeSaving || homeIds.indexOf(c.id) === homeIds.length - 1}
-                onClick={() => moveHome(c.id, 1)} aria-label={tr('Move later')} className="btn-key w-8 px-0">
+                onClick={() => moveHome(c.id, 1)} aria-label={tr('Move later')} className="btn-key w-8 px-0 pointer-coarse:w-10">
                 {rtl ? <IcChevronLeft width={14} height={14} /> : <IcChevronRight width={14} height={14} />}
               </button>
             </>
@@ -159,7 +160,7 @@ export default function CollectionsPage() {
           {/* Always there, not only on hover: a phone has no hover, and the key was out of reach there. */}
           {isMine(c) && (
             <button onClick={() => setDeleting(c)} aria-label={tr('Delete “{name}”', { name: iso(c.name) })}
-              className="btn-key btn-key-danger ms-auto w-8 px-0">
+              className="btn-key btn-key-danger ms-auto w-8 px-0 pointer-coarse:w-10">
               <IcTrash width={14} height={14} />
             </button>
           )}
@@ -182,6 +183,22 @@ export default function CollectionsPage() {
           <IcPlus width={16} height={16} aria-hidden />{tr('New list')}
         </button>
       </header>
+
+      {/* Following, pinned first (2026-12-02): the built-in list of the series you follow. Its page's breadcrumb says
+          Lists › Following, and it was the one list this page did not show. */}
+      <div className="px-4 pt-3 lg:px-0">
+        <Link href="/collection/?id=favorites" data-lists-following
+          className="card flex items-center gap-3 rounded-2xl px-4 py-3 transition-colors hover:border-ink-600">
+          <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-pink-500/10 text-pink-300"><IcHeart width={20} height={20} fill="currentColor" aria-hidden /></span>
+          <span className="min-w-0 flex-1">
+            <span className="block truncate font-display text-base font-semibold text-fog-100">{tr('Following')}</span>
+            <span className="block text-xs text-fog-400">{following
+              ? (following.ids.length === 1 ? tr('1 series') : tr('{n} series', { n: following.ids.length }))
+              : tr('The series you follow')}</span>
+          </span>
+          <IcChevronRight width={16} height={16} aria-hidden className="shrink-0 text-fog-400 rtl:-scale-x-100" />
+        </Link>
+      </div>
 
       {isLoading ? (
         <div className="grid grid-cols-1 gap-3 px-4 pt-3 sm:grid-cols-2 lg:grid-cols-3 lg:px-0">
@@ -214,7 +231,7 @@ export default function CollectionsPage() {
           <div className="mt-3 flex items-center gap-2">
             {ACCENTS.map((a, i) => (
               <button key={a} onClick={() => setAccent(a)} aria-label={tr('Colour {n}', { n: i + 1 })} aria-pressed={accent === a}
-                className={`h-7 w-7 rounded-full transition ${accent === a ? 'ring-2 ring-white/80 ring-offset-2 ring-offset-ink-900' : ''}`}
+                className={`h-7 w-7 pointer-coarse:h-9 pointer-coarse:w-9 rounded-full transition ${accent === a ? 'ring-2 ring-white/80 ring-offset-2 ring-offset-ink-900' : ''}`}
                 style={{ background: a }} />
             ))}
           </div>

@@ -45,6 +45,8 @@ const importsOf = (src: string) => [...code(src).matchAll(/^\s*import\s+(?:[^'";
  * so a reviewer can find all of them, and a new one has to be added here on purpose.
  */
 const IS_DESKTOP_ALLOWED = new Set([
+  // 2026-12-02: Health's Scheduled jobs card is left out on a desktop, which is off most of the day (every job "late").
+  'lib/healthExtra.ts',
   // Builder K: the switch, sign-in, networking, the hidden routes.
   'lib/desktop.ts',
   'lib/desktopGuard.ts',
@@ -54,6 +56,7 @@ const IS_DESKTOP_ALLOWED = new Set([
   'routes/auth.ts',
   'lib/auth.ts',
   // Builder L: paths, schedulers, backups, copy (append here).
+  'lib/jobClock.ts', // 2026-12-02: the stamped jobs' boot slots, a tenth as long on a PC that is on a few hours a day
   'lib/backup.ts', // the bundled pg_dump with the password in its env, and config.zip instead of tar
   'lib/libraryAdmin.ts', // realpath containment, case-only renames, on-disk spelling of typed paths
   'routes/sources.ts', // the add reuses the folder's stored/on-disk spelling on case-insensitive disks
@@ -167,7 +170,7 @@ test('chapterFileRel joins with posix.join, so Windows stores `/` like everyone 
   // Reintroduce by writing `join(seriesFolder, …)` again: identical on Linux, `Src\T\Chapter 1.cbz` on Windows,
   // and the repair, the Health "Fix" chip and "Fetch again" never match that chapter.
   const dl = code(read('lib/downloader.ts'));
-  assert.match(dl, /export const chapterFileRel = \(seriesFolder: string, number: number\): string => posix\.join\(seriesFolder, `Chapter \$\{number\}\.cbz`\);/,
+  assert.match(dl, /export const chapterFileRel = \(seriesFolder: string, number: number\): string => posix\.join\(seriesFolder, chapterFileName\(seriesFolder, number\)\);/,
     'chapterFileRel does not use posix.join');
 });
 
@@ -197,21 +200,31 @@ test('every scheduler first run keeps its server literal inside firstRunFloor', 
   const sites: Array<[string, RegExp]> = [
     ['sweep', /const delay = Math\.max\(firstRunFloor\(10 \* 60 \* 1000, 'sweep'\), due\);/],
     ['solver health', /setTimeout\(tick, firstRunFloor\(10 \* 60 \* 1000, 'solverHealth'\)\)\.unref\(\);/],
-    ['repair', /Math\.max\(firstRunFloor\(30 \* 60 \* 1000, 'repair'\), last \+ REPAIR_HOURS \* 60 \* 60 \* 1000 - Date\.now\(\)\)/],
+    ['repair', /const repairFloor = \(\) => firstRunFloor\(30 \* 60 \* 1000, 'repair'\);/],
+    ['repair first run', /Math\.max\(repairFloor\(\), last \+ REPAIR_HOURS \* 60 \* 60 \* 1000 - Date\.now\(\)\)/],
+    ['bookorbit sync', /setTimeout\(tick, firstRunFloor\(2 \* 60 \* 1000, 'bookorbitSync'\)\)\.unref\(\);/],
+    ['unmapped bin', /setTimeout\(tick, firstRunFloor\(20 \* 60 \* 1000, 'unmappedBin'\)\)\.unref\(\);/],
     ['import sweep', /setTimeout\(tick, firstRunFloor\(15 \* 60 \* 1000, 'importSweep'\)\)\.unref\(\);/],
     ['extension check', /Math\.max\(firstRunFloor\(10 \* 60 \* 1000, 'extensionCheck'\), last \+ hours \* 60 \* 60 \* 1000 - Date\.now\(\)\)/],
     ['cleanup', /setTimeout\(tick, firstRunFloor\(15 \* 60 \* 1000, 'cleanup'\)\)\.unref\(\);/],
     ['health summary', /setTimeout\(tick, firstRunFloor\(20 \* 60 \* 1000, 'healthSummary'\)\)\.unref\(\);/],
+    // 2026-12-02: the extension engine's watch (lib/healthAlerts.ts), in the solver watch's slot.
+    ['engine watch', /const QUARTER = [\s\S]*?setTimeout\(tick, firstRunFloor\(10 \* 60 \* 1000, 'solverHealth'\)\)\.unref\(\);/],
     ['finish downloads', /setTimeout\(finishTick, firstRunFloor\(5 \* 60 \* 1000, 'finishDownloads'\)\)\.unref\(\);/],
     ['scout', /setTimeout\(scoutLoop, firstRunFloor\(10 \* 60 \* 1000, 'scout'\)\)\.unref\(\);/],
     ['backups', /setTimeout\(backupLoop, firstRunFloor\(15 \* 60 \* 1000, 'backups'\)\)\.unref\(\);/],
+    // 2026-12-02: held notifications' catch-up, and the version keeper and endorser moved off the boot cluster.
+    ['notification catch-up', /setTimeout\(tick, firstRunFloor\(5 \* 60 \* 1000, 'solverHealth'\)\)\.unref\(\);/],
+    ['version keeper', /scheduleVersionKeeper\(app\.log, firstRunFloor\(25 \* 60 \* 1000, 'scout'\)\)/],
+    ['endorser', /scheduleEndorser\(app\.log, firstRunFloor\(40 \* 60 \* 1000, 'backups'\)\)/],
   ];
   for (const [what, re] of sites) assert.match(s, re, `${what}: the first run lost its server literal or its firstRunFloor`);
-  assert.equal(s.match(/firstRunFloor\(/g)?.length, sites.length, 'a first-run site was added or removed; list it here');
-  // The watchdog: from its stamp on desktop, the fixed ten minutes on the server.
+  assert.equal(s.match(/firstRunFloor\(/g)?.length, sites.length - 1, 'a first-run site was added or removed; list it here');
+  // The watchdog: from its stamp on desktop; on the server from its stored last run (lib/jobClock bootDelay), so a restart
+  // does not scrape every source again.
   // Reintroduce by dropping the else arm: the server's daily source check never starts.
-  assert.match(s, /if \(isDesktop\(\)\) \{\s*void \(async \(\) => \{\s*const row = await one<\{ last: Date \| null \}>\('SELECT max\(checked_at\) AS last FROM source_health'\)[\s\S]{0,300}?stampDelay\(\{ last, interval: DAY, floor: DESKTOP_FLOORS\.watchdog, now: Date\.now\(\) \}\)[\s\S]{0,60}?\} else setTimeout\(tick, 10 \* 60 \* 1000\)\.unref\(\);/,
-    'the watchdog first run is not desktop-stamp / server-ten-minutes');
+  assert.match(s, /if \(isDesktop\(\)\) \{\s*void \(async \(\) => \{\s*const row = await one<\{ last: Date \| null \}>\('SELECT max\(checked_at\) AS last FROM source_health'\)[\s\S]{0,300}?stampDelay\(\{ last, interval: DAY, floor: DESKTOP_FLOORS\.watchdog, now: Date\.now\(\) \}\)[\s\S]{0,60}?\} else \{\s*void bootDelay\('watchdog', DAY, 'SELECT max\(checked_at\) AS at FROM source_health'\)\.then\(\(d\) => \{[\s\S]{0,120}?setTimeout\(tick, d\)\.unref\(\);/,
+    'the watchdog first run is not desktop-stamp / server-stored-last-run (2026-12-02: no longer ten minutes after every boot)');
 });
 
 test('the backup catch-up is wired, and a desktop wake re-arms the backup', () => {
@@ -257,7 +270,7 @@ test('the desktop-only filesystem rules sit behind isDesktop(), with the server 
   // Reintroduce by running the lower(folder) lookup on the server: two series whose titles differ only in case
   // (on a case-sensitive disk, two real folders) would be merged into one on add.
   const add = code(read('routes/sources.ts'));
-  assert.match(add, /let folder = edition \? editionFolder\(srcDir, title, edition\.lang\) : `\$\{srcDir\}\/\$\{sanitize\(title\)\}`;/);
+  assert.match(add, /let folder = edition \? editionFolder\('', title, edition\.lang\) : sanitize\(title\);/);
   // Ownership/destination resolution applies on both platforms before the
   // desktop-only spelling pass. The lookup may only reuse its selected scope.
   const scopedFolderAt=add.indexOf('await folderForScope(scope,folder)');
@@ -266,10 +279,7 @@ test('the desktop-only filesystem rules sit behind isDesktop(), with the server 
   assert.match(add.slice(desktopSpellingAt), /^if \(isDesktop\(\)\) \{\s*const stored = await scopedOne<\{ folder: string \}>\(\s*'SELECT s\.folder FROM lib_series s WHERE lower\(s\.folder\) = lower\(\$1\) AND __SCOPE__[^\n]+\n\s*folder = stored\?\.folder \?\? await diskSpelling\(\[DL_ROOT, LIBRARY_ROOT\], folder\);\s*\}/,
     'desktop spelling must retain both the scoped stored lookup and disk fallback inside isDesktop');
   assert.equal(add.match(/lower\(s\.folder\) = lower\(\$1\)/g)?.length,1,'case-folded folder reuse must not run outside the desktop branch');
-  // The source's folder is made Windows-safe on Windows only; a server keeps the name as it always stored it.
-  // Reintroduce by using `src.name` raw: a custom site called `Site: EN` cannot be created as a folder on
-  // Windows at all. Or by sanitizing everywhere: a Linux server's `A.B.` source moves to a new folder.
-  assert.match(add, /const srcDir = process\.platform === 'win32' \? sanitize\(src\.name\) : src\.name;/);
+  // The folder is the title alone (no source-name level), sanitized -- the fork's layout.
 });
 
 test('typed library paths are stored with `/`, and on desktop in the spelling the disk has', () => {
@@ -283,6 +293,6 @@ test('typed library paths are stored with `/`, and on desktop in the spelling th
   const folders = code(read('lib/libraryFolders.ts'));
   assert.match(folders, /const typed = trimTrailingSlashes\(toStoredRel\(r\)\.replace\(/, 'a library\'s folder skips toStoredRel');
   assert.match(folders, /const path = await diskSpelling\(\[LIBRARY_ROOT, DL_ROOT\], typed\);/, 'a library\'s folder skips diskSpelling');
-  assert.equal(admin.match(/await storedFolders\(/g)?.length, 3, 'the preview, the create or the edit takes a folder without storedFolders');
+  assert.equal(admin.match(/await storedFolders\(/g)?.length, 7, 'the preview, the create, the edit, the gather or the relocate takes a folder without storedFolders');
   assert.match(code(read('lib/libraryAdmin.ts')), /const typed = toStoredRel\(newFolder\)\.replace\(/, 'the rename destination skips toStoredRel');
 });

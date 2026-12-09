@@ -66,8 +66,10 @@ test("the add dialog's link opens Sources at the MangaDex languages, unfolded (v
   assert.equal(at.searchParams.get('tab'), 'Sources', 'the link names the tab by its old name');
   assert.equal(opensMangadexLanguages(at.searchParams), true);
   assert.equal(opensMangadexLanguages(new URLSearchParams('tab=Sources')), false, 'every visit to Sources unfolds it');
-  // The languages are in Add sources: the address opens that view (lib/sourcesPanel.ts initialView).
-  assert.equal(initialView(at.searchParams), 'add', 'the link lands on Your sources, where the languages are not');
+  // The languages are in Sources → Languages (2026-12-02), open there: the address opens that view (lib/sourcesPanel.ts initialView).
+  assert.equal(initialView(at.searchParams), 'languages', 'the link lands where the languages are not');
+  assert.match(readFileSync(join(__dirname, '..', 'components/SourcesPanel.tsx'), 'utf8'),
+    /<MangadexLanguages open sources=\{\(overview\?\.sources \?\? \[\]\)\.filter\(\(s\) => s\.kind === 'mangadex'\)\}/, 'the Languages view does not hold the languages, unfolded');
   const src = (p: string) => readFileSync(join(__dirname, '..', p), 'utf8');
   const dialog = src('components/AddSeriesDialog.tsx');
   assert.equal(dialog.match(/<Link href=\{MANGADEX_LANGUAGES_HREF\}/g)?.length, 2, 'the link does not name the card (none found, or one under the list)');

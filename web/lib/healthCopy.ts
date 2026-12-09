@@ -30,9 +30,10 @@ import type { RepairCurrent, RepairEstimate, RepairLiveRun, RepairPhase, RepairR
  */
 const CHECK_TITLE_KEYS = keys(
   'Chapter gaps', 'Suspiciously short chapters', 'Chapters that would not download', 'Series that can no longer update',
-  'Source health', 'Duplicate series', 'Impossible chapter numbers', 'Cloudflare solver', 'Version',
+  'Source health', 'Duplicate series', 'Impossible chapter numbers', 'Cloudflare helper', 'Version',
   'Extension source limit', 'Library scan', 'Downloads missing from the library', 'Extension engine', 'Chapter numbering',
   'The same chapter saved twice', 'Folders scanned twice', 'Disk space and folders', 'Tracker sync', 'Chapter files',
+  'Folder permissions',
 );
 export const CHECK_TITLES: Readonly<Record<string, (typeof CHECK_TITLE_KEYS)[number]>> = {
   'chapter-gaps': CHECK_TITLE_KEYS[0],
@@ -60,6 +61,8 @@ export const CHECK_TITLES: Readonly<Record<string, (typeof CHECK_TITLE_KEYS)[num
   disk: CHECK_TITLE_KEYS[16],
   trackers: CHECK_TITLE_KEYS[17],
   files: CHECK_TITLE_KEYS[18],
+  // Series folders the server cannot write to (bff lib/healthPermissions.ts).
+  permissions: CHECK_TITLE_KEYS[19],
 };
 
 export function checkTitle(c: Pick<HealthCheck, 'id' | 'title'>): string {
@@ -235,10 +238,40 @@ export const ACTION_COPY: Readonly<Record<string, ActionCopy>> = {
     what: () => tr('Keeps both series, each with its own chapters and reading progress, as language editions of one work: the Library shows one card for them. Unlinking from the series page undoes it.'),
     eta: moment,
   },
+  // v0.56.0: a frozen series, removed from the library right from the row. The same hide as the series page's Remove from
+  // library: nothing on disk is touched and Admin → Library puts it back.
+  remove_series: {
+    label: () => tr('Remove from library'),
+    what: () => tr('Hides this series from the library. No files are deleted, everyone keeps their reading progress, and Admin → Library puts it back.'),
+    eta: moment,
+  },
+  // Chapter gaps: the numbers a source never published, accepted as how the series is (the same hide as a chapter's Hide).
+  accept_gap: {
+    label: () => tr('Accept this gap'),
+    what: () => tr('Marks these missing chapter numbers as not existing. They are never fetched, and stop counting as a gap. Nothing is deleted, and the series page’s More → Show hidden chapters brings them back.'),
+    eta: moment,
+  },
+  // Source health: a source switched off, switched back on (the same as Admin → Sources).
+  enable: {
+    label: () => tr('Turn on'),
+    what: () => tr('Starts asking this source again, for the series that follow it and for Discover. If it is still failing it goes back to this list.'),
+    eta: moment,
+  },
+  // Tracker sync: only the member can sign in again.
+  remind: {
+    label: () => tr('Remind them'),
+    what: () => tr('Sends the member a notification on their own devices asking them to sign in to this tracker again. It names nothing but the tracker.'),
+    eta: moment,
+  },
+  disconnect: {
+    label: () => tr('Disconnect'),
+    what: () => tr('Removes this member’s connection to the tracker. Their reading progress here is untouched; they can connect again under Profile → Connections.'),
+    eta: moment,
+  },
   // Card-level: the step acts on every source that blames the solver, whatever row was pressed.
   solver_reset: {
-    label: (c) => (c.n === 1 ? tr('Reset the solver (1 source)') : tr('Reset the solver ({n} sources)', { n: c.n ?? 0 })),
-    what: () => tr('Ends the cooldown of the sources that blame the solver and clears what Uchiyomi remembers about its sessions. It also forgets cooldowns that ended more than a day ago. It cannot restart the solver itself.'),
+    label: (c) => (c.n === 1 ? tr('Reset the Cloudflare helper (1 source)') : tr('Reset the Cloudflare helper ({n} sources)', { n: c.n ?? 0 })),
+    what: () => tr('Ends the cooldown of the sources that blame the Cloudflare helper and clears what Uchiyomi remembers about its sessions. It also forgets cooldowns that ended more than a day ago. It cannot restart the Cloudflare helper itself.'),
     eta: repairEta,
     lasting: (rec) => recordOutcome(rec),
   },
@@ -431,7 +464,7 @@ export function skipLine(k: RepairSkip): string {
       return when ? tr('Not asked: the source is cooling down and can be asked again {when}', { when }) : tr('Not asked: the source is cooling down');
     }
     case 'source_off': return tr('Not asked: the source is switched off');
-    case 'solver_down': return tr('Skipped: the solver is not answering');
+    case 'solver_down': return tr('Skipped: the Cloudflare helper is not answering');
     case 'no_searches_left': return tr('Stopped searching: this run used all its searches');
   }
   return tr('Skipped');
@@ -472,7 +505,7 @@ export function currentText(cur: RepairCurrent | null | undefined): string {
  * apart). Reintroduce by naming a run by `ACTION_COPY[…].label`: "a run's name is never a key's label" in
  * healthCopy.test.ts names it.
  */
-const KIND_KEYS = keys('Full repair', 'Longer-copy search', 'Gap fill', 'Failed-chapter retry', 'Solver reset');
+const KIND_KEYS = keys('Full repair', 'Longer-copy search', 'Gap fill', 'Failed-chapter retry', 'Cloudflare helper reset');
 /** A one-step run pressed on a card: the name of what was pressed, not its running form ("Checking the solver"). */
 const ONE_STEP: Record<string, () => string> = {
   'steps:solver': () => tr(KIND_KEYS[4]),
@@ -700,9 +733,9 @@ export function runStatusWord(status: RepairRunRecord['status']): string {
  */
 export function solverDownLine(desktop: boolean, which: 'all' | 'main' | 'backup' | null = 'all'): string {
   if (desktop) return tr('The Cloudflare helper is not answering. Quit and reopen Uchiyomi; a reset from here would change nothing.');
-  if (which === 'main') return tr('The main solver is not answering; the backup is solving meanwhile. Restart the main solver\'s container; a reset from here would change nothing.');
-  if (which === 'backup') return tr('The backup solver is not answering. Restart its container; a reset from here would change nothing.');
-  return tr('The solver is not answering. Restart its container; a reset from here would change nothing.');
+  if (which === 'main') return tr('The main Cloudflare helper is not answering; the backup is solving meanwhile. Restart the main Cloudflare helper\'s container; a reset from here would change nothing.');
+  if (which === 'backup') return tr('The backup Cloudflare helper is not answering. Restart its container; a reset from here would change nothing.');
+  return tr('The Cloudflare helper is not answering. Restart its container; a reset from here would change nothing.');
 }
 
 /** When the nightly runs next, for the Tasks row and the history's heading. */

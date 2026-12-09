@@ -323,6 +323,8 @@ test('ONE SWEEP, THREE SERIES, ONE MESSAGE PER TARGET -- a person hears only the
     await q('DELETE FROM lib_series WHERE id = ANY($1)', [S]);
     for (const id of S) await q(`INSERT INTO lib_series (id, source, title, folder) VALUES ($1, 'T!nt', $1, $2)`, [id, `T!nt/${id}`]);
     await q('INSERT INTO favorites (user_id, series_id) VALUES ($1, $2)', [reader.id, S[1]]);
+    // A person's target names their SUBSCRIBED series (2026-11-18, series_subscriptions).
+    await q('INSERT INTO series_subscriptions (user_id, series_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [reader.id, S[1]]);
     const all = await listen();
     const mine = await listen();
     const healthOnly = await listen();
@@ -369,7 +371,100 @@ test('ONE SWEEP, THREE SERIES, ONE MESSAGE PER TARGET -- a person hears only the
     assert.equal(mine.hits.length, 1);
   } finally {
     await q('DELETE FROM favorites WHERE series_id = ANY($1)', [S]).catch(() => {});
+    await q('DELETE FROM series_subscriptions WHERE series_id = ANY($1)', [S]).catch(() => {});
     await q('DELETE FROM lib_series WHERE id = ANY($1)', [S]).catch(() => {});
+    await a.close();
+  }
+});
+
+test('THE FINISHING SWEEP\'S CHAPTERS REACH THE NEXT DIGEST, ONCE -- and the server\'s quiet hours hold the targets until they end', { skip }, async () => {
+  // 2026-12-02. Reintroduce by dropping queueForDigest from runSweep's finishing branch: the full sweep's digest names only its
+  // own series. Reintroduce by sending the ledger without taking it: the second full sweep names Finishing Title again.
+  const { a, q, user } = await app();
+  const S = ['s_nt_fin', 's_nt_full'];
+  const held = await import('../src/lib/notify/held');
+  try {
+    await clean(q);
+    await q("DELETE FROM notify_pending");
+    const admin = await user('nt-admin-ledger', 'admin');
+    await q('DELETE FROM lib_series WHERE id = ANY($1)', [S]);
+    for (const id of S) await q(`INSERT INTO lib_series (id, source, title, folder) VALUES ($1, 'T!nt', $1, $2)`, [id, `T!nt/${id}`]);
+    const all = await listen();
+    await a.inject({ method: 'POST', url: '/api/admin/notify-targets', headers: admin.auth, payload: { kind: 'webhook', name: 'all', url: `${all.base}/all`, template: '{count} new in {series}: {list}' } });
+    const { runSweep } = await import('../src/lib/updater');
+    const log = { info() {}, warn() {}, error() {} };
+    const result = (newChapters: Array<{ id: string; title: string; added: number }>) => async () => ({
+      series: 1, visited: 1, added: newChapters.reduce((n, s) => n + s.added, 0), failed: 0, chapterFailures: 0, capped: 0,
+      outcomes: { ok: 1, gone: 0, unrouted: 0, blocked: 0, source_error: 0, threw: 0, skipped: 0 }, healthy: true,
+      switched: 0, partial: 0, completed: 0, newChapters,
+    });
+    const fin = runSweep({ finishing: true }, log, result([{ id: S[0], title: 'Finishing Title', added: 2 }]));
+    assert.ok(fin);
+    await fin;
+    await sleep(600);
+    assert.equal(all.hits.length, 0, 'the finishing sweep sends no digest of its own');
+    assert.equal((await q("SELECT count(*)::int AS n FROM notify_pending WHERE channel = 'sweep'"))[0].n, 1, 'its chapters are kept');
+
+    const full = runSweep({}, log, result([{ id: S[1], title: 'Full Title', added: 1 }]));
+    assert.ok(full);
+    await full;
+    await until(() => all.hits.length >= 1, 'the digest');
+    const body = JSON.parse(all.hits[0].body);
+    assert.equal(body.count, 3);
+    assert.deepEqual(body.series.map((s: { id: string }) => s.id).sort(), [...S].sort(), 'the full sweep\'s digest names both');
+    assert.equal((await q("SELECT count(*)::int AS n FROM notify_pending WHERE channel = 'sweep'"))[0].n, 0, 'and the ledger is emptied');
+
+    const again = runSweep({}, log, result([{ id: S[1], title: 'Full Title', added: 1 }]));
+    assert.ok(again);
+    await again;
+    await until(() => all.hits.length >= 2, 'the second digest');
+    assert.deepEqual(JSON.parse(all.hits[1].body).series.map((s: { id: string }) => s.id), [S[1]], 'nothing is told twice');
+
+    // Quiet hours for the targets: a digest at 23:00 is held; the catch-up at 08:00 sends ONE for both sweeps.
+    await q('UPDATE server_settings SET targets_quiet_on = true, targets_quiet_from = 22, targets_quiet_to = 8 WHERE id = 1');
+    held.setQuietClock(() => new Date(2026, 11, 2, 23, 0));
+    const { sendDigest } = await import('../src/lib/notify');
+    await sendDigest([{ id: S[0], title: 'Finishing Title', added: 1 }]);
+    await sendDigest([{ id: S[1], title: 'Full Title', added: 2 }]);
+    await sleep(500);
+    assert.equal(all.hits.length, 2, 'nothing reaches a target during quiet hours');
+    const { catchUp } = await import('../src/lib/notify/catchUp');
+    await catchUp();
+    await sleep(300);
+    assert.equal(all.hits.length, 2, 'nor from a catch-up while they last');
+    held.setQuietClock(() => new Date(2026, 11, 3, 8, 5));
+    await catchUp();
+    await until(() => all.hits.length >= 3, 'the catch-up digest');
+    await sleep(500);
+    assert.equal(all.hits.length, 3, 'one catch-up message');
+    assert.equal(JSON.parse(all.hits[2].body).count, 3);
+  } finally {
+    held.setQuietClock(null);
+    await q('UPDATE server_settings SET targets_quiet_on = false WHERE id = 1').catch(() => {});
+    await q('DELETE FROM notify_pending').catch(() => {});
+    await q('DELETE FROM lib_series WHERE id = ANY($1)', [S]).catch(() => {});
+    await a.close();
+  }
+});
+
+test('an upgrade is its own line in the digest, never "new chapters"', { skip }, async () => {
+  const { a, q, user } = await app();
+  const S = 's_nt_upg';
+  try {
+    await clean(q);
+    const admin = await user('nt-admin-upg', 'admin');
+    await q('DELETE FROM lib_series WHERE id = $1', [S]);
+    await q(`INSERT INTO lib_series (id, source, title, folder) VALUES ($1, 'T!nt', 'Upgraded Title', 'T!nt/upg')`, [S]);
+    const all = await listen();
+    await a.inject({ method: 'POST', url: '/api/admin/notify-targets', headers: admin.auth, payload: { kind: 'webhook', name: 'all', url: `${all.base}/all` } });
+    const { sendDigest } = await import('../src/lib/notify');
+    await sendDigest([{ id: S, title: 'Upgraded Title', added: 0, upgraded: 2, upgradedNumbers: [3, 4] }]);
+    await until(() => all.hits.length >= 1, 'the digest');
+    const body = JSON.parse(all.hits[0].body);
+    assert.equal(body.message, '2 chapters replaced with better copies');
+    assert.equal(body.count, 0, 'no new chapters counted');
+  } finally {
+    await q('DELETE FROM lib_series WHERE id = $1', [S]).catch(() => {});
     await a.close();
   }
 });
@@ -511,6 +606,7 @@ test('THE DIGEST LEAVES 18+ LIBRARIES OUT UNLESS A TARGET OPTS IN -- and a perso
     await q('INSERT INTO user_libraries (user_id, library_id) VALUES ($1, $2)', [granted.id, LIBS[1]]);
     // Both readers favourited both -- before the cap, before the grant was narrowed.
     for (const u of [capped, granted]) await q('INSERT INTO favorites (user_id, series_id) VALUES ($1, $2), ($1, $3)', [u.id, S.adult, S.clean]);
+    for (const u of [capped, granted]) await q('INSERT INTO series_subscriptions (user_id, series_id) VALUES ($1, $2), ($1, $3) ON CONFLICT DO NOTHING', [u.id, S.adult, S.clean]);
 
     const L = { plain: await listen(), adult: await listen(), capped: await listen(), granted: await listen(), adminOwn: await listen() };
     const post = async (payload: object) => {
@@ -524,6 +620,7 @@ test('THE DIGEST LEAVES 18+ LIBRARIES OUT UNLESS A TARGET OPTS IN -- and a perso
     await post({ kind: 'webhook', name: 'granted', url: `${L.granted.base}/g`, events: ['new_chapters'], userId: granted.id, includeAdult: true });
     // An admin's own target: no cap and every library, so their 18+ choice alone decides.
     await q('INSERT INTO favorites (user_id, series_id) VALUES ($1, $2), ($1, $3)', [admin.id, S.adult, S.clean]);
+    await q('INSERT INTO series_subscriptions (user_id, series_id) VALUES ($1, $2), ($1, $3) ON CONFLICT DO NOTHING', [admin.id, S.adult, S.clean]);
     const own = await post({ kind: 'webhook', name: 'admin', url: `${L.adminOwn.base}/o`, events: ['new_chapters'], userId: admin.id });
     // The switch can be turned on later, and is.
     const flipped = await a.inject({ method: 'PATCH', url: `/api/admin/notify-targets/${own.id}`, headers: admin.auth, payload: { includeAdult: true } });
@@ -543,6 +640,7 @@ test('THE DIGEST LEAVES 18+ LIBRARIES OUT UNLESS A TARGET OPTS IN -- and a perso
     assert.equal(flipped.json().includeAdult, true, flipped.body);
   } finally {
     await q('DELETE FROM favorites WHERE series_id = ANY($1)', [Object.values(S)]).catch(() => {});
+    await q('DELETE FROM series_subscriptions WHERE series_id = ANY($1)', [Object.values(S)]).catch(() => {});
     await q('DELETE FROM lib_series WHERE id = ANY($1)', [Object.values(S)]).catch(() => {});
     await q('DELETE FROM libraries WHERE id = ANY($1)', [LIBS]).catch(() => {});
     await a.close();
