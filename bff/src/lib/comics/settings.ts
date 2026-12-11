@@ -22,6 +22,9 @@ export interface ComicsConfig {
   sabCategory: string;
   /** A folder inside this container whose comics are filed into the followed runs; null = none. */
   inboxDir: string | null;
+  /** SABnzbd's folder as SABnzbd names it, and where that same folder is mounted in this container (null = same path). */
+  sabPathFrom: string | null;
+  sabPathTo: string | null;
   /** The sources in the order they are asked, the switched-off ones left out. */
   order: SourceName[];
   sourceOrder: SourceName[];
@@ -32,7 +35,7 @@ export interface ComicsConfig {
 interface Row {
   enabled: boolean; metron_user: string | null; metron_pass_enc: string | null; comicvine_key_enc: string | null;
   shelfmark_url: string | null; shelfmark_key_enc: string | null; prowlarr_url: string | null; prowlarr_key_enc: string | null; prowlarr_indexers: number[];
-  sab_url: string | null; sab_key_enc: string | null; sab_category: string; inbox_dir: string | null; source_order: string[]; sources_off: string[];
+  sab_url: string | null; sab_key_enc: string | null; sab_category: string; inbox_dir: string | null; sab_path_from: string | null; sab_path_to: string | null; source_order: string[]; sources_off: string[];
   digest_sent_for: string | null;
 }
 
@@ -59,6 +62,8 @@ export async function comicsConfig(): Promise<ComicsConfig> {
     sabKey: opened(r?.sab_key_enc ?? null),
     sabCategory: r?.sab_category || 'comics',
     inboxDir: r?.inbox_dir?.trim() || null,
+    sabPathFrom: r?.sab_path_from?.trim() || null,
+    sabPathTo: r?.sab_path_to?.trim() || null,
     order: order.filter((s) => !off.includes(s)),
     sourceOrder: order,
     sourcesOff: off,
@@ -90,6 +95,8 @@ export async function comicsSettingsView() {
     hasSabKey: !!c.sabKey,
     sabCategory: c.sabCategory,
     inboxDir: c.inboxDir ?? '',
+    sabPathFrom: c.sabPathFrom ?? '',
+    sabPathTo: c.sabPathTo ?? '',
     sourceOrder: c.sourceOrder,
     sourcesOff: c.sourcesOff,
     ready: Object.fromEntries(SOURCES.map((s) => [s, sourceReady(c, s)])),
@@ -110,6 +117,8 @@ export interface ComicsSettingsPatch {
   sabKey?: string;
   sabCategory?: string;
   inboxDir?: string;
+  sabPathFrom?: string;
+  sabPathTo?: string;
   sourceOrder?: string[];
   sourcesOff?: string[];
 }
@@ -132,6 +141,8 @@ export async function saveComicsSettings(p: ComicsSettingsPatch): Promise<void> 
   if (p.sabUrl !== undefined) set('sab_url', trimUrl(p.sabUrl));
   if (p.sabKey !== undefined) set('sab_key_enc', secret(p.sabKey));
   if (p.sabCategory !== undefined) set('sab_category', p.sabCategory.trim() || 'comics');
+  if (p.sabPathFrom !== undefined) set('sab_path_from', p.sabPathFrom.trim().replace(/\/+$/, '') || null);
+  if (p.sabPathTo !== undefined) set('sab_path_to', p.sabPathTo.trim().replace(/\/+$/, '') || null);
   if (p.inboxDir !== undefined) set('inbox_dir', p.inboxDir.trim() || null);
   if (p.sourceOrder !== undefined) set('source_order', known(p.sourceOrder));
   if (p.sourcesOff !== undefined) set('sources_off', known(p.sourcesOff));

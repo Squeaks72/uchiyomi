@@ -1,6 +1,7 @@
 // Usenet: Prowlarr searches the indexers (comics category 7030), SABnzbd downloads the NZB into its comics category,
 // and this server picks the finished file up from SABnzbd's completed folder. That folder must be mounted into this
-// container at the SAME path SABnzbd reports (here /data/usenet), so no path mapping is needed.
+// container; when it is mounted somewhere else than the path SABnzbd reports, Admin -> Comics maps one onto the other
+// (sabPathFrom -> sabPathTo, mapPath below).
 import { promises as fs } from 'node:fs';
 import { join } from 'node:path';
 import { lanFetch } from '../http';
@@ -29,6 +30,13 @@ export async function findComicFile(dir: string): Promise<string | null> {
   if ((await fs.stat(dir).catch(() => null))?.isFile()) return ARCHIVE.test(dir) ? dir : null;
   await walk(dir, 0);
   return (best as { path: string } | null)?.path ?? null;
+}
+
+/** SABnzbd's path for a finished job, as this container sees it. */
+export function mapPath(p: string, from: string | null, to: string | null): string {
+  if (!from || !to) return p;
+  if (p === from) return to;
+  return p.startsWith(`${from}/`) ? `${to}${p.slice(from.length)}` : p;
 }
 
 export function usenet(cfg: ComicsConfig): ReleaseSource {
@@ -78,9 +86,9 @@ export function usenet(cfg: ComicsConfig): ReleaseSource {
       }
       if (slot.status === 'Failed') return { state: 'failed', note: `SABnzbd: ${slot.fail_message || 'failed'}` };
       if (slot.status !== 'Completed') return { state: 'waiting', note: `SABnzbd: ${slot.status}` };
-      const storage = String(slot.storage || '');
+      const storage = mapPath(String(slot.storage || ''), cfg.sabPathFrom, cfg.sabPathTo);
       const file = storage ? await findComicFile(storage) : null;
-      if (!file) return { state: 'failed', note: `SABnzbd finished, but no comic file is at ${storage || 'its folder'} (is /data/usenet mounted?)` };
+      if (!file) return { state: 'failed', note: `SABnzbd finished, but no comic file is at ${storage || 'its folder'} (is SABnzbd's folder mounted here, and its path mapped in Admin → Comics?)` };
       return { state: 'done', file, name: file.split('/').pop() ?? null, cleanup: storage };
     },
   };

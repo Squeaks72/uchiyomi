@@ -15,17 +15,19 @@ type Source = 'getcomics' | 'usenet' | 'libgen' | 'archive';
 interface View {
   enabled: boolean; metronUser: string; hasMetronPassword: boolean; hasComicvineKey: boolean;
   shelfmarkUrl: string; hasShelfmarkKey: boolean; prowlarrUrl: string; hasProwlarrKey: boolean; prowlarrIndexers: number[];
-  sabUrl: string; hasSabKey: boolean; sabCategory: string; inboxDir: string; sourceOrder: Source[]; sourcesOff: Source[]; ready: Record<Source, boolean>;
+  sabUrl: string; hasSabKey: boolean; sabCategory: string; inboxDir: string; sabPathFrom: string; sabPathTo: string; sourceOrder: Source[]; sourcesOff: Source[]; ready: Record<Source, boolean>;
 }
 interface Check { ok: boolean | null; message: string }
 interface Indexer { id: number; name: string; protocol: string; comics: boolean }
 type Form = Partial<{
   metronUser: string; metronPassword: string; comicvineKey: string; shelfmarkUrl: string; shelfmarkKey: string;
-  prowlarrUrl: string; prowlarrKey: string; sabUrl: string; sabKey: string; sabCategory: string; inboxDir: string;
+  prowlarrUrl: string; prowlarrKey: string; sabUrl: string; sabKey: string; sabCategory: string; inboxDir: string; sabPathFrom: string; sabPathTo: string;
 }>;
 
 const KEY = ['admin-comics-settings'];
 const INBOX_HINT = '/comics-inbox';
+const SAB_FROM_HINT = '/data/usenet';
+const SAB_TO_HINT = '/usenet';
 const field = 'w-full rounded border border-ink-700 bg-transparent px-2 py-1.5 text-sm text-fog-100';
 const SOURCE_LABEL: Record<Source, string> = { getcomics: 'GetComics', usenet: 'Usenet', libgen: 'Libgen', archive: 'Internet Archive' };
 
@@ -39,7 +41,7 @@ export function ComicsSettings() {
   const [indexers, setIndexers] = useState<Indexer[] | null>(null);
   if (!data) return null;
   const dirty = Object.values(form).some((v) => v !== undefined);
-  const text = (k: 'metronUser' | 'shelfmarkUrl' | 'prowlarrUrl' | 'sabUrl' | 'sabCategory' | 'inboxDir') => form[k] ?? data[k];
+  const text = (k: 'metronUser' | 'shelfmarkUrl' | 'prowlarrUrl' | 'sabUrl' | 'sabCategory' | 'inboxDir' | 'sabPathFrom' | 'sabPathTo') => form[k] ?? data[k];
   const set = (k: keyof Form) => (e: React.ChangeEvent<HTMLInputElement>) => setForm((f) => ({ ...f, [k]: e.target.value }));
   const secretPh = (has: boolean) => (has ? tr('Saved. Type to replace it.') : '');
 
@@ -108,7 +110,7 @@ export function ComicsSettings() {
       <fieldset className="space-y-2">
         <legend className="text-xs font-medium text-fog-300">{tr('Download services')}</legend>
         <p className="max-w-prose text-xs text-fog-500">
-          {tr('GetComics and the Internet Archive need nothing. Libgen is searched through your Shelfmark (its Libgen search must be on). Usenet needs Prowlarr to search and SABnzbd to download; SABnzbd\'s finished folder must be mounted into Uchiyomi at the same path SABnzbd reports.')}
+          {tr('GetComics and the Internet Archive need nothing. Libgen is searched through your Shelfmark (its Libgen search must be on). Usenet needs Prowlarr to search and SABnzbd to download; SABnzbd\'s finished folder must be mounted into Uchiyomi (map the path below if it differs).')}
         </p>
         <div className="grid gap-2 sm:grid-cols-2">
           <label className="text-xs text-fog-500">{tr('Shelfmark address')}
@@ -131,6 +133,12 @@ export function ComicsSettings() {
           </label>
           <label className="text-xs text-fog-500">{tr('SABnzbd category')}
             <input className={field} value={text('sabCategory')} dir="ltr" onChange={set('sabCategory')} />
+          </label>
+          <label className="text-xs text-fog-500">{tr('SABnzbd\'s download folder, as SABnzbd names it')}
+            <input className={field} value={text('sabPathFrom')} placeholder={SAB_FROM_HINT} dir="ltr" onChange={set('sabPathFrom')} />
+          </label>
+          <label className="text-xs text-fog-500">{tr('The same folder inside this container (leave empty when the path is the same)')}
+            <input className={field} value={text('sabPathTo')} placeholder={SAB_TO_HINT} dir="ltr" onChange={set('sabPathTo')} />
           </label>
           <label className="text-xs text-fog-500">{tr('Drop folder (a path inside this container; comics put there are filed into the followed runs)')}
             <input className={field} value={text('inboxDir')} placeholder={INBOX_HINT} dir="ltr" onChange={set('inboxDir')} />

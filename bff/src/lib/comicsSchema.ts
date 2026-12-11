@@ -34,6 +34,8 @@ CREATE TABLE IF NOT EXISTS comic_settings (
 INSERT INTO comic_settings (id) VALUES (1) ON CONFLICT DO NOTHING;
 ALTER TABLE comic_settings ADD COLUMN IF NOT EXISTS shelfmark_key_enc text;
 ALTER TABLE comic_settings ADD COLUMN IF NOT EXISTS inbox_dir text;
+ALTER TABLE comic_settings ADD COLUMN IF NOT EXISTS sab_path_from text;
+ALTER TABLE comic_settings ADD COLUMN IF NOT EXISTS sab_path_to text;
 CREATE TABLE IF NOT EXISTS comic_series (
   series_id     text PRIMARY KEY REFERENCES lib_series(id) ON DELETE CASCADE,
   names         text[] NOT NULL DEFAULT '{}',

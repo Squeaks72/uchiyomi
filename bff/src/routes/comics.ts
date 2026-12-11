@@ -32,6 +32,7 @@ export default async function comicsRoutes(app: FastifyInstance) {
       comicvineKey: secret.optional(), shelfmarkUrl: url.optional(), shelfmarkKey: secret.optional(), prowlarrUrl: url.optional(),
       prowlarrKey: secret.optional(), prowlarrIndexers: z.array(z.number().int()).max(100).optional(), sabUrl: url.optional(),
       sabKey: secret.optional(), sabCategory: z.string().max(100).optional(),
+      sabPathFrom: z.string().max(500).optional(), sabPathTo: z.string().max(500).optional(),
       inboxDir: z.string().max(500).refine((v) => !v.trim() || v.trim().startsWith('/'), 'The drop folder must be a full path inside the container (starting with /).').optional(),
       sourceOrder: z.array(source).max(10).optional(), sourcesOff: z.array(source).max(10).optional(),
     }).safeParse(req.body);

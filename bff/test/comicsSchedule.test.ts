@@ -44,3 +44,10 @@ test('only a finished job\'s own folder in the comics category is ever removed',
   assert.equal(isJobFolder('/comics/x', 'comics'), false);
   assert.equal(isJobFolder('/data/usenet/complete/comics/..', 'comics'), false);
 });
+
+test("SABnzbd's path is mapped onto this container's mount", async () => {
+  const { mapPath } = await import('../src/lib/comics/sources/usenet');
+  assert.equal(mapPath('/data/usenet/complete/comics/X', '/data/usenet', '/usenet'), '/usenet/complete/comics/X');
+  assert.equal(mapPath('/data/usenetother/X', '/data/usenet', '/usenet'), '/data/usenetother/X');
+  assert.equal(mapPath('/data/usenet/X', null, null), '/data/usenet/X');
+});
