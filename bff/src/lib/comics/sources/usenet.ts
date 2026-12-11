@@ -1,4 +1,5 @@
-// Usenet: Prowlarr searches the indexers (comics category 7030), SABnzbd downloads the NZB into its comics category,
+// Usenet: Prowlarr searches the indexers (books 7000: comics are 7030, but indexers file some issues under ebooks
+// 7020, and the scorer drops what is not the issue), SABnzbd downloads the NZB into its comics category,
 // and this server picks the finished file up from SABnzbd's completed folder. That folder must be mounted into this
 // container; when it is mounted somewhere else than the path SABnzbd reports, Admin -> Comics maps one onto the other
 // (sabPathFrom -> sabPathTo, mapPath below).
@@ -56,7 +57,7 @@ export function usenet(cfg: ComicsConfig): ReleaseSource {
       const u = new URL(`${cfg.prowlarrUrl}/api/v1/search`);
       u.searchParams.set('query', text);
       u.searchParams.set('type', 'search');
-      u.searchParams.append('categories', '7030');
+      u.searchParams.append('categories', '7000');
       for (const id of cfg.prowlarrIndexers) u.searchParams.append('indexerIds', String(id));
       const r = await lanFetch(u.toString(), { headers: { 'X-Api-Key': cfg.prowlarrKey }, timeoutMs: 120_000 });
       if (!r.ok) throw new Error(`Prowlarr answered ${r.status}`);
