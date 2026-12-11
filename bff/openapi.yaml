@@ -18550,6 +18550,284 @@ paths:
           description: Not authenticated
         "403":
           description: "Forbidden: token scope, account permission or age limit"
+  /api/admin/comics/settings:
+    get:
+      tags:
+        - admin
+      summary: "Western comics settings: the switch, the services and their addresses (every key answered only as set / not set)."
+      operationId: getApiAdminComicsSettings
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+        "403":
+          description: "Forbidden: token scope, account permission or age limit"
+    put:
+      tags:
+        - admin
+      summary: "Change the western comics settings. A key sent as an empty string is cleared; a key left out is kept."
+      operationId: putApiAdminComicsSettings
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+        "403":
+          description: "Forbidden: token scope, account permission or age limit"
+  /api/admin/comics/test:
+    post:
+      tags:
+        - admin
+      summary: "Try every configured comics service (Metron, ComicVine, Shelfmark, Prowlarr, SABnzbd) and list Prowlarr's indexers."
+      operationId: postApiAdminComicsTest
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+        "403":
+          description: "Forbidden: token scope, account permission or age limit"
+  /api/admin/comics/lookup:
+    get:
+      tags:
+        - admin
+      summary: "Comic runs by name on Metron and ComicVine, to follow one."
+      operationId: getApiAdminComicsLookup
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+        "403":
+          description: "Forbidden: token scope, account permission or age limit"
+  /api/admin/comics/runs:
+    get:
+      tags:
+        - admin
+      summary: "The followed comic runs with their issue counts by state and their next store date."
+      operationId: getApiAdminComicsRuns
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+        "403":
+          description: "Forbidden: token scope, account permission or age limit"
+    post:
+      tags:
+        - admin
+      summary: "Follow a comic run: an existing series, or a new one under Comics/."
+      operationId: postApiAdminComicsRuns
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+        "403":
+          description: "Forbidden: token scope, account permission or age limit"
+  /api/admin/comics/runs/{seriesId}:
+    get:
+      tags:
+        - admin
+      summary: "One followed run and every issue on its list."
+      operationId: getApiAdminComicsRunsSeriesId
+      security:
+        - bearer: []
+      parameters:
+        - name: seriesId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+        "403":
+          description: "Forbidden: token scope, account permission or age limit"
+    patch:
+      tags:
+        - admin
+      summary: "Change what a followed run wants, its names, its year or its Metron / ComicVine match."
+      operationId: patchApiAdminComicsRunsSeriesId
+      security:
+        - bearer: []
+      parameters:
+        - name: seriesId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+        "403":
+          description: "Forbidden: token scope, account permission or age limit"
+    delete:
+      tags:
+        - admin
+      summary: "Stop following a comic run (its files stay)."
+      operationId: deleteApiAdminComicsRunsSeriesId
+      security:
+        - bearer: []
+      parameters:
+        - name: seriesId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+        "403":
+          description: "Forbidden: token scope, account permission or age limit"
+  /api/admin/comics/runs/{seriesId}/refresh:
+    post:
+      tags:
+        - admin
+      summary: "Read a followed run's issue list again now."
+      operationId: postApiAdminComicsRunsSeriesIdRefresh
+      security:
+        - bearer: []
+      parameters:
+        - name: seriesId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+        "403":
+          description: "Forbidden: token scope, account permission or age limit"
+  /api/admin/comics/issues/{id}/search:
+    post:
+      tags:
+        - admin
+      summary: "Search every comic source (or one) for an issue; each release scored."
+      operationId: postApiAdminComicsIssuesIdSearch
+      security:
+        - bearer: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+        "403":
+          description: "Forbidden: token scope, account permission or age limit"
+  /api/admin/comics/issues/{id}/grab:
+    post:
+      tags:
+        - admin
+      summary: "Fetch one release for an issue: imported now, or handed to SABnzbd."
+      operationId: postApiAdminComicsIssuesIdGrab
+      security:
+        - bearer: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+        "403":
+          description: "Forbidden: token scope, account permission or age limit"
+  /api/admin/comics/issues/{id}/state:
+    put:
+      tags:
+        - admin
+      summary: "Want an issue now, ignore it, or give it back to the calendar."
+      operationId: putApiAdminComicsIssuesIdState
+      security:
+        - bearer: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+        "403":
+          description: "Forbidden: token scope, account permission or age limit"
+  /api/admin/comics/calendar:
+    get:
+      tags:
+        - admin
+      summary: "The comics calendar: issues out in a window, the wanted ones still missing, the latest grabs."
+      operationId: getApiAdminComicsCalendar
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+        "403":
+          description: "Forbidden: token scope, account permission or age limit"
+  /api/admin/comics/run:
+    post:
+      tags:
+        - admin
+      summary: "Run the comics pass now (issue lists, feeds, wanted searches, the drop folder)."
+      operationId: postApiAdminComicsRun
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+        "403":
+          description: "Forbidden: token scope, account permission or age limit"
+  /api/admin/comics/inbox:
+    post:
+      tags:
+        - admin
+      summary: "File the comics in the drop folder that match a followed run's issue."
+      operationId: postApiAdminComicsInbox
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+        "403":
+          description: "Forbidden: token scope, account permission or age limit"
   /api/admin/series/{id}/sources/{sourceId}/url:
     get:
       tags:

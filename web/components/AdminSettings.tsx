@@ -56,6 +56,7 @@ import { clockText, hoursText, intervalChoices } from '@/lib/settingsChoices';
 import { TitleLogoScan } from '@/components/TitleLogoScan';
 import { AutomaticCoverTitles } from '@/components/TitleExtraction';
 import { BookOrbitSync } from '@/components/BookOrbitSync';
+import { ComicsSettings } from './ComicsSettings';
 
 /** One PATCH. Resolves once the server has answered, so the row that called it can show its tick. */
 type Save = (body: Record<string, unknown>) => Promise<unknown>;
@@ -471,6 +472,8 @@ function ServerSection({ data, save }: { data: any; save: Save }) {
           holds maintenance alone. */}
       <RowGroup title={tr('Connections')}>
         <RowBlock id="bookorbit-sync"><BookOrbitSync /></RowBlock>
+        {/* Fork (2026-12-11): western comics -- metadata accounts and the services issues are fetched through. */}
+        <RowBlock id="comics-sources"><ComicsSettings /></RowBlock>
       </RowGroup>
 
       {/* Basics first (2026-11-16): name, sign-up and the home profile list stay in view; update checks and the install count are set once. */}

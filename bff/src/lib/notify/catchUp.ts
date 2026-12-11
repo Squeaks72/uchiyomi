@@ -8,7 +8,7 @@
  * then each held health or volume notice.
  */
 import { pushEnabled, sendPushNow, type HeldPush } from '../push';
-import { digestToTargets, notifyTargetsOfHealth, sendDigest, sendVolumeNews, type Landed } from './index';
+import { digestToTargets, notifyTargetsOfHealth, sendDigest, sendVolumeNews, sendComicNews, type Landed } from './index';
 import { readerDigest, emailUser } from './readerEmail';
 import { holders, mergeLanded, take, takeSweepLedger, sweepLedgerOverdue, targetsQuietNow, userQuietNow } from './held';
 
@@ -66,9 +66,10 @@ export async function catchUp(): Promise<void> {
     if (!(await targetsQuietNow())) {
       const series = mergeLanded((await take<Landed[]>('targets', null)).flat());
       if (series.length) await digestToTargets(series).catch(() => {});
-      for (const m of await take<{ kind: string; title?: string; body?: string; done?: Array<{ id: string; title: string; message: string }> }>('target_msg', null)) {
+      for (const m of await take<{ kind: string; title?: string; body?: string; done?: Array<{ id: string; title: string; message: string }>; series?: Array<{ id: string; title: string; added: number }> }>('target_msg', null)) {
         if (m.kind === 'health' && m.title) await notifyTargetsOfHealth(m.title, m.body ?? '', {}, true).catch(() => {});
         else if (m.kind === 'volume' && m.done?.length) await sendVolumeNews(m.done, {}, true).catch(() => {});
+        else if (m.kind === 'comics' && m.body) await sendComicNews(m.body, m.series ?? [], {}, true).catch(() => {});
       }
     }
   } catch { /* the next pass goes on with whatever is still held */ }

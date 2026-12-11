@@ -10,6 +10,7 @@ import { postingOrderSeries, POSTING_ORDER_REFUSAL } from '../lib/numbering';
 import numberingRoutes from './numbering';
 import sourceSettingsRoutes from './sourceSettings';
 import repairProposalRoutes from './repairProposals';
+import comicsRoutes from './comics';
 import { lastNumber } from '../lib/chapterRanges';
 import findSourcesRoutes from './findSources';
 import autoHeroRoutes from './autoHero';
@@ -683,6 +684,8 @@ export default async function adminRoutes(app: FastifyInstance) {
   await app.register(sourceSettingsRoutes);
   // 2026-12-08: what the unattended nightly left for an OK (lib/repairProposals.ts).
   await app.register(repairProposalRoutes);
+  // 2026-12-11: western comics -- followed runs, wanted issues, release sources (routes/comics.ts).
+  await app.register(comicsRoutes);
   // v0.49.1: a series' other names and Find other sources, the same way (routes/findSources.ts).
   await app.register(findSourcesRoutes);
   // v0.51.0: a new automatic banner for a series, the same way (routes/autoHero.ts).

@@ -2162,6 +2162,14 @@ GET    /api/admin/backups                      DELETE /api/admin/users/:id/token
 GET    /api/admin/notify-quiet                 PUT    /api/admin/notify-quiet
 GET    /api/admin/bookorbit-sync               PUT    /api/admin/bookorbit-sync
 POST   /api/admin/bookorbit-sync/test          POST   /api/admin/bookorbit-sync/run
+GET    /api/admin/comics/settings       PUT    /api/admin/comics/settings
+POST   /api/admin/comics/test           GET    /api/admin/comics/lookup
+GET    /api/admin/comics/runs           POST   /api/admin/comics/runs
+GET    /api/admin/comics/runs/:seriesId PATCH  /api/admin/comics/runs/:seriesId
+DELETE /api/admin/comics/runs/:seriesId POST   /api/admin/comics/runs/:seriesId/refresh
+POST   /api/admin/comics/issues/:id/search POST   /api/admin/comics/issues/:id/grab
+PUT    /api/admin/comics/issues/:id/state GET    /api/admin/comics/calendar
+POST   /api/admin/comics/run            POST   /api/admin/comics/inbox
 GET    /api/admin/series/:id/sources/:sourceId/url POST   /api/admin/series/:id/chapters/fetch-missing
 POST   /api/admin/series/:id/names/fetch       POST   /api/admin/series/:id/names/search
 POST   /api/admin/series/:id/names/apply       POST   /api/admin/series/:id/banner/refresh

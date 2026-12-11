@@ -29,7 +29,7 @@ import { TargetsQuietHours } from '@/components/TargetsQuietHours';
 import { LinkRow, RowGroup, SaveState, Segmented, useAutosave, useRowPad } from '@/components/settings';
 
 type Kind = 'webhook' | 'home_assistant' | 'ntfy' | 'discord' | 'email';
-type NotifyEvent = 'new_chapters' | 'health' | 'volume_complete';
+type NotifyEvent = 'new_chapters' | 'health' | 'volume_complete' | 'comics';
 
 /** What GET /api/admin/notify-targets answers per target. Nothing in it can be used to post to the target. */
 interface NotifyTarget {
@@ -224,6 +224,7 @@ function TargetRow({ t, base, onEdit, onDelete, refresh }: {
     t.events.includes('new_chapters') ? tr('New chapters') : null,
     t.events.includes('health') ? tr('Server problems') : null,
     t.events.includes('volume_complete') ? tr('Whole volumes') : null,
+    t.events.includes('comics') ? tr('Comics') : null,
   ].filter(Boolean).join(' · ');
 
   return (
@@ -449,6 +450,10 @@ function TargetDialog({ target, base, mine, onClose, onSaved }: { target: Notify
             <input type="checkbox" checked={events.includes('volume_complete')} onChange={(e) => toggle('volume_complete', e.target.checked)} className="mt-0.5 shrink-0 accent-accent" />
             {tr('Whole volumes — when every chapter of a volume or arc is here, for series someone waits on by volume')}
           </label>
+          {(!mine || isAdmin) && <label className="mt-1 flex items-start gap-2 text-xs text-fog-300">
+            <input type="checkbox" checked={events.includes('comics')} onChange={(e) => toggle('comics', e.target.checked)} className="mt-0.5 shrink-0 accent-accent" />
+            {tr('Comics — a followed issue filed into the library, and the New Comic Day digest on Wednesdays')}
+          </label>}
           {!events.length && <p className="mt-1 text-xs text-rose-300">{tr('Pick at least one.')}</p>}
         </fieldset>
 

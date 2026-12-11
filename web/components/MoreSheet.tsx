@@ -3,7 +3,7 @@ import Link from 'next/link';
 import { openUpdates } from './UpdatesPopover';
 import { useState } from 'react';
 import { Sheet } from './ui';
-import { IcHeart, IcBell, IcMoments, IcClock, IcSparkle, IcDownload, IcCloudDownload, IcSettings, IcSliders, IcSearch, IcChevronRight } from './icons';
+import { IcHeart, IcBell, IcMoments, IcClock, IcSparkle, IcDownload, IcCloudDownload, IcSettings, IcSliders, IcGrid, IcSearch, IcChevronRight } from './icons';
 import { isDesktop } from '@/lib/desktop';
 import { useAuth, canDownload } from '@/lib/auth';
 import { t as tr } from '@/lib/i18n';
@@ -15,7 +15,7 @@ import { CriticalDot, useCriticalHealth } from './HealthAlert';
 
 const ICONS: Record<MoreKey, (p: { width: number; height: number }) => React.ReactElement> = {
   favorites: IcHeart, updates: IcBell, moments: IcMoments, history: IcClock, wrapped: IcSparkle,
-  offline: IcDownload, downloads: IcCloudDownload, profile: IcSettings, admin: IcSliders,
+  offline: IcDownload, downloads: IcCloudDownload, profile: IcSettings, comics: IcGrid, admin: IcSliders,
 };
 
 /**

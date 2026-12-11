@@ -19,7 +19,7 @@ import { effectivePort, refusal, safeUrl } from './guard';
 
 export const KINDS = ['webhook', 'home_assistant', 'ntfy', 'discord', 'email'] as const;
 export type Kind = (typeof KINDS)[number];
-export const EVENTS = ['new_chapters', 'health', 'volume_complete'] as const;
+export const EVENTS = ['new_chapters', 'health', 'volume_complete', 'comics'] as const;
 export type NotifyEvent = (typeof EVENTS)[number];
 
 /** Sealed into notify_targets.secret: every address and every token. */

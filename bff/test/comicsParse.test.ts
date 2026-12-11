@@ -1,0 +1,97 @@
+// Western comics (fork, lib/comics/parse.ts): release names from every source read into series / issue / year / kind,
+// and the scorer's verdict on whether a release is the issue someone waits for. Names are real ones seen on
+// GetComics, Libgen, the Internet Archive and Usenet in December 2026.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { normNumber, normSeries, parseRelease, scoreRelease, searchText, MATCH_SCORE, type WantedIssue } from '../src/lib/comics/parse';
+
+test('issue numbers normalise', () => {
+  assert.equal(normNumber('016'), '16');
+  assert.equal(normNumber('#8'), '8');
+  assert.equal(normNumber('0'), '0');
+  assert.equal(normNumber('½'), '0.5');
+  assert.equal(normNumber('001.MU'), '1.mu');
+  assert.equal(normNumber('12.50'), '12.5');
+});
+
+test('series names compare loosely', () => {
+  assert.equal(normSeries('The Amazing Spider-Man'), 'amazing spider man');
+  assert.equal(normSeries('Batman & Robin'), normSeries('Batman and Robin'));
+  assert.equal(normSeries("Hawkeye: Kate Bishop"), 'hawkeye kate bishop');
+});
+
+test('scene file names', () => {
+  const a = parseRelease('Batman 016 (2026) (Digital) (Subrosa-DCP).cbz');
+  assert.deepEqual([a.series, a.number, a.year, a.kind, a.ext], ['Batman', '16', 2026, 'issue', 'cbz']);
+  assert.ok(a.tags.includes('digital') && a.tags.includes('subrosa-dcp'));
+  const b = parseRelease('Batman_016_(2026)_(digital)_(Subrosa-DCP).cbz');
+  assert.deepEqual([b.series, b.number, b.year], ['Batman', '16', 2026]);
+  const c = parseRelease('Batman.016.2026.Digital.Zone-Empire');
+  assert.equal(c.series.startsWith('Batman'), true);
+});
+
+test('GetComics post titles', () => {
+  const a = parseRelease('Red Sonja – She-Devil with a Sword #8 (2026)');
+  assert.deepEqual([a.series, a.number, a.year, a.kind], ['Red Sonja - She-Devil with a Sword', '8', 2026, 'issue']);
+  const b = parseRelease('Hercules Vol. 1 – The Monster Hunter (TPB) (2026)');
+  assert.deepEqual([b.series, b.volume, b.kind, b.year], ['Hercules', 1, 'tpb', 2026]);
+  const c = parseRelease('Batman (2026) Annual #1 (2026)');
+  assert.deepEqual([c.series, c.number, c.kind, c.runYear, c.year], ['Batman', '1', 'annual', 2026, 2026]);
+  const d = parseRelease('Vampirella vs. Darkstalkers Special #1 (2026)');
+  assert.deepEqual([d.number, d.kind], ['1', 'special']);
+});
+
+test('Libgen and Internet Archive titles', () => {
+  const a = parseRelease('Absolute Batman 016 (2026) (Digital) (Shan-Empire) 0day\\0-Day Week of 2026.01.26 1988x3056px');
+  assert.deepEqual([a.series, a.number, a.year, a.kind], ['Absolute Batman', '16', 2026, 'issue']);
+  const b = parseRelease('Star Wars 050 ( 2024) ( Digital) ( Kileko Empire)');
+  assert.deepEqual([b.series, b.number, b.year], ['Star Wars', '50', 2024]);
+  assert.ok(b.tags.includes('digital'));
+  const c = parseRelease('Star Wars Knights Of The Old Republic 001 050 ( Marvel Edition) ( 2015)');
+  assert.equal(c.series.startsWith('Star Wars Knights Of The Old Republic'), true);
+});
+
+test("a run's own year is not the cover year", () => {
+  const a = parseRelease('Batman (2016) 050 (2018) (Digital) (Zone-Empire).cbr');
+  assert.deepEqual([a.series, a.number, a.runYear, a.year], ['Batman', '50', 2016, 2018]);
+});
+
+test('ranges and packs', () => {
+  const a = parseRelease('Saga 001-054 (2012-2018) (Digital).cbz');
+  assert.deepEqual(a.range, ['1', '54']);
+  assert.equal(a.number, null);
+  assert.equal(parseRelease('2026.12.10 Weekly Pack').kind, 'pack');
+  assert.equal(parseRelease('0-Day Week of 2026.01.26').kind, 'pack');
+});
+
+const starWars50: WantedIssue = { names: ['Star Wars'], runYear: 2020, number: '50', year: 2024, kind: 'issue' };
+
+test('the scorer accepts the issue and ranks copies', () => {
+  const digital = scoreRelease('Star Wars 050 (2024) (Digital) (Kileko-Empire).cbz', starWars50);
+  const scan = scoreRelease('Star Wars 050 (2024) (c2c) (Scanner).cbr', starWars50);
+  const pdf = scoreRelease('Star Wars 050 (2024).pdf', starWars50);
+  assert.ok(digital.score >= MATCH_SCORE && scan.score >= MATCH_SCORE && pdf.score >= MATCH_SCORE);
+  assert.ok(digital.score > scan.score && scan.score > pdf.score);
+});
+
+test('the scorer refuses near misses, saying why', () => {
+  assert.equal(scoreRelease('Star Wars Darth Vader 050 (2024) (Digital)', starWars50).score, 0);
+  assert.equal(scoreRelease('Star Wars 051 (2024) (Digital)', starWars50).score, 0);
+  assert.equal(scoreRelease('Star Wars 050 (2018) (Digital)', starWars50).score, 0, 'the 2015 run reached #50 in 2018');
+  assert.equal(scoreRelease('Star Wars Annual #50 (2024)', starWars50).score, 0);
+  assert.equal(scoreRelease('Star Wars Vol. 9 (TPB) (2024)', starWars50).score, 0);
+  assert.match(scoreRelease('Star Wars 051 (2024)', starWars50).reason, /issue 51/);
+});
+
+test('trades are wanted by volume', () => {
+  const want: WantedIssue = { names: ['Hercules'], runYear: null, number: '', year: 2026, kind: 'tpb', volume: 1 };
+  assert.ok(scoreRelease('Hercules Vol. 1 – The Monster Hunter (TPB) (2026)', want).score >= MATCH_SCORE);
+  assert.equal(scoreRelease('Hercules Vol. 2 – Something (TPB) (2026)', want).score, 0);
+  assert.equal(scoreRelease('Hercules #1 (2026)', want).score, 0);
+});
+
+test('search text', () => {
+  assert.equal(searchText(starWars50), 'Star Wars 50 2024');
+  assert.equal(searchText(starWars50, { pad: 3, year: false }), 'Star Wars 050');
+  assert.equal(searchText({ ...starWars50, kind: 'annual', number: '1' }), 'Star Wars Annual 1 2024');
+});

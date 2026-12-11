@@ -119,6 +119,7 @@ export const ADMIN_SETTINGS: SettingsIndex = {
     { id: 'nightly-repair', cat: 'maintenance', label: 'Repair the library nightly', keywords: ['repair', 'fix everything', 'autofix', 'nightly'] },
     { id: 'repair-hour', cat: 'maintenance', label: 'Repair runs at', keywords: ['repair time', 'nightly time', 'overnight', 'hour', 'schedule'] },
     { id: 'bookorbit-sync', cat: 'server', label: 'BookOrbit sync', keywords: ['bookorbit', 'sync', 'reading progress', 'manga', 'two-way', 'connections'] },
+    { id: 'comics-sources', cat: 'server', label: 'Comics: metadata and download services', keywords: ['comics', 'western comics', 'metron', 'comicvine', 'getcomics', 'shelfmark', 'libgen', 'prowlarr', 'sabnzbd', 'usenet', 'internet archive', 'api key', 'connections'] },
     { id: 'unmapped-recycle-days', cat: 'maintenance', more: 'maintenance-advanced', label: 'Keep deleted files for (days)', keywords: ['unmapped', 'bin', 'recycle', 'trash', 'deleted files'] },
     { id: 'extension-auto-update', cat: 'maintenance', more: 'maintenance-advanced', label: 'Update extensions automatically', when: ['extensions'], keywords: ['extension updates'] },
     { id: 'backups-keep', cat: 'maintenance', label: 'Backups to keep', keywords: ['backup limit', 'retention', 'old backups', 'BACKUP_KEEP'] },

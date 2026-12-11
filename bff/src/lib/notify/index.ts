@@ -336,6 +336,25 @@ export async function sendVolumeNews(done: ReadonlyArray<{ id: string; title: st
 }
 
 /**
+ * Fork: western comics (lib/comics) -- an issue filed, or the New Comic Day digest -- to every target that asked for
+ * `comics`. Admin-only, as `health` is: following runs and fetching issues is an admin's tool, so a target aimed at
+ * a person who is not an admin never hears of it.
+ */
+export async function sendComicNews(message: string, series: Array<{ id: string; title: string; added: number }>, opts: SendOptions = {}, ignoreQuiet = false): Promise<void> {
+  if (!ignoreQuiet && await targetsQuietNow()) { await hold('target_msg', null, { kind: 'comics', body: message, series }); return; }
+  const targets = await q<TargetRow>(
+    `SELECT ${COLS} FROM notify_targets t
+      WHERE t.enabled AND 'comics' = ANY(t.events)
+        AND (t.user_id IS NULL OR EXISTS (SELECT 1 FROM users u WHERE u.id = t.user_id AND u.role = 'admin'))`).catch(() => [] as TargetRow[]);
+  if (!targets.length) return;
+  const title = await serverName();
+  await Promise.all(targets.map((t) => {
+    const clean = (t.kind === 'discord' ? discordText(message) : message).replace(/[\u0000-\u001f\u007f-\u009f]+/g, ' ').trim().slice(0, 1500);
+    return deliver(t, { event: 'comics', title, message: clean, count: series.reduce((n, s) => n + s.added, 0), series }, { retry: true, ...opts }).catch(() => {});
+  }));
+}
+
+/**
  * The admins' notices, to every target that asked for `health`.
  *
  * Admin-only, as push's `notifyAdmins` is: a target aimed at a person who is NOT an admin never hears that a

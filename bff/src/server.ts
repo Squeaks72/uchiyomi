@@ -43,6 +43,7 @@ import { startTitleWorks } from './lib/discoverIdentity';
 import { scheduleMergeLeftovers } from './lib/mergeLeftovers';
 import { scheduleAniListScores } from './lib/anilistScores';
 import { scheduleVolumes } from './lib/volumes';
+import { scheduleComics } from './lib/comics';
 import { initializeTitleLogoScan, startTitleLogoScan } from './lib/titleLogoScan';
 import { initializeTitleExtractions, startTitleExtractions } from './lib/titleExtraction';
 import { initializeTitleExtractionBatch, startTitleExtractionBatch } from './lib/titleExtractionBatch';
@@ -654,6 +655,8 @@ async function main() {
   void bootDelay('anilistScores', SIX_HOURS_MS).then((d) => scheduleAniListScores(app.log, d, SIX_HOURS_MS, 'anilistScores'));
   // Fork: each series' volume list (lib/volumes), every six hours from its stored last run.
   void bootDelay('volumes', SIX_HOURS_MS).then((d) => scheduleVolumes(app.log, d, SIX_HOURS_MS, 'volumes'));
+  // Fork: western comics (lib/comics) -- issue lists, feeds, wanted searches -- every 15 minutes once switched on.
+  if (OWNED) scheduleComics(app.log);
   // Series that keep every source's copy of a chapter (lib/versionKeeper.ts): a pass every half hour. The first passes of
   // these two half-hourly jobs are spread out after boot too (they were at 10 and 12 minutes, beside everything else).
   if (OWNED) scheduleVersionKeeper(app.log, firstRunFloor(25 * 60 * 1000, 'scout'));

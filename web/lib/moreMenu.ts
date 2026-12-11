@@ -8,11 +8,11 @@
 import { t as tr } from './i18n';
 import { downloadsHref } from './libraryView';
 
-export type MoreKey = 'favorites' | 'updates' | 'moments' | 'history' | 'wrapped' | 'offline' | 'downloads' | 'profile' | 'admin';
+export type MoreKey = 'favorites' | 'updates' | 'moments' | 'history' | 'wrapped' | 'offline' | 'downloads' | 'profile' | 'comics' | 'admin';
 export interface MoreEntry { key: MoreKey; label: string; href: string }
 
 /** The routes the More tab stands for: it is "current" on any of them. */
-export const MORE_PREFIXES = ['/profile', '/settings', '/admin', '/updates', '/moments', '/history', '/wrapped', '/downloads'] as const;
+export const MORE_PREFIXES = ['/profile', '/settings', '/admin', '/updates', '/moments', '/history', '/wrapped', '/downloads', '/comics'] as const;
 export const moreMatch = (path: string): boolean => MORE_PREFIXES.some((p) => path.startsWith(p));
 
 export function moreEntries(o: { admin: boolean; mayDownload: boolean; desktop?: boolean }): MoreEntry[] {
@@ -27,6 +27,8 @@ export function moreEntries(o: { admin: boolean; mayDownload: boolean; desktop?:
     // What the server is fetching (Library -> Server downloads).
     ...(o.mayDownload ? [{ key: 'downloads' as const, label: tr('Server downloads'), href: downloadsHref() }] : []),
     { key: 'profile', label: tr('Profile & settings'), href: '/profile/' },
+    // Fork (2026-12-11): followed western comic runs, their calendar and wanted issues -- an admin's tool.
+    ...(o.admin ? [{ key: 'comics' as const, label: tr('Comics'), href: '/comics/' }] : []),
     ...(o.admin ? [{ key: 'admin' as const, label: tr('Admin'), href: '/admin/' }] : []),
   ];
 }
