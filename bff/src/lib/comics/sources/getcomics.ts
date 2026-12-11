@@ -2,8 +2,10 @@
 //
 // Search and the newest posts come from its WordPress REST API (/wp-json/wp/v2/posts) -- no page scraping, no
 // Cloudflare challenge as of 2026-12. A post page carries coloured buttons: "DOWNLOAD NOW" (getcomics.org/dls/<token>,
-// a redirect straight to the file on their file server) and mirrors (Pixeldrain through /dls/ as well, Datanodes,
-// Terabox, Vikingfile). Only the /dls/ ones and Pixeldrain are fetched: the others need a browser.
+// a redirect to the file on their file server, fs*.comicfiles.ru) and mirrors (Pixeldrain through /dls/ as well, Mega,
+// Datanodes, Terabox, Vikingfile). Since 2026-12-11 comicfiles.ru answers a Cloudflare browser check, so the main
+// button usually fails and Pixeldrain (whose /api/file/<id> serves the file itself) is what lands; the main button is
+// still tried first in case the check goes away. Mega and the rest need a browser and are not fetched.
 // Category ids: 2 = DC, 3 = Marvel, 212 = other comics; blog/news/sponsored posts are not releases.
 import { decodeEntities, publicDownload, publicJson, publicText } from '../http';
 import type { Candidate, Fetched, ReleaseSource } from './types';
@@ -22,25 +24,30 @@ function toCandidate(p: Post): Candidate | null {
 
 const FIELDS = '_fields=id,link,date,title,categories';
 
+export interface DownloadLink { href: string; mirror: 'main' | 'pixeldrain' | 'other' }
+
 /** The download links of a post page, best first. Exported for its test. */
-export function downloadLinks(html: string): string[] {
-  const links: { href: string; rank: number }[] = [];
+export function downloadLinks(html: string): DownloadLink[] {
+  const links: (DownloadLink & { rank: number })[] = [];
   const re = /<a\b([^>]*)>/gi;
   let m: RegExpExecArray | null;
   while ((m = re.exec(html))) {
     const attrs = m[1];
     const href = decodeEntities(/\bhref\s*=\s*"([^"]+)"/i.exec(attrs)?.[1] ?? '');
     const title = (/\btitle\s*=\s*"([^"]*)"/i.exec(attrs)?.[1] ?? '').toUpperCase();
-    if (!href) continue;
-    let rank = -1;
-    if (/^https:\/\/getcomics\.org\/dls\//.test(href)) rank = /DOWNLOAD NOW|MAIN SERVER/.test(title) ? 0 : /PIXELDRAIN/.test(title) ? 1 : 2;
-    else if (/^https:\/\/pixeldrain\.com\/u\/[\w-]+/.test(href)) rank = 1;
-    if (rank >= 0 && !links.some((l) => l.href === href)) links.push({ href, rank });
+    if (!href || links.some((l) => l.href === href)) continue;
+    if (/^https:\/\/getcomics\.org\/dls\//.test(href)) {
+      const mirror = /DOWNLOAD NOW|MAIN SERVER/.test(title) ? 'main' : /PIXELDRAIN/.test(title) ? 'pixeldrain' : 'other';
+      links.push({ href, mirror, rank: mirror === 'main' ? 0 : mirror === 'pixeldrain' ? 1 : 2 });
+    } else if (pixeldrainFile(href)) links.push({ href: pixeldrainFile(href)!, mirror: 'pixeldrain', rank: 1 });
   }
-  return links.sort((a, b) => a.rank - b.rank).map((l) => {
-    const pd = /^https:\/\/pixeldrain\.com\/u\/([\w-]+)/.exec(l.href);
-    return pd ? `https://pixeldrain.com/api/file/${pd[1]}?download` : l.href;
-  });
+  return links.sort((a, b) => a.rank - b.rank).map(({ href, mirror }) => ({ href, mirror }));
+}
+
+/** Pixeldrain's direct file URL for one of its pages (pixeldrain.com/u/<id>), else null. Exported for its test. */
+export function pixeldrainFile(url: string): string | null {
+  const id = /^https:\/\/pixeldrain\.com\/(?:u|api\/file)\/([\w-]+)/.exec(url)?.[1];
+  return id ? `https://pixeldrain.com/api/file/${id}?download` : null;
 }
 
 export const getcomics: ReleaseSource = {
@@ -59,16 +66,25 @@ export const getcomics: ReleaseSource = {
     if (!page || page.status !== 200) throw new Error(`the post page answered ${page?.status ?? 'nothing'}`);
     const links = downloadLinks(page.text);
     if (!links.length) throw new Error('the post has no download link this server can use');
-    let last: unknown = null;
-    for (const href of links) {
+    const failed: string[] = [];
+    for (const link of links) {
       try {
+        let href = link.href;
+        // A mirror button goes through getcomics.org/dls/ to the mirror's web page. Pixeldrain's API serves the file
+        // itself; the other mirrors (Mega, ...) need a browser, so they are only followed to see where they lead.
+        if (link.mirror !== 'main' && !pixeldrainFile(href)) {
+          const hop = await publicText('getcomics', href, { Referer: String(c.ref.link) });
+          const direct = hop && pixeldrainFile(hop.url);
+          if (!direct) throw new Error(`it leads to ${hop ? new URL(hop.url).host : 'nowhere'}, which needs a browser`);
+          href = direct;
+        }
         const got = await publicDownload('getcomics', href, file, { Referer: String(c.ref.link) });
         return { kind: 'file', file, name: got.name };
       } catch (e) {
-        last = e;
+        failed.push(`${link.mirror}: ${e instanceof Error ? e.message : String(e)}`);
         await import('node:fs/promises').then((fs) => fs.rm(file, { force: true })).catch(() => {});
       }
     }
-    throw last instanceof Error ? last : new Error('every download link failed');
+    throw new Error(`every download link failed (${failed.join('; ')})`);
   },
 };

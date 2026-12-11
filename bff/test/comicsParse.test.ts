@@ -95,3 +95,21 @@ test('search text', () => {
   assert.equal(searchText(starWars50, { pad: 3, year: false }), 'Star Wars 050');
   assert.equal(searchText({ ...starWars50, kind: 'annual', number: '1' }), 'Star Wars Annual 1 2024');
 });
+
+test('GetComics: the main button, then Pixeldrain, then other mirrors; Pixeldrain pages map to its file API', async () => {
+  const { downloadLinks, pixeldrainFile } = await import('../src/lib/comics/sources/getcomics');
+  const html = `
+    <a href="https://getcomics.org/dls/mega123" class="aio-red" title="MEGA">Mega</a>
+    <a href="https://getcomics.org/dls/pd456" class="aio-purple" title="PIXELDRAIN">PD</a>
+    <a href="https://getcomics.org/dls/main789&amp;x=1" class="aio-red" title="DOWNLOAD NOW">Get</a>
+    <a href="https://pixeldrain.com/u/AbC-12" title="">direct</a>
+    <a href="https://getcomics.org/marvel/other-post/">not a download</a>`;
+  assert.deepEqual(downloadLinks(html), [
+    { href: 'https://getcomics.org/dls/main789&x=1', mirror: 'main' },
+    { href: 'https://getcomics.org/dls/pd456', mirror: 'pixeldrain' },
+    { href: 'https://pixeldrain.com/api/file/AbC-12?download', mirror: 'pixeldrain' },
+    { href: 'https://getcomics.org/dls/mega123', mirror: 'other' },
+  ]);
+  assert.equal(pixeldrainFile('https://pixeldrain.com/u/xyz'), 'https://pixeldrain.com/api/file/xyz?download');
+  assert.equal(pixeldrainFile('https://mega.nz/file/xyz'), null);
+});
