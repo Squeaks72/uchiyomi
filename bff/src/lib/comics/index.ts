@@ -27,15 +27,19 @@ import { newSeriesId } from '../ids';
 import { haveNumbers } from '../libraryNumbers';
 import { libraryIdFor, libraryRows } from '../library';
 import { sanitize } from '../downloader';
-import { visibleToAll } from '../visibility';
+import { Params, visibleToAll } from '../visibility';
 import { notifyAdmins } from '../push';
 import { sendComicNews } from '../notify';
 import { comicsConfig, markDigestSent, type ComicsConfig, type SourceName } from './settings';
 import { sourceFor, sourcesFor, type Candidate } from './sources';
 import { MATCH_SCORE, normNumber, normSeries, parseRelease, scoreRelease, searchText, type WantedIssue } from './parse';
 import { nextTry, releasedBy, comicDay } from './schedule';
-import { providersFor, runDetails, runIssues, type Provider } from './metadata';
+import { cvCover, providersFor, runDetails, runIssues, type Provider } from './metadata';
 import { importIssue, kindOf } from './importer';
+import { COMICS_SOURCE, parseRunId, runIdOf } from './source';
+import { listingRows, replaceListing } from '../seriesListing';
+import type { SourceChapter } from '../sources/types';
+import { folderForScope, scopeSql, type AddScope } from '../contentScope';
 
 type Log = { info: (m: string) => void; warn: (m: string) => void };
 
@@ -110,9 +114,12 @@ export async function followRun(input: FollowInput, log?: Log): Promise<string> 
     const existing = await one<{ id: string }>(`SELECT s.id FROM lib_series s WHERE s.folder = $1 AND ${visibleToAll('s')}`, [folder]);
     if (existing) seriesId = existing.id;
     else {
-      const row = await one<{ id: string }>(`INSERT INTO lib_series (id, source, title, folder, books_count, library_id, auto_update)
-        VALUES ($1, $2, $3, $4, 0, $5, false) RETURNING id`,
-      [newSeriesId(), COMICS_FOLDER, year ? `${title} (${year})` : title, folder, libraryIdFor(folder, await libraryRows())]);
+      // Stamped with the Comics source (lib/comics/source.ts) and monitored, as an add from Discover is: the updater
+      // hands such a row to comicsUpdate, and Monitor / Unmonitor in the library pauses its searches.
+      const row = await one<{ id: string }>(`INSERT INTO lib_series (id, source, title, summary, web, folder, books_count, library_id, scanned_at, auto_update, source_id, source_series_id)
+        VALUES ($1, $2, $3, $4, $5, $6, 0, $7, now(), true, $8, $9) RETURNING id`,
+      [newSeriesId(), COMICS_FOLDER, year ? `${title} (${year})` : title, details?.summary ?? null, details?.url ?? null, folder,
+        libraryIdFor(folder, await libraryRows()), COMICS_SOURCE, details ? runIdOf(details.provider, details.id) : null]);
       seriesId = row!.id;
     }
   }
@@ -129,9 +136,102 @@ export async function followRun(input: FollowInput, log?: Log): Promise<string> 
              metron_id = COALESCE(EXCLUDED.metron_id, comic_series.metron_id), cv_id = COALESCE(EXCLUDED.cv_id, comic_series.cv_id),
              want = EXCLUDED.want, refreshed_at = NULL`,
   [seriesId, [title], year, input.publisher ?? details?.publisher ?? null, metronId, cvId, input.want ?? 'new']);
-  void refreshRun(seriesId!, cfg).catch((e) => log?.warn(`comics: refreshing ${title} failed: ${(e as Error).message}`));
+  void refreshRun(seriesId!, cfg).then(() => kickComics(), (e) => log?.warn(`comics: refreshing ${title} failed: ${(e as Error).message}`));
   details = null;
   return seriesId!;
+}
+
+/** What an add from the Comics source (Discover, the add dialog, a request) answers: AddResult's shape (routes/sources.ts). */
+export interface ComicAddResult {
+  ok: boolean; status: number; error?: string; message?: string; title?: string; folder?: string; chapters?: number;
+  started?: boolean; nothing?: boolean; seriesId?: string;
+  existing?: { id: string; title: string; source?: string };
+}
+
+/**
+ * An add from the Comics source: the run becomes a followed series in the add's own scope (its library, owner and
+ * privacy, as addSeriesFromSource writes a row), and the add dialog's choice becomes what is wanted --
+ *   all issues            want 'all': every released issue is searched for;
+ *   the newest / oldest N  want 'new' and those N released issues marked wanted once the issue list is read;
+ *   none ("just follow")  want 'new': issues from now on.
+ * Issues out after the follow are always wanted (settleRun). Nothing is downloaded here: the comics tick searches,
+ * kicked at once.
+ */
+export async function addComicRun(o: {
+  sourceId: string; scope?: AddScope; chapterCount?: number; chapterFrom?: 'oldest' | 'newest' | 'none'; autoUpdate?: boolean; log?: Log;
+}): Promise<ComicAddResult> {
+  const run = parseRunId(o.sourceId);
+  if (!run) return { ok: false, status: 400, error: 'bad_request' };
+  const cfg = await comicsConfig();
+  if (!cfg.enabled) return { ok: false, status: 403, error: 'disabled', message: 'Comics are switched off (Admin → Settings → Connections → Comics).' };
+  const d = await runDetails(cfg, run.provider, run.id).catch(() => null);
+  if (!d?.name) return { ok: false, status: 503, error: 'no_title', message: `${run.provider === 'metron' ? 'Metron' : 'ComicVine'} did not return this run just now. Try again in a moment.` };
+  if (!d.cover && d.cvId) d.cover = await cvCover(cfg, d.cvId).catch(() => null);
+  const title = d.year ? `${d.name} (${d.year})` : d.name;
+  const base = `${COMICS_FOLDER}/${sanitize(title)}`;
+  const scope: AddScope = o.scope ?? { key: 'shared', libraryId: libraryIdFor(base, await libraryRows()), ownerUserId: null, visibility: 'shared', folderPrefix: '' };
+  const folder = await folderForScope(scope, base);
+  const p = new Params();
+  const there = await one<{ id: string; title: string; followed: boolean }>(
+    `SELECT s.id, s.title, EXISTS (SELECT 1 FROM comic_series c WHERE c.series_id = s.id) AS followed FROM lib_series s
+      WHERE ((s.source_id = ${p.add(COMICS_SOURCE)} AND s.source_series_id = ${p.add(o.sourceId)}) OR s.folder = ${p.add(folder)})
+        AND s.merged_into IS NULL AND ${visibleToAll('s')} AND ${scopeSql('s', scope, p)} LIMIT 1`, p.values);
+  if (there?.followed) {
+    return { ok: false, status: 409, error: 'duplicate', existing: { id: there.id, title: there.title, source: 'Comics' },
+      message: `"${there.title}" is already followed in Comics.` };
+  }
+  const want: WantMode = o.chapterFrom === 'none' || o.chapterCount ? 'new' : 'all';
+  let seriesId = there?.id;
+  if (!seriesId) {
+    seriesId = (await one<{ id: string }>(
+      `INSERT INTO lib_series (id, source, title, summary, author, status, genres, web, folder, books_count, library_id, scanned_at,
+                               auto_update, source_id, source_series_id, lang, owner_user_id, is_private)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,0,$10,now(),$11,$12,$13,'en',$14,$15)
+       ON CONFLICT (library_id, folder) DO NOTHING RETURNING id`,
+      [newSeriesId(), COMICS_FOLDER, title, d.summary ?? null, d.publisher ?? null, d.status ?? null, d.genres ?? [], d.url ?? null, folder,
+        scope.libraryId, o.autoUpdate !== false, COMICS_SOURCE, o.sourceId, scope.ownerUserId, scope.visibility === 'private']))?.id;
+    if (!seriesId) return { ok: false, status: 409, error: 'busy', message: 'That folder is taken in this library. Try again in a moment.' };
+  } else {
+    await q(`UPDATE lib_series SET source_id = COALESCE(source_id, $2), source_series_id = COALESCE(source_series_id, $3) WHERE id = $1`,
+      [seriesId, COMICS_SOURCE, o.sourceId]);
+  }
+  if (d.cover) {
+    await q(`INSERT INTO series_art (series_id, cover, checked_at) VALUES ($1, $2, NULL)
+      ON CONFLICT (series_id) DO UPDATE SET cover = COALESCE(series_art.cover, EXCLUDED.cover)`, [seriesId, d.cover]).catch(() => {});
+  }
+  await q(`INSERT INTO series_overrides (series_id, series_type, reading_direction) VALUES ($1, 'comic', 'LEFT_TO_RIGHT')
+           ON CONFLICT (series_id) DO UPDATE SET series_type = COALESCE(series_overrides.series_type, 'comic'),
+             reading_direction = COALESCE(series_overrides.reading_direction, 'LEFT_TO_RIGHT')`, [seriesId]).catch(() => {});
+  await q(`INSERT INTO comic_series (series_id, names, run_year, publisher, metron_id, cv_id, want)
+           VALUES ($1, $2, $3, $4, $5, $6, $7)
+           ON CONFLICT (series_id) DO UPDATE SET want = EXCLUDED.want, refreshed_at = NULL`,
+  [seriesId, [d.name], d.year, d.publisher, d.provider === 'metron' ? d.id : null, d.cvId, want]);
+  const id = seriesId;
+  const pick = want === 'new' && o.chapterCount && o.chapterFrom !== 'none' ? { count: o.chapterCount, from: o.chapterFrom ?? 'oldest' } : null;
+  void refreshRun(id, cfg)
+    .then(async () => { if (pick) await wantSome(id, pick.count, pick.from); })
+    .then(() => kickComics(), (e) => o.log?.warn(`comics: reading the issues of ${title} failed: ${(e as Error).message}`));
+  return { ok: true, status: 200, title, folder, seriesId: id, chapters: pick?.count ?? (want === 'all' ? d.issues ?? 0 : 0),
+    started: want === 'all' || !!pick, nothing: want === 'new' && !pick };
+}
+
+/**
+ * A Fetch on the series page (routes/sources.ts /api/sources/fetch) for a comic: the issues with those numbers are
+ * wanted now, and searched for at once. How many were not already in the library or on their way.
+ */
+export async function wantNumbers(seriesId: string, numbers: number[]): Promise<number> {
+  const r = await q<{ id: string }>(`UPDATE comic_issues SET state = 'wanted', wanted_since = COALESCE(wanted_since, now()), next_try = now(),
+              attempts = 0, updated_at = now()
+            WHERE series_id = $1 AND sort_number = ANY($2::real[]) AND state NOT IN ('held', 'pending') RETURNING id`, [seriesId, numbers]);
+  if (r.length) kickComics();
+  return r.length;
+}
+
+/** Mark the oldest / newest `count` released issues not held wanted (an add dialog's "first 10" / "latest 5"). */
+async function wantSome(seriesId: string, count: number, from: 'oldest' | 'newest'): Promise<void> {
+  await q(`UPDATE comic_issues SET state = 'wanted', wanted_since = now(), next_try = now(), updated_at = now()
+            WHERE id IN (SELECT id FROM comic_issues WHERE series_id = $1 AND state IN ('missing', 'wanted')
+                          ORDER BY sort_number ${from === 'newest' ? 'DESC' : 'ASC'} NULLS LAST LIMIT $2)`, [seriesId, count]);
 }
 
 export async function unfollowRun(seriesId: string): Promise<void> {
@@ -186,6 +286,7 @@ export async function refreshRun(seriesId: string, cfg?: ComicsConfig): Promise<
   }
   await settleRun(s, !pick);
   await q('UPDATE comic_series SET refreshed_at = now(), refresh_note = $2 WHERE series_id = $1', [seriesId, note]);
+  await writeComicListing(seriesId).catch(() => {});
   return { issues: count, note };
 }
 
@@ -225,6 +326,23 @@ async function settleRun(s: SeriesRow, noList: boolean): Promise<void> {
                pending = CASE WHEN $2 = 'held' THEN NULL ELSE pending END
              WHERE id = $1`, [i.id, state]);
   }
+}
+
+/**
+ * The released issues as the series' listing (lib/seriesListing.ts), so the series page shows the issues not in the
+ * library as it shows any source's missing chapters -- with the same Fetch, which for a comic marks the issue wanted
+ * (routes/sources.ts /api/sources/fetch). An announced issue is not listed: nobody can have it yet.
+ */
+async function writeComicListing(seriesId: string): Promise<void> {
+  const rows = await q<{ id: string; number: string; sort_number: number | null; title: string | null; store_date: string | null }>(
+    `SELECT id, number, sort_number, title, store_date FROM comic_issues
+      WHERE series_id = $1 AND state <> 'upcoming' AND sort_number IS NOT NULL ORDER BY sort_number`, [seriesId]);
+  const chapters: SourceChapter[] = rows.map((r) => ({
+    sourceId: `issue:${r.id}`, source: COMICS_SOURCE, number: Number(r.sort_number), lang: 'en',
+    ...(r.title ? { title: r.title } : {}),
+    ...(r.store_date ? { publishedAt: `${String(r.store_date).slice(0, 10)}T05:00:00Z` } : {}),
+  }));
+  await replaceListing(seriesId, listingRows(chapters, chapters, new Set(), COMICS_SOURCE));
 }
 
 /** The admin's hand on one issue: want it now, ignore it, or put it back to what the calendar says. */
@@ -350,6 +468,7 @@ async function hunt(i: IssueRow, s: SeriesRow, cfg: ComicsConfig): Promise<strin
 async function searchDue(cfg: ComicsConfig, logger: Log): Promise<void> {
   const due = await q<IssueRow & { series_id: string }>(
     `SELECT i.* FROM comic_issues i JOIN comic_series c ON c.series_id = i.series_id
+       JOIN lib_series s ON s.id = i.series_id AND s.auto_update AND ${visibleToAll('s')}
       WHERE i.state = 'wanted' AND c.want <> 'off' AND c.auto_fetch AND (i.next_try IS NULL OR i.next_try <= now())
       ORDER BY i.store_date DESC NULLS LAST, i.next_try NULLS FIRST LIMIT $1`, [SEARCHES_PER_TICK]);
   for (const i of due) {
@@ -421,7 +540,8 @@ async function removeJobFolder(dir: string, category: string): Promise<void> {
 async function readFeeds(cfg: ComicsConfig, logger: Log): Promise<void> {
   const wanted = await q<IssueRow & { series_title: string }>(
     `SELECT i.*, s.title AS series_title FROM comic_issues i JOIN comic_series c ON c.series_id = i.series_id
-       JOIN lib_series s ON s.id = i.series_id WHERE i.state = 'wanted' AND c.want <> 'off' AND c.auto_fetch`);
+       JOIN lib_series s ON s.id = i.series_id AND s.auto_update AND ${visibleToAll('s')}
+      WHERE i.state = 'wanted' AND c.want <> 'off' AND c.auto_fetch`);
   const runs = new Map<string, SeriesRow>();
   for (const r of await q<SeriesRow>(SERIES_SQL)) runs.set(r.series_id, r);
   for (const src of sourcesFor(cfg)) {
@@ -546,10 +666,62 @@ export async function comicsTick(logger: Log): Promise<void> {
   }
 }
 
+// Unmonitored in the library (lib_series.auto_update off) means no searching: the two queries above join on it.
+
+/**
+ * The updater's visit to a series of the Comics source (lib/updater.ts visitSeries): such a series has no chapter list
+ * to download from, so the visit goes here. A person's Check now / Fetch reads the issue list again and searches for
+ * every wanted issue at once; the unattended sweep leaves the timing to the comics tick, which keeps the retry ladder.
+ * `available` is the issues out so far, as the series sheet counts a source's chapters.
+ */
+export async function comicsUpdate(seriesId: string, unattended: boolean): Promise<{ outcome: 'ok' | 'off' | 'source_error'; available: number; asked: boolean }> {
+  const cfg = await comicsConfig();
+  if (!cfg.enabled) return { outcome: 'off', available: 0, asked: false };
+  const followed = await one<{ refreshed_at: string | null }>('SELECT refreshed_at FROM comic_series WHERE series_id = $1', [seriesId]);
+  let asked = false;
+  let outcome: 'ok' | 'source_error' = 'ok';
+  if (followed && !unattended) {
+    const r = await refreshRun(seriesId, cfg).catch((e) => ({ issues: 0, note: `failed: ${(e as Error).message}` }));
+    asked = true;
+    if (/failed/.test(r.note)) outcome = 'source_error';
+    await q(`UPDATE comic_issues SET next_try = now(), updated_at = now() WHERE series_id = $1 AND state = 'wanted'`, [seriesId]);
+    kickComics();
+  }
+  const n = await one<{ n: number }>(`SELECT count(*)::int AS n FROM comic_issues WHERE series_id = $1 AND state <> 'upcoming'`, [seriesId]);
+  return { outcome, available: n?.n ?? 0, asked };
+}
+
+let tickLog: Log | null = null;
+let ticking = false;
+let again = false;
+
+async function runTick(): Promise<void> {
+  if (!tickLog) return;
+  ticking = true;
+  try {
+    do { again = false; await comicsTick(tickLog); } while (again && !runtime.stopping);
+  } catch (e) {
+    tickLog.warn(`comics: ${(e as Error).message}`);
+  } finally {
+    ticking = false;
+  }
+}
+
+/**
+ * Run a tick now -- after an add, a refresh, "Check now" -- rather than up to TICK_MS later. A tick already running is
+ * asked to go round once more. Only in the process that runs the schedule; elsewhere the next scheduled tick sees it.
+ */
+export function kickComics(): void {
+  if (!tickLog || runtime.stopping) return;
+  if (ticking) { again = true; return; }
+  void runTick();
+}
+
 export function scheduleComics(logger: Log): void {
+  tickLog = logger;
   const run = () => {
     if (runtime.stopping) return;
-    void comicsTick(logger).catch((e) => logger.warn(`comics: ${(e as Error).message}`)).finally(() => {
+    void runTick().finally(() => {
       if (!runtime.stopping) setTimeout(run, TICK_MS).unref();
     });
   };
@@ -559,7 +731,7 @@ export function scheduleComics(logger: Log): void {
 // ---------------------------------------------------------------------------------------------------------------
 // What the pages show
 
-export async function runsOverview() {
+export async function runsOverview(onlySeries?: string) {
   return q(`SELECT c.series_id AS "seriesId", s.title, c.names, c.run_year AS "runYear", c.publisher, c.metron_id AS "metronId",
                    c.cv_id AS "cvId", c.want, c.refreshed_at AS "refreshedAt", c.refresh_note AS "refreshNote",
                    count(i.*) FILTER (WHERE i.state = 'held')::int AS held,
@@ -570,7 +742,8 @@ export async function runsOverview() {
                    (array_agg(i.number ORDER BY i.store_date) FILTER (WHERE i.state = 'upcoming'))[1] AS "nextNumber"
               FROM comic_series c JOIN lib_series s ON s.id = c.series_id AND ${visibleToAll('s')}
               LEFT JOIN comic_issues i ON i.series_id = c.series_id
-             GROUP BY c.series_id, s.title ORDER BY s.title`);
+             WHERE $1::text IS NULL OR c.series_id = $1
+             GROUP BY c.series_id, s.title ORDER BY s.title`, [onlySeries ?? null]);
 }
 
 export async function runIssuesView(seriesId: string) {

@@ -113,3 +113,36 @@ test('GetComics: the main button, then Pixeldrain, then other mirrors; Pixeldrai
   assert.equal(pixeldrainFile('https://pixeldrain.com/u/xyz'), 'https://pixeldrain.com/api/file/xyz?download');
   assert.equal(pixeldrainFile('https://mega.nz/file/xyz'), null);
 });
+
+test('Comics source: run ids, the run as a series, and only released issues as chapters', async () => {
+  const { parseRunId, runIdOf, toSourceSeries, releasedChapters } = await import('../src/lib/comics/runSeries');
+  assert.deepEqual(parseRunId('metron:123'), { provider: 'metron', id: 123 });
+  assert.deepEqual(parseRunId('cv:456'), { provider: 'comicvine', id: 456 });
+  assert.equal(parseRunId('mangadex:abc'), null);
+  assert.equal(parseRunId('metron:12; DROP'), null);
+  assert.equal(runIdOf('comicvine', 9), 'cv:9');
+  const s = toSourceSeries({ provider: 'metron', id: 5, name: 'Absolute Batman', year: 2024, publisher: 'DC Comics', issues: 22, cover: 'https://x/c.jpg', cvId: 7, summary: 'Bruce.' });
+  assert.equal(s.title, 'Absolute Batman (2024)');
+  assert.equal(s.sourceId, 'metron:5');
+  assert.equal(s.source, 'comics');
+  assert.equal(s.author, 'DC Comics');
+  assert.equal(s.readingDirection, 'LEFT_TO_RIGHT');
+  assert.match(s.summary!, /^Bruce\.\n\nDC Comics · 22 issues · 2024$/);
+  const now = new Date('2026-12-12T12:00:00Z');
+  const ch = releasedChapters('metron', [
+    { number: '2', title: null, storeDate: '2026-12-09', coverDate: '2027-02-01', cover: null, metronId: 12, cvId: null },
+    { number: '1', title: 'Part One', storeDate: '2026-11-11', coverDate: null, cover: null, metronId: 11, cvId: null },
+    { number: '3', title: null, storeDate: '2026-12-16', coverDate: null, cover: null, metronId: 13, cvId: null }, // not out yet
+    { number: '0.5', title: null, storeDate: null, coverDate: '2026-01-01', cover: null, metronId: 10, cvId: null },
+    { number: 'x', title: null, storeDate: '2026-01-01', coverDate: null, cover: null, metronId: 9, cvId: null },
+  ], now);
+  assert.deepEqual(ch.map((c) => [c.number, c.sourceId]), [[0.5, 'metron:10'], [1, 'metron:11'], [2, 'metron:12']]);
+  assert.equal(ch[1].title, 'Part One');
+});
+
+test('Metron and ComicVine text read as plain prose', async () => {
+  const { plainText } = await import('../src/lib/comics/runSeries');
+  assert.equal(plainText('<p>Bruce&nbsp;Wayne &amp; <b>Alfred</b>.</p><p>Gotham</p>'), 'Bruce Wayne & Alfred.\nGotham');
+  assert.equal(plainText(''), null);
+  assert.equal(plainText(null), null);
+});

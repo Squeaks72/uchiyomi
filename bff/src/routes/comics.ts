@@ -10,6 +10,7 @@ import { logAudit } from '../lib/audit';
 import { one } from '../lib/db';
 import { comicsConfig, comicsSettingsView, saveComicsSettings, SOURCES } from '../lib/comics/settings';
 import { checkServices } from '../lib/comics/check';
+import { syncComicsSource } from '../lib/comics/source';
 import { searchRuns } from '../lib/comics/metadata';
 import {
   calendar, comicsTick, followRun, grab, refreshRun, runIssuesView, runsOverview, scanInbox, searchIssue,
@@ -38,6 +39,8 @@ export default async function comicsRoutes(app: FastifyInstance) {
     }).safeParse(req.body);
     if (!b.success) return reply.code(400).send({ error: 'bad_request', message: b.error.issues[0]?.message });
     await saveComicsSettings(b.data);
+    // The Comics source in Discover comes and goes with the switch and the metadata accounts.
+    await syncComicsSource().catch(() => {});
     const secrets = ['metronPassword', 'comicvineKey', 'shelfmarkKey', 'prowlarrKey', 'sabKey'];
     await logAudit('comics.settings', { userId: userIdOf(req), detail: { fields: Object.keys(b.data).filter((k) => !secrets.includes(k)), secrets: Object.keys(b.data).filter((k) => secrets.includes(k)) }, req });
     return comicsSettingsView();
@@ -72,7 +75,7 @@ export default async function comicsRoutes(app: FastifyInstance) {
   app.get('/api/admin/comics/runs/:seriesId', async (req, reply) => {
     const p = SeriesParams.safeParse(req.params);
     if (!p.success) return reply.code(400).send({ error: 'bad_request' });
-    const run = (await runsOverview()).find((r: any) => r.seriesId === p.data.seriesId) ?? null;
+    const run = (await runsOverview(p.data.seriesId))[0] ?? null;
     return { run, issues: run ? await runIssuesView(p.data.seriesId) : [] };
   });
 

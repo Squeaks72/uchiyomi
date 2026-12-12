@@ -10,55 +10,14 @@ import { t as tr } from '@/lib/i18n';
 import { relativeTime } from '@/lib/format';
 import { useAuth } from '@/lib/auth';
 import { useToast } from '@/components/Toast';
-import { Modal, msgOf } from '@/components/ConfirmDialog';
+import { Modal } from '@/components/ConfirmDialog';
 import { BackLink, Breadcrumb } from '@/components/BackLink';
-
-type Want = 'new' | 'all' | 'off';
-type State = 'upcoming' | 'wanted' | 'pending' | 'held' | 'missing' | 'ignored';
-interface Run {
-  seriesId: string; title: string; runYear: number | null; publisher: string | null; metronId: number | null; cvId: number | null;
-  want: Want; refreshedAt: string | null; refreshNote: string | null; held: number; wanted: number; pending: number; missing: number;
-  nextDate: string | null; nextNumber: string | null;
-}
-interface Issue { id: string; number: string; title: string | null; storeDate: string | null; state: State; attempts: number; lastTry: string | null; nextTry: string | null; lastNote: string | null; bookId: string | null }
-interface Hit { provider: 'metron' | 'comicvine'; id: number; name: string; year: number | null; publisher: string | null; issues: number | null }
-interface Found { source: string; key: string; title: string; size: number | null; ref: Record<string, unknown>; score: number; reason: string }
-interface Calendar {
-  upcoming: Array<{ id: string; seriesId: string; title: string; number: string; storeDate: string; state: State }>;
-  wanted: Array<{ id: string; seriesId: string; title: string; number: string; storeDate: string | null; state: State; attempts: number; nextTry: string | null; lastNote: string | null }>;
-  recent: Array<{ at: string; source: string; title: string; outcome: string; note: string | null; series: string | null; number: string | null }>;
-}
+import { RunDialog, day, stateLabel, stateTone, useFail, type Calendar, type Hit, type Run, type Want } from '@/components/ComicRun';
 
 /** Example values in the follow form: a run's name and the year it began, not words to translate. */
 const NAME_HINT = 'Batman';
 const YEAR_HINT = '2025';
 const field = 'w-full rounded border border-ink-700 bg-transparent px-2 py-1.5 text-sm text-fog-100';
-const day = (d: string | null) => (d ? new Date(`${String(d).slice(0, 10)}T12:00:00Z`).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }) : '');
-const mb = (n: number | null) => (n ? `${Math.round(n / 1048576)} MB` : '');
-
-function stateLabel(s: State): string {
-  switch (s) {
-    case 'upcoming': return tr('Coming');
-    case 'wanted': return tr('Looking');
-    case 'pending': return tr('Downloading');
-    case 'held': return tr('In library');
-    case 'missing': return tr('Not wanted');
-    case 'ignored': return tr('Ignored');
-  }
-}
-const stateTone: Record<State, string> = {
-  upcoming: 'text-sky-300', wanted: 'text-amber-300', pending: 'text-violet-300', held: 'text-emerald-300', missing: 'text-fog-500', ignored: 'text-fog-500',
-};
-
-function useFail() {
-  const toast = useToast();
-  return (e: any, fallback: string) => {
-    let msg = msgOf(e, fallback);
-    try { const b = JSON.parse(e?.body || '{}'); if (b.message) msg = b.message; } catch {}
-    toast(msg, 'error');
-  };
-}
-
 export default function ComicsPage() {
   return <Suspense fallback={null}><ComicsInner /></Suspense>;
 }
@@ -111,6 +70,10 @@ function ComicsInner() {
       <section className="space-y-2">
         <h2 className="text-lg font-medium text-fog-100">{tr('Followed runs')}</h2>
         {!runs.data?.runs.length && <p className="text-sm text-fog-400">{tr('No runs followed yet.')}</p>}
+        <p className="text-xs text-fog-500">
+          {tr('Comics are found in Discover too: search a run by name and add it as you would any series. It is followed here, and its issues land in your library.')}
+          {' '}<Link className="underline" href="/discover/">{tr('Open Discover')}</Link>
+        </p>
         <ul className="divide-y divide-ink-800 rounded border border-ink-800">
           {(runs.data?.runs ?? []).map((r) => (
             <li key={r.seriesId}>
@@ -239,97 +202,3 @@ function FollowDialog({ onClose, onDone }: { onClose: () => void; onDone: () => 
   );
 }
 
-function RunDialog({ run, onClose }: { run: Run; onClose: () => void }) {
-  const fail = useFail();
-  const toast = useToast();
-  const qc = useQueryClient();
-  const key = ['comics-run', run.seriesId];
-  const { data } = useQuery({ queryKey: key, queryFn: () => api<{ run: Run | null; issues: Issue[] }>(`/api/admin/comics/runs/${encodeURIComponent(run.seriesId)}`), refetchInterval: 30_000 });
-  const [searching, setSearching] = useState<Issue | null>(null);
-  const [showAll, setShowAll] = useState(false);
-  const reload = () => qc.invalidateQueries({ queryKey: key });
-  const act = async (fn: () => Promise<unknown>, fallback: string) => { try { await fn(); await reload(); } catch (e) { fail(e, fallback); } };
-  const issues = data?.issues ?? [];
-  const shown = showAll ? issues : issues.filter((i) => i.state !== 'held' && i.state !== 'missing').concat(issues.filter((i) => i.state === 'held').slice(-5));
-  const r = data?.run ?? run;
-  return (
-    <Modal title={r.title} onClose={onClose} xwide>
-      <div className="space-y-3">
-        <div className="flex flex-wrap items-center gap-2 text-xs text-fog-400">
-          <Link className="chip" href={`/series/?id=${encodeURIComponent(r.seriesId)}`}>{tr('Open series')}</Link>
-          <select className="rounded border border-ink-700 bg-transparent px-2 py-1 text-xs text-fog-100" value={r.want}
-            onChange={(e) => act(() => api(`/api/admin/comics/runs/${encodeURIComponent(r.seriesId)}`, { method: 'PATCH', json: { want: e.target.value } }), tr('Could not save'))}>
-            <option value="new">{tr('New issues from now on')}</option>
-            <option value="all">{tr('Every issue, back issues too')}</option>
-            <option value="off">{tr('Nothing: just track release dates')}</option>
-          </select>
-          <button className="chip" onClick={() => act(() => api(`/api/admin/comics/runs/${encodeURIComponent(r.seriesId)}/refresh`, { method: 'POST', json: {} }), tr('Could not refresh'))}>{tr('Refresh the issue list')}</button>
-          <button className="chip" onClick={() => act(async () => {
-            await api(`/api/admin/comics/runs/${encodeURIComponent(r.seriesId)}`, { method: 'DELETE' });
-            toast(tr('No longer following {title}. Its files stay.', { title: r.title }), 'success');
-            onClose();
-          }, tr('Could not stop following'))}>{tr('Stop following')}</button>
-          <span>{r.refreshNote ?? ''}{r.refreshedAt ? ` · ${relativeTime(r.refreshedAt)}` : ''}</span>
-        </div>
-        <ul className="max-h-[60vh] divide-y divide-ink-800 overflow-y-auto rounded border border-ink-800" data-lenis-prevent>
-          {shown.map((i) => (
-            <li key={i.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-1.5 text-sm">
-              <span className="w-14 text-fog-100">#{i.number}</span>
-              <span className="min-w-0 flex-1 truncate text-fog-300">{i.title ?? ''}</span>
-              <span className="text-xs text-fog-500">{day(i.storeDate)}</span>
-              <span className={`w-24 text-xs ${stateTone[i.state]}`}>{stateLabel(i.state)}</span>
-              {i.state !== 'held' && (
-                <span className="flex gap-1">
-                  <button className="chip text-xs" onClick={() => setSearching(i)}>{tr('Search')}</button>
-                  {i.state !== 'wanted' && i.state !== 'pending' && <button className="chip text-xs" onClick={() => act(() => api(`/api/admin/comics/issues/${i.id}/state`, { method: 'PUT', json: { action: 'want' } }), tr('Could not save'))}>{tr('Want')}</button>}
-                  {i.state === 'wanted' && <button className="chip text-xs" onClick={() => act(() => api(`/api/admin/comics/issues/${i.id}/state`, { method: 'PUT', json: { action: 'ignore' } }), tr('Could not save'))}>{tr('Ignore')}</button>}
-                </span>
-              )}
-              {i.lastNote && i.state !== 'held' && <span className="w-full truncate text-xs text-fog-500">{i.lastNote}</span>}
-            </li>
-          ))}
-        </ul>
-        {issues.length > shown.length && <button className="chip text-xs" onClick={() => setShowAll(true)}>{issues.length === 1 ? tr('Show all 1 issue') : tr('Show all {n} issues', { n: issues.length })}</button>}
-      </div>
-      {searching && <SearchDialog runTitle={r.title} issue={searching} onClose={() => { setSearching(null); void reload(); }} />}
-    </Modal>
-  );
-}
-
-function SearchDialog({ runTitle, issue, onClose }: { runTitle: string; issue: Issue; onClose: () => void }) {
-  const fail = useFail();
-  const toast = useToast();
-  const [busy, setBusy] = useState<string | null>(null);
-  const { data, isFetching } = useQuery({
-    queryKey: ['comics-search', issue.id],
-    queryFn: () => api<{ results: Found[]; errors: Record<string, string> }>(`/api/admin/comics/issues/${issue.id}/search`, { method: 'POST', json: {} }),
-    staleTime: 60_000,
-  });
-  const grab = async (f: Found) => {
-    setBusy(f.key);
-    try {
-      const r = await api<{ result: 'held' | 'pending' }>(`/api/admin/comics/issues/${issue.id}/grab`, { method: 'POST', json: { source: f.source, key: f.key, title: f.title, size: f.size, ref: f.ref, score: f.score } });
-      toast(r.result === 'held' ? tr('In your library') : tr('Sent to SABnzbd'), 'success');
-      onClose();
-    } catch (e) { fail(e, tr('Could not fetch it')); }
-    setBusy(null);
-  };
-  return (
-    <Modal title={tr('{title} #{n}', { title: runTitle, n: issue.number })} onClose={onClose} xwide>
-      {isFetching && <p className="text-sm text-fog-400">{tr('Asking every source… this can take a minute.')}</p>}
-      {data && Object.entries(data.errors).map(([s, m]) => <p key={s} className="text-xs text-amber-300">{s}: {m}</p>)}
-      {data && !data.results.length && <p className="text-sm text-fog-400">{tr('No source has it yet.')}</p>}
-      <ul className="max-h-[60vh] space-y-1 overflow-y-auto" data-lenis-prevent>
-        {(data?.results ?? []).map((f) => (
-          <li key={`${f.source}:${f.key}`} className={`flex flex-wrap items-center gap-2 text-sm ${f.score ? '' : 'opacity-60'}`}>
-            <span className="w-20 text-xs text-fog-500">{f.source}</span>
-            <span className="min-w-0 flex-1 break-all text-fog-100">{f.title}</span>
-            <span className="text-xs text-fog-500">{mb(f.size)}</span>
-            <span className={`text-xs ${f.score ? 'text-emerald-300' : 'text-fog-500'}`}>{f.score ? tr('match ({reason})', { reason: f.reason }) : f.reason}</span>
-            <button className="chip text-xs disabled:opacity-50" disabled={!!busy} onClick={() => grab(f)}>{busy === f.key ? tr('Fetching…') : tr('Fetch')}</button>
-          </li>
-        ))}
-      </ul>
-    </Modal>
-  );
-}

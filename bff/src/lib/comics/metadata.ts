@@ -10,6 +10,7 @@
 // Both answer in their own shape; this file turns them into RunHit and IssueInfo.
 import { publicJson } from './http';
 import { normNumber } from './parse';
+import { plainText } from './runSeries';
 import type { ComicsConfig } from './settings';
 
 export type Provider = 'metron' | 'comicvine';
@@ -24,6 +25,13 @@ export interface RunHit {
   cover: string | null;
   /** Metron names the ComicVine id of the same run. */
   cvId: number | null;
+  /** Details only (runDetails): the provider's description as plain text, its page, its status and genres. */
+  summary?: string | null;
+  url?: string | null;
+  status?: string | null;
+  genres?: string[];
+  /** The year the run ended, when it has. */
+  yearEnd?: number | null;
 }
 
 export interface IssueInfo {
@@ -71,7 +79,10 @@ export async function searchRuns(c: ComicsConfig, name: string): Promise<RunHit[
     const r = await publicJson<{ results?: any[] }>('comicvine',
       `${CV}/volumes/?api_key=${encodeURIComponent(c.comicvineKey)}&format=json&limit=20&filter=name:${encodeURIComponent(name)}&field_list=id,name,start_year,publisher,count_of_issues,image`);
     for (const v of r?.results ?? []) {
-      if (hits.some((h) => h.cvId === v.id)) continue;
+      // The run Metron found too: Metron's hit stays (it has the store dates) and takes ComicVine's cover, which
+      // Metron's series search does not carry -- Discover's card would otherwise be blank.
+      const same = hits.find((h) => h.cvId === Number(v.id));
+      if (same) { same.cover ??= v.image?.small_url ?? null; continue; }
       hits.push({
         provider: 'comicvine', id: Number(v.id), name: String(v.name ?? ''), year: year(v.start_year),
         publisher: v.publisher?.name ?? null, issues: v.count_of_issues ?? null, cover: v.image?.small_url ?? null, cvId: Number(v.id),
@@ -88,16 +99,28 @@ export async function runDetails(c: ComicsConfig, provider: Provider, id: number
     if (!auth) return null;
     const s = await publicJson<any>('metron', `${METRON}/series/${id}/`, auth);
     if (!s?.id) return null;
-    return { provider, id, name: String(s.name ?? ''), year: year(s.year_began), publisher: s.publisher?.name ?? null,
-      issues: s.issue_count ?? null, cover: null, cvId: s.cv_id ?? null };
+    return { provider, id, name: String(s.name ?? ''), year: year(s.year_began), yearEnd: year(s.year_end), publisher: s.publisher?.name ?? null,
+      issues: s.issue_count ?? null, cover: null, cvId: s.cv_id ?? null, summary: plainText(s.desc),
+      url: `https://metron.cloud/series/${encodeURIComponent(String(s.slug ?? id))}/`,
+      status: typeof s.status === 'string' ? s.status : s.status?.name ?? null,
+      genres: Array.isArray(s.genres) ? s.genres.map((g: any) => String(g?.name ?? '')).filter(Boolean) : [] };
   }
   if (!c.comicvineKey) return null;
   const r = await publicJson<{ results?: any }>('comicvine',
-    `${CV}/volume/4050-${id}/?api_key=${encodeURIComponent(c.comicvineKey)}&format=json&field_list=id,name,start_year,publisher,count_of_issues,image`);
+    `${CV}/volume/4050-${id}/?api_key=${encodeURIComponent(c.comicvineKey)}&format=json&field_list=id,name,start_year,publisher,count_of_issues,image,deck,description,site_detail_url`);
   const v = r?.results;
   if (!v?.id) return null;
   return { provider, id, name: String(v.name ?? ''), year: year(v.start_year), publisher: v.publisher?.name ?? null,
-    issues: v.count_of_issues ?? null, cover: v.image?.small_url ?? null, cvId: id };
+    issues: v.count_of_issues ?? null, cover: v.image?.medium_url ?? v.image?.small_url ?? null, cvId: id,
+    summary: plainText(v.deck) ?? plainText(v.description), url: v.site_detail_url ?? null };
+}
+
+/** A ComicVine run's cover alone (one call), for a Metron run, whose own answers carry none. */
+export async function cvCover(c: ComicsConfig, cvId: number): Promise<string | null> {
+  if (!c.comicvineKey) return null;
+  const r = await publicJson<{ results?: any }>('comicvine',
+    `${CV}/volume/4050-${cvId}/?api_key=${encodeURIComponent(c.comicvineKey)}&format=json&field_list=image`);
+  return r?.results?.image?.medium_url ?? r?.results?.image?.small_url ?? null;
 }
 
 /** Every issue of a run, in no particular order. Capped at 40 pages (4,000 issues on ComicVine, 1,000+ on Metron). */

@@ -1,4 +1,6 @@
 import { automaticLibraryFor, automaticMayUse, automaticFallback } from '../lib/libraryKind';
+import { COMICS_SOURCE } from '../lib/comics/source';
+import { addComicRun, wantNumbers } from '../lib/comics';
 import { resultJudge, tameResults } from '../lib/adultResults';
 import { resolveAddScope, scopeForSeries, scopeSql, folderForScope, defaultPrivateFor, privateFolderOwner, reservedPrivateFolder, type AddScope } from '../lib/contentScope';
 // Search across sources and add a new series to the library (queues its download). Backed by the source
@@ -1517,6 +1519,11 @@ export async function addSeriesFromSource(opts: {
   const src = source ? getSource(source) : null;
   if (!src || !sourceId) return { ok: false, status: 400, error: 'bad_request' };
   if (await isDisabled(source!)) return { ok: false, status: 403, error: 'disabled', message: `${src.name} is disabled by the admin.` };
+  // Western comics (fork): a run from the Comics source is followed, not downloaded chapter by chapter -- its issues
+  // come from release sites through the comics engine (lib/comics addComicRun), in this add's own scope.
+  if (source === COMICS_SOURCE) {
+    return addComicRun({ sourceId: sourceId!, scope: opts.scope, chapterCount, chapterFrom, autoUpdate });
+  }
 
   // The only network work left inline. It decides what to TELL the caller -- does it exist, is it a
   // duplicate, has it any chapters -- so it cannot move behind the reply. Shared with `/api/sources/detail`,
@@ -3577,6 +3584,14 @@ export default async function sourceRoutes(app: FastifyInstance) {
     if (rows === null) return reply.code(503).send({ error: 'unavailable' });
     const s = rows[0];
     if (!s) return reply.code(404).send({ error: 'not_found' });
+    // Western comics (fork): a comic's issues are not fetched from a chapter list. The numbers asked for become wanted
+    // issues, searched for at once on the release sites (lib/comics wantNumbers); they land as any chapter does.
+    if (s.source_id === COMICS_SOURCE) {
+      const asked = [...new Set([...(b.data.numbers ?? []), ...(b.data.picks ?? []).map((x) => x.number)])];
+      const total = await wantNumbers(s.id, asked);
+      if (!total) return reply.code(409).send({ error: 'nothing_to_fetch', message: 'Those issues are already in the library or on their way.' });
+      return { ok: true, started: true, folder: s.folder, total, skipped: [] };
+    }
     if (jobBusy(s.folder)) return reply.code(409).send({ error: 'busy', message: busyMessage(s.folder) });
     const renumbering = renumberRefusal(s);
     if (renumbering) return reply.code(409).send(renumbering);

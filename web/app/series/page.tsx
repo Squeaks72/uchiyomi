@@ -1,4 +1,5 @@
 'use client';
+import { ComicRunBar } from '@/components/ComicRun';
 import { publicServerURL } from '@/lib/native';
 import { ScrollRail, CARD_RAIL } from '@/components/ScrollRail';
 import { Children, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -2618,6 +2619,8 @@ function SeriesInner() {
       {isAdmin && <LanguageNotice notice={versionsData?.otherLanguage} busy={acting || !!started} onFetch={(ids) => void refetchMany(ids)} />}
       {/* What the server is fetching for this series, whoever started it (v0.49.0): above the list it fills. */}
       <SeriesServerDownloads seriesId={id} folder={series?.folder} />
+      {/* Western comics (fork): a followed run's issues, release dates and searches (components/ComicRun.tsx). */}
+      {isAdmin && <ComicRunBar seriesId={id} />}
       {/* The heading on its own line and ONE row of four short, text-only chips under it. Measured at
           390 px: with icons and the two long chips this was five chips on two rows plus two sentences;
           the four fit one row in English, and `flex-wrap` (never nowrap) is the safety valve for German

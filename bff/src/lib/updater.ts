@@ -2,6 +2,8 @@
 // them via the downloader. Replaces Suwayomi's update loop. Source routing comes straight from the
 // lib_series.source_id / source_series_id columns stamped at add time (backfilled once for older rows) —
 // no display-name keyword matching or <Web>-url reverse-parsing.
+import { COMICS_SOURCE } from './comics/source';
+import { comicsUpdate } from './comics';
 import { q, one } from './db';
 import { getSource, SourceChapter, withTimeout } from './sources';
 import { persistScan, setBookDates, setBookMeta, DL_ROOT } from './library';
@@ -316,6 +318,12 @@ async function visitSeries(seriesId: string, maxNew: number, opts: UpdateOpts): 
   }
   // Unmonitored (UpdateOpts.unattended): nothing searched for or downloaded by a run nobody started on this series.
   if (opts.unattended && s.auto_update === false) return nothing(s.title, 'paused');
+  // Western comics (fork): a run followed from the Comics source has no chapter list to download from -- its issues
+  // are found on release sites by the comics engine, which this visit hands the series to (lib/comics comicsUpdate).
+  if (s.source_id === COMICS_SOURCE) {
+    const c = await comicsUpdate(seriesId, !!opts.unattended);
+    return { ...nothing(s.title, c.outcome), available: c.available, asked: c.asked, folder: s.folder };
+  }
   // A renumber a crash interrupted is finished before anything here reads lib_books: its files are at their new
   // names and its rows at their old ones until then. One that cannot be finished keeps the series held. A journal
   // whose apply is still running (a check that starts during a confirmed renumber finds it on the row) is waited for

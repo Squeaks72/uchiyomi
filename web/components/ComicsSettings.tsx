@@ -43,6 +43,9 @@ export function ComicsSettings() {
   const dirty = Object.values(form).some((v) => v !== undefined);
   const text = (k: 'metronUser' | 'shelfmarkUrl' | 'prowlarrUrl' | 'sabUrl' | 'sabCategory' | 'inboxDir' | 'sabPathFrom' | 'sabPathTo') => form[k] ?? data[k];
   const set = (k: keyof Form) => (e: React.ChangeEvent<HTMLInputElement>) => setForm((f) => ({ ...f, [k]: e.target.value }));
+  // Saved as soon as a field is left (v2026-12-12): with only the Save button at the foot of the panel, keys typed in
+  // and then left for the Comics page were never sent, and the switch above saved on its own without them.
+  const commit = () => { if (dirty && !busy) void save(); };
   const secretPh = (has: boolean) => (has ? tr('Saved. Type to replace it.') : '');
 
   const act = async (what: string, fn: () => Promise<void>, fail: string) => {
@@ -96,13 +99,13 @@ export function ComicsSettings() {
         </p>
         <div className="grid gap-2 sm:grid-cols-3">
           <label className="text-xs text-fog-500">{tr('Metron username')}
-            <input className={field} value={text('metronUser')} autoComplete="off" onChange={set('metronUser')} />
+            <input className={field} value={text('metronUser')} autoComplete="off" onChange={set('metronUser')} onBlur={commit} />
           </label>
           <label className="text-xs text-fog-500">{tr('Metron password')}
-            <input className={field} type="password" autoComplete="new-password" value={form.metronPassword ?? ''} placeholder={secretPh(data.hasMetronPassword)} onChange={set('metronPassword')} />
+            <input className={field} type="password" autoComplete="new-password" value={form.metronPassword ?? ''} placeholder={secretPh(data.hasMetronPassword)} onChange={set('metronPassword')} onBlur={commit} />
           </label>
           <label className="text-xs text-fog-500">{tr('ComicVine API key')}
-            <input className={field} type="password" autoComplete="new-password" value={form.comicvineKey ?? ''} placeholder={secretPh(data.hasComicvineKey)} onChange={set('comicvineKey')} />
+            <input className={field} type="password" autoComplete="new-password" value={form.comicvineKey ?? ''} placeholder={secretPh(data.hasComicvineKey)} onChange={set('comicvineKey')} onBlur={commit} />
           </label>
         </div>
       </fieldset>
@@ -114,34 +117,34 @@ export function ComicsSettings() {
         </p>
         <div className="grid gap-2 sm:grid-cols-2">
           <label className="text-xs text-fog-500">{tr('Shelfmark address')}
-            <input className={field} value={text('shelfmarkUrl')} placeholder="http://shelfmark:8084" dir="ltr" onChange={set('shelfmarkUrl')} />
+            <input className={field} value={text('shelfmarkUrl')} placeholder="http://shelfmark:8084" dir="ltr" onChange={set('shelfmarkUrl')} onBlur={commit} />
           </label>
           <label className="text-xs text-fog-500">{tr('Shelfmark API key (only if it asks for a login)')}
-            <input className={field} type="password" autoComplete="new-password" value={form.shelfmarkKey ?? ''} placeholder={secretPh(data.hasShelfmarkKey)} onChange={set('shelfmarkKey')} />
+            <input className={field} type="password" autoComplete="new-password" value={form.shelfmarkKey ?? ''} placeholder={secretPh(data.hasShelfmarkKey)} onChange={set('shelfmarkKey')} onBlur={commit} />
           </label>
           <label className="text-xs text-fog-500">{tr('Prowlarr address')}
-            <input className={field} value={text('prowlarrUrl')} placeholder="http://prowlarr:9696" dir="ltr" onChange={set('prowlarrUrl')} />
+            <input className={field} value={text('prowlarrUrl')} placeholder="http://prowlarr:9696" dir="ltr" onChange={set('prowlarrUrl')} onBlur={commit} />
           </label>
           <label className="text-xs text-fog-500">{tr('Prowlarr API key')}
-            <input className={field} type="password" autoComplete="new-password" value={form.prowlarrKey ?? ''} placeholder={secretPh(data.hasProwlarrKey)} onChange={set('prowlarrKey')} />
+            <input className={field} type="password" autoComplete="new-password" value={form.prowlarrKey ?? ''} placeholder={secretPh(data.hasProwlarrKey)} onChange={set('prowlarrKey')} onBlur={commit} />
           </label>
           <label className="text-xs text-fog-500">{tr('SABnzbd address')}
-            <input className={field} value={text('sabUrl')} placeholder="http://sabnzbd:8080" dir="ltr" onChange={set('sabUrl')} />
+            <input className={field} value={text('sabUrl')} placeholder="http://sabnzbd:8080" dir="ltr" onChange={set('sabUrl')} onBlur={commit} />
           </label>
           <label className="text-xs text-fog-500">{tr('SABnzbd API key')}
-            <input className={field} type="password" autoComplete="new-password" value={form.sabKey ?? ''} placeholder={secretPh(data.hasSabKey)} onChange={set('sabKey')} />
+            <input className={field} type="password" autoComplete="new-password" value={form.sabKey ?? ''} placeholder={secretPh(data.hasSabKey)} onChange={set('sabKey')} onBlur={commit} />
           </label>
           <label className="text-xs text-fog-500">{tr('SABnzbd category')}
-            <input className={field} value={text('sabCategory')} dir="ltr" onChange={set('sabCategory')} />
+            <input className={field} value={text('sabCategory')} dir="ltr" onChange={set('sabCategory')} onBlur={commit} />
           </label>
           <label className="text-xs text-fog-500">{tr('SABnzbd\'s download folder, as SABnzbd names it')}
-            <input className={field} value={text('sabPathFrom')} placeholder={SAB_FROM_HINT} dir="ltr" onChange={set('sabPathFrom')} />
+            <input className={field} value={text('sabPathFrom')} placeholder={SAB_FROM_HINT} dir="ltr" onChange={set('sabPathFrom')} onBlur={commit} />
           </label>
           <label className="text-xs text-fog-500">{tr('The same folder inside this container (leave empty when the path is the same)')}
-            <input className={field} value={text('sabPathTo')} placeholder={SAB_TO_HINT} dir="ltr" onChange={set('sabPathTo')} />
+            <input className={field} value={text('sabPathTo')} placeholder={SAB_TO_HINT} dir="ltr" onChange={set('sabPathTo')} onBlur={commit} />
           </label>
           <label className="text-xs text-fog-500">{tr('Drop folder (a path inside this container; comics put there are filed into the followed runs)')}
-            <input className={field} value={text('inboxDir')} placeholder={INBOX_HINT} dir="ltr" onChange={set('inboxDir')} />
+            <input className={field} value={text('inboxDir')} placeholder={INBOX_HINT} dir="ltr" onChange={set('inboxDir')} onBlur={commit} />
           </label>
         </div>
       </fieldset>
@@ -149,6 +152,7 @@ export function ComicsSettings() {
       <div className="flex flex-wrap items-center gap-2">
         <button className="chip text-xs disabled:opacity-50" disabled={!dirty || !!busy} onClick={() => save()}>{busy === 'save' ? tr('Saving…') : tr('Save')}</button>
         <button className="chip text-xs disabled:opacity-50" disabled={dirty || !!busy} onClick={test}>{busy === 'test' ? tr('Testing…') : tr('Test connection')}</button>
+        {dirty && <span className="text-xs text-amber-300">{tr('Not saved yet')}</span>}
       </div>
       {checks && (
         <ul className="space-y-1 text-xs">

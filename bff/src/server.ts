@@ -44,6 +44,7 @@ import { scheduleMergeLeftovers } from './lib/mergeLeftovers';
 import { scheduleAniListScores } from './lib/anilistScores';
 import { scheduleVolumes } from './lib/volumes';
 import { scheduleComics } from './lib/comics';
+import { loadComicsFlag } from './lib/comics/source';
 import { initializeTitleLogoScan, startTitleLogoScan } from './lib/titleLogoScan';
 import { initializeTitleExtractions, startTitleExtractions } from './lib/titleExtraction';
 import { initializeTitleExtractionBatch, startTitleExtractionBatch } from './lib/titleExtractionBatch';
@@ -181,6 +182,7 @@ async function main() {
   // The MangaDex languages besides English an admin turned on (v0.52.0, #123), which loadBuiltins registers. A
   // database that cannot be read here leaves English alone, and never stops the boot.
   await loadMangadexLangs().catch((e) => console.warn(`[sources] could not read the MangaDex languages: ${(e as Error)?.message || e}`));
+  await loadComicsFlag().catch((e) => console.warn(`[sources] could not read Admin -> Comics: ${(e as Error)?.message || e}`));
   const bi = loadBuiltins(); // always-on built-ins bundled in the core (MangaDex, one adapter per language)
   const ls = loadSources(); // bespoke source plugins from SOURCES_DIR (the optional pack)
   const cs = loadCustomSites(); // user-added engine sites from /config/sites.json (built via the in-core engines)
