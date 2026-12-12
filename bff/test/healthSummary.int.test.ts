@@ -11,6 +11,10 @@ if (DSN) {
   process.env.JWT_SECRET = process.env.JWT_SECRET || 'test-secret-at-least-16-chars';
   process.env.CONFIG_DIR = process.env.CONFIG_DIR || '/tmp/uchiyomi-test-config';
   process.env.LIBRARY_BACKEND = 'owned';
+} else {
+  // The pure tests import lib/healthSummary, which imports the pool; it never connects unless a query runs.
+  process.env.JWT_SECRET ||= 'test-secret-at-least-16-chars';
+  process.env.DATABASE_URL ||= 'postgres://unused:unused@127.0.0.1:1/unused';
 }
 const skip = DSN ? false : 'set TEST_DATABASE_URL to run';
 
