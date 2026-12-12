@@ -17,7 +17,7 @@ import type { SourceAdapter } from '../sources/types';
 import { setComicsBuiltin } from '../sources/comicsSlot';
 import { comicsConfig, type ComicsConfig } from './settings';
 import { cvCover, providersFor, runDetails, runIssues, searchRuns } from './metadata';
-import { COMICS_SOURCE, parseRunId, releasedChapters, toSourceSeries } from './runSeries';
+import { COMICS_SOURCE, parseRunId, releasedChapters, tidyRuns, toSourceSeries } from './runSeries';
 
 export { COMICS_SOURCE, parseRunId, runIdOf } from './runSeries';
 
@@ -31,10 +31,12 @@ export const comicsAdapter: SourceAdapter = {
   name: 'Comics',
   lang: 'en',
   preferredOrder: 5,
+  // Metron's own mark, so the Comics cards carry a badge rather than a blank tile (routes/images.ts sourceIconBytes).
+  iconUrl: 'https://static.metron.cloud/static/site/img/favicon.ico',
   async search(query) {
     const cfg = await ready();
     if (!cfg || !query.trim()) return [];
-    return (await searchRuns(cfg, query.trim())).map(toSourceSeries);
+    return tidyRuns(await searchRuns(cfg, query.trim()), query).map(toSourceSeries);
   },
   async getSeries(id) {
     const cfg = await ready();

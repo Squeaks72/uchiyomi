@@ -146,3 +146,33 @@ test('Metron and ComicVine text read as plain prose', async () => {
   assert.equal(plainText(''), null);
   assert.equal(plainText(null), null);
 });
+
+test('a comic search shows each run once: no translations, no ComicVine twin, no trade beside its run', async () => {
+  const { tidyRuns } = await import('../src/lib/comics/runSeries');
+  const run = (provider: 'metron' | 'comicvine', id: number, name: string, year: number, publisher: string) =>
+    ({ provider, id, name, year, publisher, issues: 1, cover: null, cvId: provider === 'comicvine' ? id : null });
+  // What Metron and ComicVine answered for "Absolute Martian Manhunter" on 2026-12-12.
+  const hits = [
+    run('metron', 10356, 'Absolute Martian Manhunter', 2025, 'DC Comics'),
+    run('metron', 14284, 'Absolute Martian Manhunter TPB', 2025, 'DC Comics'),
+    run('metron', 18113, 'Absolute Martian Manhunter HC', 2025, 'DC Comics'),
+    run('comicvine', 168590, 'Absolute Martian Manhunter', 2025, 'DC Comics'),
+    run('comicvine', 169085, 'Absolute Martian Manhunter', 2025, 'Urban Comics'),
+    run('comicvine', 171172, 'Absolute Martian Manhunter', 2025, 'Panini España'),
+    run('comicvine', 178363, 'Absolute Martian Manhunter', 2026, 'Crew'),
+  ];
+  assert.deepEqual(tidyRuns(hits, 'Absolute Martian Manhunter').map((h) => h.id), [10356]);
+  // Asking for the format keeps it.
+  assert.deepEqual(tidyRuns(hits, 'Absolute Martian Manhunter TPB').map((h) => h.id), [10356, 14284]);
+  // Runs of one name years apart are different runs, and a ComicVine-only run stays -- the US one before a reprint.
+  const older = [
+    run('metron', 2091, 'Martian Manhunter', 1998, 'DC Comics'),
+    run('metron', 32, 'Martian Manhunter', 2019, 'DC Comics'),
+    run('comicvine', 900, 'Martian Manhunter: Identity', 2020, 'Panini'),
+    run('comicvine', 127616, 'Martian Manhunter: Identity', 2020, 'DC Comics'),
+    run('comicvine', 38941, 'Showcase Presents: Martian Manhunter', 2007, 'DC Comics'),
+  ];
+  assert.deepEqual(tidyRuns(older, 'Martian Manhunter').map((h) => h.id), [2091, 32, 127616, 38941]);
+  // A trade with no run of its own in the answer is the only way to get it: kept.
+  assert.deepEqual(tidyRuns([run('metron', 1, 'Saga Compendium', 2019, 'Image')], 'Saga').map((h) => h.id), [1]);
+});

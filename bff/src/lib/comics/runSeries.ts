@@ -3,6 +3,7 @@
 import type { SourceChapter, SourceSeries } from '../sources/types';
 import type { IssueInfo, Provider, RunHit } from './metadata';
 import { releasedBy } from './schedule';
+import { normSeries } from './parse';
 
 export const COMICS_SOURCE = 'comics';
 
@@ -58,3 +59,47 @@ export function plainText(raw: unknown): string | null {
   return t ? t.slice(0, 4000) : null;
 }
 
+
+/** A collected edition's name: the run's name and the format Metron (and ComicVine) append. */
+const COLLECTED = /^(.*?)\s+(tpb|hc|omnibus|compendium|deluxe edition|absolute edition|trade paperback|hardcover)$/i;
+
+/**
+ * Publishers of US comics, whose run is the one wanted when ComicVine also lists the same name from a reprint house
+ * abroad (Urban Comics, Panini, ECC, Crew...). Lower-cased; any publisher a Metron hit names counts too.
+ */
+const US_PUBLISHERS = new Set(['dc comics', 'marvel', 'image', 'dark horse comics', 'idw publishing', 'boom! studios', 'dynamite entertainment',
+  'oni press', 'valiant', 'archie comics', 'titan comics', 'ahoy comics', 'aftershock comics', 'vault comics', 'mad cave studios', 'skybound',
+  'mad cave', 'awa studios', 'scout comics', 'zenescope entertainment', 'aspen mlt', 'black mask studios', 'fantagraphics', 'drawn & quarterly']);
+
+/**
+ * One card per run in a search (2026-12-12, Tim: "Absolute Martian Manhunter" came back seven times). ComicVine lists
+ * the same run again for its own collected edition and for every translation (French, Spanish, Czech), all under the
+ * same name; Metron lists the trade and the hardcover as runs of their own. So:
+ *   - a ComicVine run named as a Metron run, a year apart at most, is that run again -- Metron's stays (store dates);
+ *   - among ComicVine's own, one per name and year: a US publisher's (or one Metron names) before a reprint house's;
+ *   - a collected edition (TPB, HC, Omnibus...) is left out while its run is in the answer, unless the search asked
+ *     for that format ("... TPB" keeps the trades, not the hardcovers). Its issues are the run's, which are followed one by one.
+ * The order is kept. Exported for its test.
+ */
+export function tidyRuns(hits: RunHit[], query: string): RunHit[] {
+  const key = (h: RunHit) => normSeries(h.name);
+  const near = (a: number | null, b: number | null) => a === null || b === null || Math.abs(a - b) <= 1;
+  const metron = hits.filter((h) => h.provider === 'metron');
+  const known = new Set([...US_PUBLISHERS, ...metron.map((h) => (h.publisher ?? '').toLowerCase()).filter(Boolean)]);
+  const us = (h: RunHit) => known.has((h.publisher ?? '').toLowerCase());
+  const kept: RunHit[] = [];
+  // ComicVine's runs ranked US-first per name, so the reprint houses lose any tie below; Metron's order untouched.
+  const cv = hits.filter((h) => h.provider !== 'metron').sort((a, b) => Number(us(b)) - Number(us(a)));
+  for (const h of [...metron, ...cv]) {
+    if (h.provider !== 'metron' && kept.some((k) => key(k) === key(h) && near(k.year, h.year))) continue;
+    kept.push(h);
+  }
+  const asked = COLLECTED.exec(query.trim())?.[2]?.toLowerCase() ?? null;
+  const shown = kept.filter((h) => {
+    const m = COLLECTED.exec(h.name);
+    if (!m || m[2].toLowerCase() === asked) return true;
+    const base = normSeries(m[1]);
+    return !kept.some((k) => k !== h && normSeries(k.name) === base && near(k.year, h.year));
+  });
+  return hits.filter((h) => shown.includes(h));
+}
