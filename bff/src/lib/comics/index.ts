@@ -33,7 +33,7 @@ import { sendComicNews } from '../notify';
 import { comicsConfig, markDigestSent, type ComicsConfig, type SourceName } from './settings';
 import { sourceFor, sourcesFor, type Candidate } from './sources';
 import { MATCH_SCORE, normNumber, normSeries, parseRelease, scoreRelease, searchText, type WantedIssue } from './parse';
-import { nextTry, releasedBy, comicDay } from './schedule';
+import { nextTry, releasedBy, comicDay, ymd } from './schedule';
 import { cvCover, providersFor, runDetails, runIssues, type Provider } from './metadata';
 import { importIssue, kindOf } from './importer';
 import { COMICS_SOURCE, parseRunId, runIdOf } from './source';
@@ -58,7 +58,7 @@ interface SeriesRow {
   cv_id: number | null; want: WantMode; auto_fetch: boolean; refreshed_at: string | null; created_at: string; title: string;
 }
 interface IssueRow {
-  id: string; series_id: string; number: string; sort_number: number | null; title: string | null; store_date: string | null;
+  id: string; series_id: string; number: string; sort_number: number | null; title: string | null; store_date: string | Date | null;
   state: IssueState; wanted_since: string | null; attempts: number; last_try: string | null; next_try: string | null;
   pending: Record<string, unknown> | null;
 }
@@ -76,7 +76,7 @@ function namesOf(s: Pick<SeriesRow, 'names' | 'title'>): string[] {
 function wantedOf(s: SeriesRow, i: Pick<IssueRow, 'number' | 'store_date'>): WantedIssue {
   return {
     names: namesOf(s), runYear: s.run_year, number: normNumber(i.number),
-    year: i.store_date ? Number(String(i.store_date).slice(0, 4)) : null, kind: 'issue',
+    year: ymd(i.store_date) ? Number(ymd(i.store_date)!.slice(0, 4)) : null, kind: 'issue',
   };
 }
 
@@ -136,7 +136,7 @@ export async function followRun(input: FollowInput, log?: Log): Promise<string> 
              metron_id = COALESCE(EXCLUDED.metron_id, comic_series.metron_id), cv_id = COALESCE(EXCLUDED.cv_id, comic_series.cv_id),
              want = EXCLUDED.want, refreshed_at = NULL`,
   [seriesId, [title], year, input.publisher ?? details?.publisher ?? null, metronId, cvId, input.want ?? 'new']);
-  void refreshRun(seriesId!, cfg).then(() => kickComics(), (e) => log?.warn(`comics: refreshing ${title} failed: ${(e as Error).message}`));
+  void refreshRun(seriesId!, cfg).then(() => kickComics(), (e) => (log ?? console).warn(`comics: refreshing ${title} failed: ${(e as Error).message}`));
   details = null;
   return seriesId!;
 }
@@ -210,7 +210,7 @@ export async function addComicRun(o: {
   const pick = want === 'new' && o.chapterCount && o.chapterFrom !== 'none' ? { count: o.chapterCount, from: o.chapterFrom ?? 'oldest' } : null;
   void refreshRun(id, cfg)
     .then(async () => { if (pick) await wantSome(id, pick.count, pick.from); })
-    .then(() => kickComics(), (e) => o.log?.warn(`comics: reading the issues of ${title} failed: ${(e as Error).message}`));
+    .then(() => kickComics(), (e) => (o.log ?? console).warn(`comics: reading the issues of ${title} failed: ${(e as Error).message}`));
   return { ok: true, status: 200, title, folder, seriesId: id, chapters: pick?.count ?? (want === 'all' ? d.issues ?? 0 : 0),
     started: want === 'all' || !!pick, nothing: want === 'new' && !pick };
 }
@@ -318,7 +318,7 @@ async function settleRun(s: SeriesRow, noList: boolean): Promise<void> {
     else if (i.state === 'wanted') state = 'wanted';
     else if (s.want === 'all') state = 'wanted';
     else if (!i.store_date) state = noList ? 'wanted' : 'missing';
-    else state = new Date(`${String(i.store_date).slice(0, 10)}T12:00:00Z`).getTime() >= followed ? 'wanted' : 'missing';
+    else state = new Date(`${ymd(i.store_date)}T12:00:00Z`).getTime() >= followed ? 'wanted' : 'missing';
     if (state === i.state) continue;
     await q(`UPDATE comic_issues SET state = $2, updated_at = now(),
                wanted_since = CASE WHEN $2 = 'wanted' THEN COALESCE(wanted_since, now()) ELSE wanted_since END,
@@ -335,12 +335,12 @@ async function settleRun(s: SeriesRow, noList: boolean): Promise<void> {
  */
 async function writeComicListing(seriesId: string): Promise<void> {
   const rows = await q<{ id: string; number: string; sort_number: number | null; title: string | null; store_date: string | null }>(
-    `SELECT id, number, sort_number, title, store_date FROM comic_issues
+    `SELECT id, number, sort_number, title, store_date::text AS store_date FROM comic_issues
       WHERE series_id = $1 AND state <> 'upcoming' AND sort_number IS NOT NULL ORDER BY sort_number`, [seriesId]);
   const chapters: SourceChapter[] = rows.map((r) => ({
     sourceId: `issue:${r.id}`, source: COMICS_SOURCE, number: Number(r.sort_number), lang: 'en',
     ...(r.title ? { title: r.title } : {}),
-    ...(r.store_date ? { publishedAt: `${String(r.store_date).slice(0, 10)}T05:00:00Z` } : {}),
+    ...(ymd(r.store_date) ? { publishedAt: `${ymd(r.store_date)}T05:00:00Z` } : {}),
   }));
   await replaceListing(seriesId, listingRows(chapters, chapters, new Set(), COMICS_SOURCE));
 }
@@ -479,7 +479,7 @@ async function searchDue(cfg: ComicsConfig, logger: Log): Promise<void> {
     const now = new Date();
     const after = await one<{ state: IssueState }>('SELECT state FROM comic_issues WHERE id = $1', [i.id]);
     if (after?.state === 'wanted') {
-      const since = new Date(i.store_date ? `${String(i.store_date).slice(0, 10)}T05:00:00Z` : (i.wanted_since ?? now.toISOString()));
+      const since = new Date(ymd(i.store_date) ? `${ymd(i.store_date)}T05:00:00Z` : (i.wanted_since ?? now.toISOString()));
       const next = nextTry(since, i.attempts + 1, now, now);
       await q(`UPDATE comic_issues SET attempts = attempts + 1, last_try = now(), next_try = $2, last_note = $3, updated_at = now() WHERE id = $1`,
         [i.id, next, note.slice(0, 500)]);
@@ -738,7 +738,7 @@ export async function runsOverview(onlySeries?: string) {
                    count(i.*) FILTER (WHERE i.state = 'wanted')::int AS wanted,
                    count(i.*) FILTER (WHERE i.state = 'pending')::int AS pending,
                    count(i.*) FILTER (WHERE i.state = 'missing')::int AS missing,
-                   min(i.store_date) FILTER (WHERE i.state = 'upcoming') AS "nextDate",
+                   (min(i.store_date) FILTER (WHERE i.state = 'upcoming'))::text AS "nextDate",
                    (array_agg(i.number ORDER BY i.store_date) FILTER (WHERE i.state = 'upcoming'))[1] AS "nextNumber"
               FROM comic_series c JOIN lib_series s ON s.id = c.series_id AND ${visibleToAll('s')}
               LEFT JOIN comic_issues i ON i.series_id = c.series_id
@@ -747,18 +747,18 @@ export async function runsOverview(onlySeries?: string) {
 }
 
 export async function runIssuesView(seriesId: string) {
-  return q(`SELECT id, number, title, store_date AS "storeDate", state, attempts, last_try AS "lastTry", next_try AS "nextTry",
+  return q(`SELECT id, number, title, store_date::text AS "storeDate", state, attempts, last_try AS "lastTry", next_try AS "nextTry",
                    last_note AS "lastNote", cover_url AS "cover", book_id AS "bookId"
               FROM comic_issues WHERE series_id = $1 ORDER BY sort_number NULLS LAST, number`, [seriesId]);
 }
 
 /** The calendar: issues of followed runs out from `from` for `days` days, and the wanted ones still missing. */
 export async function calendar(from: string, days: number) {
-  const upcoming = await q(`SELECT i.id, i.series_id AS "seriesId", s.title, i.number, i.store_date AS "storeDate", i.state
+  const upcoming = await q(`SELECT i.id, i.series_id AS "seriesId", s.title, i.number, i.store_date::text AS "storeDate", i.state
                               FROM comic_issues i JOIN lib_series s ON s.id = i.series_id
                              WHERE i.store_date >= $1::date AND i.store_date < $1::date + $2::int
                              ORDER BY i.store_date, s.title, i.sort_number`, [from, days]);
-  const wanted = await q(`SELECT i.id, i.series_id AS "seriesId", s.title, i.number, i.store_date AS "storeDate", i.state, i.attempts,
+  const wanted = await q(`SELECT i.id, i.series_id AS "seriesId", s.title, i.number, i.store_date::text AS "storeDate", i.state, i.attempts,
                                  i.next_try AS "nextTry", i.last_note AS "lastNote"
                             FROM comic_issues i JOIN lib_series s ON s.id = i.series_id
                            WHERE i.state IN ('wanted', 'pending') ORDER BY i.store_date DESC NULLS LAST, s.title LIMIT 200`);

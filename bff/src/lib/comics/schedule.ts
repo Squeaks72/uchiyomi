@@ -39,9 +39,24 @@ export function nextTry(since: Date, attempts: number, lastTry: Date | null, now
  * The state an issue with a store date is in today: not out yet, or out and wanted. A day of grace is not given --
  * digital releases are on sale from midnight Eastern on the store date, and a search that finds nothing costs little.
  */
-export function releasedBy(storeDate: string | null, now: Date): boolean {
-  if (!storeDate) return false;
-  const d = Date.parse(`${storeDate.slice(0, 10)}T05:00:00Z`);
+/**
+ * A store date as YYYY-MM-DD, whatever shape it came in: text from Metron and ComicVine, a Date from Postgres -- node-pg
+ * reads a `date` column as local midnight of that day, so the LOCAL parts are the day (2026-12-12: an add whose issues
+ * all read "upcoming" because `.slice` was called on that Date). Null for anything else.
+ */
+export function ymd(v: unknown): string | null {
+  if (v instanceof Date) {
+    if (!Number.isFinite(v.getTime())) return null;
+    return `${v.getFullYear()}-${String(v.getMonth() + 1).padStart(2, '0')}-${String(v.getDate()).padStart(2, '0')}`;
+  }
+  const m = typeof v === 'string' ? /^(\d{4}-\d{2}-\d{2})/.exec(v.trim()) : null;
+  return m ? m[1] : null;
+}
+
+export function releasedBy(storeDate: string | Date | null, now: Date): boolean {
+  const day = ymd(storeDate);
+  if (!day) return false;
+  const d = Date.parse(`${day}T05:00:00Z`);
   return Number.isFinite(d) && d <= now.getTime();
 }
 

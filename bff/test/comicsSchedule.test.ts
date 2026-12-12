@@ -51,3 +51,17 @@ test("SABnzbd's path is mapped onto this container's mount", async () => {
   assert.equal(mapPath('/data/usenetother/X', '/data/usenet', '/usenet'), '/data/usenetother/X');
   assert.equal(mapPath('/data/usenet/X', null, null), '/data/usenet/X');
 });
+
+test('a store date reads as its day whether it came as text or as the Date node-pg makes of a date column', async () => {
+  const { ymd, releasedBy } = await import('../src/lib/comics/schedule');
+  assert.equal(ymd('2025-03-26'), '2025-03-26');
+  assert.equal(ymd('2025-03-26T00:00:00Z'), '2025-03-26');
+  // node-pg: new Date(year, month, day) -- local midnight of the stored day, in whatever zone the server runs.
+  assert.equal(ymd(new Date(2025, 2, 26)), '2025-03-26');
+  assert.equal(ymd(new Date('nope')), null);
+  assert.equal(ymd(42), null);
+  const now = new Date('2026-12-12T12:00:00Z');
+  assert.equal(releasedBy(new Date(2025, 2, 26), now), true, 'a Date from the database is a date, not a crash');
+  assert.equal(releasedBy(new Date(2026, 11, 16), now), false);
+  assert.equal(releasedBy(null, now), false);
+});
