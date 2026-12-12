@@ -7,7 +7,7 @@
 // replace through Versions, not this importer's.
 import { promises as fs, constants } from 'node:fs';
 import { posix, dirname } from 'node:path';
-import { one } from '../db';
+import { one, q } from '../db';
 import { DL_ROOT, cbzPages, persistScan } from '../library';
 import { chapterFileName } from '../chapterFile';
 import { realContainedPath } from '../fsGuard';
@@ -72,6 +72,12 @@ export async function importIssue(seriesId: string, number: string, file: string
     claim.release();
   }
   await persistScan(s.folder).catch(() => {});
+  // The scan files a chapter without opening it, at 0 pages, for the nightly count to fill in (lib/repair.ts stepCount),
+  // and Health lists every 0-page chapter until then. The pages were counted above, so they are stored now, as the
+  // downloader stores the chapters it writes. A PDF is left to the count: its "page" above only said it opens.
+  if (kind !== 'pdf') {
+    await q('UPDATE lib_books SET pages = $3, pages_checked_at = now() WHERE root = $1 AND file = $2 AND pages = 0', [DL_ROOT, rel, pages.length]).catch(() => {});
+  }
   const book = await one<{ id: string }>('SELECT id FROM lib_books WHERE root = $1 AND file = $2', [DL_ROOT, rel]);
   return { ok: true, rel, bookId: book?.id ?? null };
 }
