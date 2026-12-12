@@ -176,3 +176,39 @@ test('a comic search shows each run once: no translations, no ComicVine twin, no
   // A trade with no run of its own in the answer is the only way to get it: kept.
   assert.deepEqual(tidyRuns([run('metron', 1, 'Saga Compendium', 2019, 'Image')], 'Saga').map((h) => h.id), [1]);
 });
+
+test('the release group is the last tag that is not a year or a format', async () => {
+  const { releaseGroup } = await import('../src/lib/comics/parse');
+  assert.equal(releaseGroup('Absolute Martian Manhunter 012 (2026) (Digital) (F) (Shan-Empire)'), 'Shan-Empire');
+  assert.equal(releaseGroup('Star Wars 050 (2024) (Digital) (Kileko-Empire).cbz'), 'Kileko-Empire');
+  assert.equal(releaseGroup('Batman 016 (2026) (digital) (Subrosa-DCP)'), 'Subrosa-DCP');
+  assert.equal(releaseGroup('Star Wars #50 (2024)'), null);
+  assert.equal(releaseGroup('Saga 066 (2023) (Digital) (c2c)'), null);
+  assert.equal(releaseGroup(''), null);
+});
+
+test("an issue's credits read as writers and interior artists, not covers or the publisher's executives", async () => {
+  const { creditsOf } = await import('../src/lib/comics/runSeries');
+  const r = creditsOf([
+    { creator: 'Daniel Warren Johnson', role: [{ name: 'Cover' }] },
+    { creator: 'Deniz Camp', role: [{ name: 'Writer' }] },
+    { creator: 'Hassan Otsmane-Elhaou', role: [{ name: 'Letterer' }] },
+    { creator: 'Javier Rodríguez', role: [{ name: 'Artist' }, { name: 'Colorist' }, { name: 'Cover' }] },
+    { creator: 'Jim Lee', role: [{ name: 'President' }, { name: 'Publisher' }] },
+  ]);
+  assert.deepEqual(r, { writers: ['Deniz Camp'], artists: ['Javier Rodríguez'] });
+  assert.deepEqual(creditsOf(null), { writers: [], artists: [] });
+});
+
+test('weekRuns: one card per run, newest number, trades left out', async () => {
+  const { weekRuns } = await import('../src/lib/comics/runSeries');
+  const rows = weekRuns([
+    { series: { id: 1, name: 'Absolute Batman', year_began: 2024 }, number: '14', store_date: '2026-12-09', image: 'a.jpg' },
+    { series: { id: 1, name: 'Absolute Batman', year_began: 2024 }, number: '15', store_date: '2026-12-09', image: 'b.jpg' },
+    { series: { id: 2, name: 'Absolute Batman TPB', year_began: 2025 }, number: '2', store_date: '2026-12-09' },
+    { series: { id: 3, name: 'Saga', year_began: 2012 }, number: '72', store_date: '2026-12-10' },
+    { series: {}, number: '1' },
+  ]);
+  assert.deepEqual(rows.map((r) => [r.id, r.name, r.year, r.cover, r.summary]),
+    [[1, 'Absolute Batman', 2024, 'b.jpg', '#15 out 2026-12-09'], [3, 'Saga', 2012, null, '#72 out 2026-12-10']]);
+});

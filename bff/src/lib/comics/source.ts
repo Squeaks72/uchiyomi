@@ -16,8 +16,9 @@ import { registerAdapter, unregisterAdapter, getSource } from '../sources/loader
 import type { SourceAdapter } from '../sources/types';
 import { setComicsBuiltin } from '../sources/comicsSlot';
 import { comicsConfig, type ComicsConfig } from './settings';
-import { cvCover, providersFor, runDetails, runIssues, searchRuns } from './metadata';
-import { COMICS_SOURCE, parseRunId, releasedChapters, tidyRuns, toSourceSeries } from './runSeries';
+import { cvCover, providersFor, runDetails, runIssues, searchRuns, weekReleases } from './metadata';
+import { comicDay } from './schedule';
+import { COMICS_SOURCE, parseRunId, releasedChapters, tidyRuns, toSourceSeries, weekRuns } from './runSeries';
 
 export { COMICS_SOURCE, parseRunId, runIdOf } from './runSeries';
 
@@ -25,6 +26,9 @@ async function ready(): Promise<ComicsConfig | null> {
   const cfg = await comicsConfig();
   return cfg.enabled && providersFor(cfg).length ? cfg : null;
 }
+
+/** A week's runs, kept a few hours (this week, still filling) or a day (past weeks): Metron allows few calls a minute. */
+const weekCache = new Map<string, { rows: ReturnType<typeof toSourceSeries>[]; until: number }>();
 
 export const comicsAdapter: SourceAdapter = {
   id: COMICS_SOURCE,
@@ -52,6 +56,20 @@ export const comicsAdapter: SourceAdapter = {
     const run = parseRunId(id);
     if (!cfg || !run) return [];
     return releasedChapters(run.provider, await runIssues(cfg, run.provider, run.id));
+  },
+  // "Latest" is New Comic Day: page 1 the runs with an issue out this week (Wednesday to Tuesday), page 2 last week's...
+  async latest(page = 1) {
+    const cfg = await ready();
+    if (!cfg || page > 12) return [];
+    const start = new Date(`${comicDay(new Date())}T12:00:00Z`);
+    start.setUTCDate(start.getUTCDate() - 7 * (Math.max(1, page) - 1));
+    const end = new Date(start); end.setUTCDate(end.getUTCDate() + 6);
+    const key = start.toISOString().slice(0, 10);
+    const hit = weekCache.get(key);
+    if (hit && hit.until > Date.now()) return hit.rows;
+    const rows = weekRuns(await weekReleases(cfg, key, end.toISOString().slice(0, 10))).map(toSourceSeries);
+    weekCache.set(key, { rows, until: Date.now() + (page === 1 ? 3 : 24) * 3_600_000 });
+    return rows;
   },
   async getPageUrls() {
     throw new Error('Comic issues are fetched by the comics engine (Comics), not page by page.');

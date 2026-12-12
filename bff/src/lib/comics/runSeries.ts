@@ -103,3 +103,43 @@ export function tidyRuns(hits: RunHit[], query: string): RunHit[] {
   });
   return hits.filter((h) => shown.includes(h));
 }
+
+/** Metron's credits list -> writers and interior artists (covers, editors and executives left out). Exported for its test. */
+export function creditsOf(credits: unknown): { writers: string[]; artists: string[] } {
+  const writers: string[] = [];
+  const artists: string[] = [];
+  for (const cr of Array.isArray(credits) ? credits : []) {
+    const name = String(cr?.creator ?? '').trim();
+    const roles = (Array.isArray(cr?.role) ? cr.role : []).map((r: any) => String(r?.name ?? '').toLowerCase());
+    if (!name) continue;
+    if (roles.some((r: string) => r === 'writer' || r === 'story' || r === 'plot' || r === 'script') && !writers.includes(name)) writers.push(name);
+    if (roles.some((r: string) => r === 'artist' || r === 'penciller' || r === 'inker' || r === 'illustrator') && !artists.includes(name) && !writers.includes(name)) artists.push(name);
+  }
+  return { writers, artists };
+}
+
+/**
+ * One week of Metron's releases (`/issue/?store_date_range_...`) -> the runs they belong to, once each, newest number
+ * kept for the card ("#7 out 2026-12-09"), in Metron's order. Trades and other collected editions are left out:
+ * Discover's "latest" is for following runs. Exported for its test.
+ */
+export function weekRuns(issues: unknown[]): RunHit[] {
+  const out = new Map<number, RunHit & { top: number }>();
+  for (const i of issues as any[]) {
+    const sid = Number(i?.series?.id);
+    const name = String(i?.series?.name ?? '').trim();
+    if (!Number.isFinite(sid) || !name || COLLECTED.test(name)) continue;
+    const num = String(i?.number ?? '').trim();
+    const n = parseFloat(num);
+    const seen = out.get(sid);
+    if (seen && !(Number.isFinite(n) && n > seen.top)) continue;
+    const year = Number(i?.series?.year_began) || null;
+    const when = typeof i?.store_date === 'string' ? i.store_date : null;
+    out.set(sid, {
+      provider: 'metron', id: sid, name, year, publisher: null, issues: null, cover: i?.image ?? seen?.cover ?? null, cvId: null,
+      summary: [num ? `#${num}` : null, when ? `out ${when}` : null].filter(Boolean).join(' ') || null,
+      top: Number.isFinite(n) ? n : seen?.top ?? -Infinity,
+    });
+  }
+  return [...out.values()].map(({ top: _top, ...h }) => h);
+}

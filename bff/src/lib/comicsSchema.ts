@@ -50,6 +50,7 @@ CREATE TABLE IF NOT EXISTS comic_series (
   refresh_note  text,
   created_at    timestamptz NOT NULL DEFAULT now()
 );
+ALTER TABLE comic_series ADD COLUMN IF NOT EXISTS meta_at timestamptz;
 CREATE TABLE IF NOT EXISTS comic_issues (
   id            uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   series_id     text NOT NULL REFERENCES comic_series(series_id) ON DELETE CASCADE,

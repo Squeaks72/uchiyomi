@@ -25,16 +25,16 @@ import { runtime } from '../runtime';
 import { tryJobLock } from '../jobLock';
 import { newSeriesId } from '../ids';
 import { haveNumbers } from '../libraryNumbers';
-import { libraryIdFor, libraryRows } from '../library';
+import { libraryIdFor, libraryRows, setBookDates, setBookMeta } from '../library';
 import { sanitize } from '../downloader';
 import { Params, visibleToAll } from '../visibility';
 import { notifyAdmins } from '../push';
 import { sendComicNews } from '../notify';
 import { comicsConfig, markDigestSent, type ComicsConfig, type SourceName } from './settings';
 import { sourceFor, sourcesFor, type Candidate } from './sources';
-import { MATCH_SCORE, normNumber, normSeries, parseRelease, scoreRelease, searchText, type WantedIssue } from './parse';
+import { MATCH_SCORE, normNumber, normSeries, parseRelease, releaseGroup, scoreRelease, searchText, type WantedIssue } from './parse';
 import { nextTry, releasedBy, comicDay, ymd } from './schedule';
-import { cvCover, providersFor, runDetails, runIssues, type Provider } from './metadata';
+import { cvCover, issueCredits, providersFor, runDetails, runIssues, type Provider } from './metadata';
 import { importIssue, kindOf } from './importer';
 import { COMICS_SOURCE, parseRunId, runIdOf } from './source';
 import { listingRows, replaceListing } from '../seriesListing';
@@ -219,10 +219,11 @@ export async function addComicRun(o: {
  * A Fetch on the series page (routes/sources.ts /api/sources/fetch) for a comic: the issues with those numbers are
  * wanted now, and searched for at once. How many were not already in the library or on their way.
  */
-export async function wantNumbers(seriesId: string, numbers: number[]): Promise<number> {
+export async function wantNumbers(seriesId: string, numbers: number[], o: { deletedFile?: boolean } = {}): Promise<number> {
+  // `deletedFile`: Fetch again on an issue whose file was deleted on purpose -- its state still says held.
   const r = await q<{ id: string }>(`UPDATE comic_issues SET state = 'wanted', wanted_since = COALESCE(wanted_since, now()), next_try = now(),
-              attempts = 0, updated_at = now()
-            WHERE series_id = $1 AND sort_number = ANY($2::real[]) AND state NOT IN ('held', 'pending') RETURNING id`, [seriesId, numbers]);
+              attempts = 0, pending = NULL, updated_at = now()
+            WHERE series_id = $1 AND sort_number = ANY($2::real[]) AND state NOT IN (${o.deletedFile ? "'pending'" : "'held', 'pending'"}) RETURNING id`, [seriesId, numbers]);
   if (r.length) kickComics();
   return r.length;
 }
@@ -287,6 +288,8 @@ export async function refreshRun(seriesId: string, cfg?: ComicsConfig): Promise<
   await settleRun(s, !pick);
   await q('UPDATE comic_series SET refreshed_at = now(), refresh_note = $2 WHERE series_id = $1', [seriesId, note]);
   await writeComicListing(seriesId).catch(() => {});
+  if (pick?.p === 'metron') await fillRunMeta(cfg, seriesId, pick.id).catch((e) => console.warn(`comics: metadata for ${s.title}: ${(e as Error).message}`));
+  await stampIssues(seriesId).catch(() => {});
   return { issues: count, note };
 }
 
@@ -333,6 +336,64 @@ async function settleRun(s: SeriesRow, noList: boolean): Promise<void> {
  * library as it shows any source's missing chapters -- with the same Fetch, which for a comic marks the issue wanted
  * (routes/sources.ts /api/sources/fetch). An announced issue is not listed: nobody can have it yet.
  */
+/** Metron's status words in the library's vocabulary (lib/komgaDto.ts komgaStatus reads these). */
+function runStatus(s: string | null | undefined): string | null {
+  const v = (s ?? '').toLowerCase();
+  if (!v) return null;
+  if (v.includes('hiatus')) return 'HIATUS';
+  if (v.includes('cancel')) return 'CANCELLED';
+  if (v.includes('complete') || v.includes('ended') || v.includes('finished')) return 'COMPLETED';
+  if (v.includes('ongoing')) return 'ONGOING';
+  return null;
+}
+
+/**
+ * The run's details from Metron as series overrides (the layer a scan never overwrites -- the archives' ComicInfo
+ * would otherwise rename the series after its first file and blank its summary), each filled only where nobody has
+ * set one: "Name (Year)", the description, writers then artists of the newest released issue, genres, status.
+ * Read again monthly, so a run that ends picks up its status.
+ */
+async function fillRunMeta(cfg: ComicsConfig, seriesId: string, metronId: number): Promise<void> {
+  const due = await one<{ ok: boolean }>(`SELECT (meta_at IS NULL OR meta_at < now() - interval '30 days') AS ok FROM comic_series WHERE series_id = $1`, [seriesId]);
+  if (!due?.ok) return;
+  const d = await runDetails(cfg, 'metron', metronId);
+  if (!d) return;
+  const newest = await one<{ metron_id: number }>(
+    `SELECT metron_id FROM comic_issues WHERE series_id = $1 AND metron_id IS NOT NULL AND state <> 'upcoming'
+      ORDER BY sort_number DESC NULLS LAST LIMIT 1`, [seriesId]);
+  const credits = newest ? await issueCredits(cfg, newest.metron_id).catch(() => null) : null;
+  const people = [...(credits?.writers ?? []), ...(credits?.artists ?? [])].filter((p, k, a) => a.indexOf(p) === k).slice(0, 4);
+  const title = d.name ? (d.year ? `${d.name} (${d.year})` : d.name) : null;
+  await q(`INSERT INTO series_overrides (series_id, title, summary, author, genres, status) VALUES ($1, $2, $3, $4, $5, $6)
+           ON CONFLICT (series_id) DO UPDATE SET
+             title = COALESCE(NULLIF(series_overrides.title, ''), EXCLUDED.title),
+             summary = COALESCE(NULLIF(series_overrides.summary, ''), EXCLUDED.summary),
+             author = COALESCE(NULLIF(series_overrides.author, ''), EXCLUDED.author),
+             genres = CASE WHEN COALESCE(cardinality(series_overrides.genres), 0) = 0 THEN EXCLUDED.genres ELSE series_overrides.genres END,
+             status = CASE WHEN series_overrides.status IS NULL OR series_overrides.status IN ('ONGOING', 'HIATUS', 'COMPLETED', 'CANCELLED')
+                           THEN COALESCE(EXCLUDED.status, series_overrides.status) ELSE series_overrides.status END,
+             updated_at = now()`,
+  [seriesId, title, d.summary || null, people.length ? people.join(', ') : null, d.genres?.length ? d.genres : null, runStatus(d.status)]);
+  await q('UPDATE comic_series SET meta_at = now() WHERE series_id = $1', [seriesId]);
+}
+
+/** Every held issue gets its store date as its release date and the issue's name as its chapter name (where it has none). */
+async function stampIssues(seriesId: string): Promise<void> {
+  const s = await one<{ folder: string }>('SELECT folder FROM lib_series WHERE id = $1', [seriesId]);
+  if (!s) return;
+  const rows = await q<{ sort_number: number; store_date: string | null; title: string | null }>(
+    `SELECT sort_number, store_date::text AS store_date, title FROM comic_issues WHERE series_id = $1 AND state = 'held' AND sort_number IS NOT NULL`, [seriesId]);
+  await setBookDates(s.folder, rows.filter((r) => r.store_date).map((r) => ({ number: Number(r.sort_number), publishedAt: `${r.store_date}T05:00:00Z` })));
+  const named = rows.filter((r) => r.title);
+  if (named.length) {
+    await q(`UPDATE lib_books b SET chapter_name = v.name
+               FROM unnest($2::real[], $3::text[]) AS v(n, name), lib_series s
+              WHERE s.folder = $1 AND b.series_id = s.id AND b.number = v.n AND b.pruned_at IS NULL
+                AND (b.chapter_name IS NULL OR b.chapter_name = '') AND b.chapter_name_source IS NULL`,
+    [s.folder, named.map((r) => Number(r.sort_number)), named.map((r) => r.title)]);
+  }
+}
+
 async function writeComicListing(seriesId: string): Promise<void> {
   const rows = await q<{ id: string; number: string; sort_number: number | null; title: string | null; store_date: string | null }>(
     `SELECT id, number, sort_number, title, store_date::text AS store_date FROM comic_issues
@@ -429,6 +490,14 @@ async function landed(i: IssueRow & { series_title: string }, source: string, ti
   await q(`UPDATE comic_issues SET state = 'held', book_id = $2, pending = NULL, last_note = $3, updated_at = now() WHERE id = $1`,
     [i.id, bookId, `imported from ${source}`]);
   await log(i.id, source, title, score, 'imported', null);
+  const folder = (await one<{ folder: string }>('SELECT folder FROM lib_series WHERE id = $1', [i.series_id]))?.folder;
+  const date = ymd(i.store_date);
+  if (folder && i.sort_number != null) {
+    await setBookMeta(folder, [{ number: Number(i.sort_number), scanlator: releaseGroup(title) ?? undefined, source: COMICS_SOURCE, title: i.title ?? undefined }]).catch(() => {});
+    if (date) await setBookDates(folder, [{ number: Number(i.sort_number), publishedAt: `${date}T05:00:00Z` }]).catch(() => {});
+  }
+  // A back issue filling in a run is not news: only issues out in the last two weeks are announced.
+  if (date && Date.now() - new Date(`${date}T12:00:00Z`).getTime() > 14 * 86_400_000) return;
   const name = `${i.series_title} #${i.number}`;
   await notifyAdmins(name, `New issue in your library (from ${sourceLabel(source)}).`, `/series/?id=${encodeURIComponent(i.series_id)}`, 'comics').catch(() => {});
   await sendComicNews(`${name} is in your library.`, [{ id: i.series_id, title: i.series_title, added: 1 }]).catch(() => {});

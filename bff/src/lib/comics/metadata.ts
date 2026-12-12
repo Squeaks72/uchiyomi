@@ -10,7 +10,7 @@
 // Both answer in their own shape; this file turns them into RunHit and IssueInfo.
 import { publicJson } from './http';
 import { normNumber } from './parse';
-import { plainText } from './runSeries';
+import { creditsOf, plainText } from './runSeries';
 import type { ComicsConfig } from './settings';
 
 export type Provider = 'metron' | 'comicvine';
@@ -151,6 +151,30 @@ export async function runIssues(c: ComicsConfig, provider: Provider, id: number)
         coverDate: i.cover_date ?? null, cover: i.image?.small_url ?? null, metronId: null, cvId: i.id ?? null });
     }
     if ((r.results ?? []).length < 100 || offset + 100 >= (r.number_of_total_results ?? 0)) break;
+  }
+  return out;
+}
+
+/** Who made an issue, as the series' author line reads it: its writers, then its artists. Metron only (one call). */
+export async function issueCredits(c: ComicsConfig, metronIssueId: number): Promise<{ writers: string[]; artists: string[] } | null> {
+  const auth = metronAuth(c);
+  if (!auth) return null;
+  const d = await publicJson<any>('metron', `${METRON}/issue/${metronIssueId}/`, auth);
+  if (!d?.id) return null;
+  return creditsOf(d.credits);
+}
+
+/** Every issue Metron has on sale from `from` to `to` (YYYY-MM-DD, both kept), raw, up to 5 pages. */
+export async function weekReleases(c: ComicsConfig, from: string, to: string): Promise<any[]> {
+  const auth = metronAuth(c);
+  if (!auth) return [];
+  const out: any[] = [];
+  let url: string | null = `${METRON}/issue/?store_date_range_after=${from}&store_date_range_before=${to}`;
+  for (let page = 0; url && page < 5; page++) {
+    const r: { results?: any[]; next?: string | null } | null = await publicJson('metron', url, auth);
+    if (!r) throw new Error('Metron did not answer');
+    out.push(...(r.results ?? []));
+    url = r.next && r.next.startsWith(METRON) ? r.next : null;
   }
   return out;
 }

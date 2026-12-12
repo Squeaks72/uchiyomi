@@ -221,3 +221,20 @@ export function searchText(want: WantedIssue, opts: { pad?: number; year?: boole
   const y = opts.year !== false && want.year ? ` ${want.year}` : '';
   return `${name}${annual} ${n}${y}`.trim();
 }
+
+/** Tags that say how a release was made, not who made it. */
+const NOT_A_GROUP = /^(digital|webrip|web-rip|web|scan|scans|c2c|f|f\d|hd|hq|fixed|repack|ctc|noads|no ads|of \d+|\d+p|\d{4}|\d{4}-\d{2}(-\d{2})?|cbz|cbr|pdf|english|eng)$/i;
+
+/**
+ * The group that released a comic -- the last parenthesised tag of its name that is not a year or a format word:
+ * `Absolute Martian Manhunter 012 (2026) (Digital) (F) (Shan-Empire)` -> `Shan-Empire`. What the series page shows
+ * as a chapter's group, as it shows a manga chapter's scanlator. Null when the name says none (GetComics' "#50 (2024)").
+ */
+export function releaseGroup(raw: string): string | null {
+  const tags = [...String(raw || '').matchAll(/\(([^()]{1,60})\)|\[([^[\]]{1,60})\]/g)].map((m) => (m[1] ?? m[2]).trim());
+  for (let k = tags.length - 1; k >= 0; k--) {
+    const t = tags[k].replace(/\.(cbz|cbr|pdf)$/i, '').trim();
+    if (t && !NOT_A_GROUP.test(t) && /[a-z]/i.test(t)) return t;
+  }
+  return null;
+}

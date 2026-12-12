@@ -3381,6 +3381,15 @@ export default async function sourceRoutes(app: FastifyInstance) {
     if (!deliberatelyDeleted({ pruned: row.pruned_at != null, prunedReason: row.pruned_reason })) {
       return row.pruned_at == null ? refuse('already_here', fetchSkipMessage('already_here')) : refuse('not_deleted', say('restore.notDeleted'));
     }
+    // Western comics (fork): a deleted issue is fetched back by the comics engine, not from a chapter list. Its tombstone
+    // becomes a 'missing' one -- the file is not here and is wanted again, which heldBooks reads as not held -- so the
+    // engine does not settle the issue straight back to held, and the issue is searched for at once.
+    if (row.series_source_id === COMICS_SOURCE) {
+      await q(`UPDATE lib_books SET pruned_reason = 'missing' WHERE id = $1 AND pruned_at IS NOT NULL`, [row.id]);
+      const total = await wantNumbers(row.series_id, [n], { deletedFile: true });
+      if (!total) return refuse('not_deleted', 'That issue is already being looked for.');
+      return { ok: true, started: true, folder: row.folder, total };
+    }
     const safePath = row.root === DL_ROOT ? await realContainedPath(DL_ROOT, row.file) : null;
     const canonical = !!safePath
       && row.root === DL_ROOT
