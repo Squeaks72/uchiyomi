@@ -28,20 +28,41 @@ const read = (p: string) => readFileSync(join(ROOT, p), 'utf8');
 const code = (src: string): string =>
   src.replace(/\/\*[\s\S]*?\*\//g, '').split('\n').filter((l) => !l.trim().startsWith('//')).join('\n');
 const PAGES: Array<[SettingsIndex, string[]]> = [
-  [PROFILE_SETTINGS, ['components/ProfileSettings.tsx']],
+  // ProfileBookOrbit.tsx (fork): the BookOrbit row, drawn on Connections and named in the registry for search.
+  [PROFILE_SETTINGS, ['components/ProfileSettings.tsx', 'components/ProfileBookOrbit.tsx']],
   [ADMIN_SETTINGS, ['components/AdminSettings.tsx', 'components/ArchiveSettings.tsx', 'components/PolitenessSettings.tsx', 'components/AdminNotifications.tsx', 'components/TranslateSettings.tsx', 'components/NetworkSettings.tsx', 'components/BackupList.tsx']],
 ];
 const ALL: Record<SettingsCondition, boolean> = { web: true, 'local-accounts': true, extensions: true, pointer: true, talk: true, 'native-app-controls': true };
 const en = (k: string) => k;
 const ids = (files: string[]) => new Set(files.flatMap((f) => [...code(read(f)).matchAll(/\bid="([a-z0-9-]+)"/g)].map((m) => m[1])));
-/** An id on these pages that is no row: an input's own id, which its label points at. */
-const NOT_ROWS = new Set(['scanlator-patience', 'blocked-sources']);
+/**
+ * An id on these pages that is no row: an input's own id, which its label points at; the heading a card's
+ * `aria-labelledby` points at (Maintenance's backups, `backup-list-title`); and Profile → Notifications' Health alerts,
+ * a group drawn only for admins that Admin → Notifications links to by `?section=` -- the registry has no admin
+ * condition, so offering it in search would hand members a row that is not there.
+ */
+const NOT_ROWS = new Set(['scanlator-patience', 'blocked-sources', 'backup-list-title', 'health-alerts']);
+/**
+ * Rows whose id is an expression the scan cannot read, each held to the expression that draws it on that page: Admin →
+ * Notifications' targets share NotificationsSection with Profile's own (`mine`), whose group is `my-notify-targets`.
+ */
+const DRAWN_BY_EXPRESSION: Array<{ page: SettingsIndex['page']; id: string; file: string; expr: string }> = [
+  { page: 'admin', id: 'notify-targets', file: 'components/AdminNotifications.tsx', expr: "<RowGroup id={mine ? 'my-notify-targets' : 'notify-targets'}" },
+];
+const drawnIds = (index: SettingsIndex, files: string[]) => {
+  const drawn = ids(files);
+  for (const d of DRAWN_BY_EXPRESSION.filter((x) => x.page === index.page)) {
+    assert.ok(files.includes(d.file) && code(read(d.file)).includes(d.expr), `${d.file} no longer draws ${d.id} with ${d.expr}`);
+    drawn.add(d.id);
+  }
+  return drawn;
+};
 
 test('every row the registry names is drawn, and every row drawn is named', () => {
   // Reintroduce a row without its id (drop `id="smart-checks"`): "a setting the search offers is drawn nowhere" fails; a
   // row with an id the registry lacks (`id="secret-row"` on a SwitchRow): "a row search cannot find" fails.
   for (const [index, files] of PAGES) {
-    const drawn = ids(files);
+    const drawn = drawnIds(index, files);
     const folds = new Set(index.entries.flatMap((e) => (e.more ? [e.more] : [])));
     const cats = new Set(index.categories.map((c) => c.id));
     for (const e of index.entries) assert.ok(drawn.has(e.id), `${index.page}: a setting the search offers is drawn nowhere: ${e.id}`);

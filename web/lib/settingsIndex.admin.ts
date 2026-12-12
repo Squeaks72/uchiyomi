@@ -131,6 +131,8 @@ export const ADMIN_SETTINGS: SettingsIndex = {
     // ---- Notifications ----
     { id: 'notify-targets', cat: 'notifications', label: 'Notifications', keywords: ['webhook', 'discord', 'ntfy', 'home assistant', 'alerts'] },
     // The admin's own alert switches are per account, in Profile → Notifications: a link there (2026-12-02).
+    // Readers' own email (2026-11-18): which email target sends to the addresses readers confirm (AdminNotifications.tsx).
+    { id: 'reader-email', cat: 'notifications', label: 'Email provider', keywords: ['email', 'smtp', 'mail account', 'reader email', 'confirmed address'] },
     { id: 'my-alerts-link', cat: 'notifications', label: 'Your own alerts', keywords: ['health alerts', 'push', 'my phone', 'profile notifications'] },
   ],
   // The cards' ids before v0.86.0. `downloads` was the slow archive's card, and is the Downloads category now, where it is.

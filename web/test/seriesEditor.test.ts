@@ -15,6 +15,7 @@ import * as React from 'react';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { AuthProvider } from '../lib/auth';
 import { metaBody, metaSaver, seedMeta, type MetaBody } from '../lib/seriesMeta';
 import type { Series } from '../lib/types';
 import { SeriesEditor, coverChoices, FIRST_PAGE_COVER, type EditTab } from '../components/SeriesEditor';
@@ -40,10 +41,11 @@ const series = (over: Partial<Series> = {}): Series => ({
 });
 const OVERRIDES = { title: null, summary: null, cover: null, banner: null, author: null, status: null, genres: null, ageRating: null };
 
-/** The dialog as markup, on `tab`, for `s`. */
+/** The dialog as markup, on `tab`, for `s`. Under AuthProvider, as in the app: the Details tab's AniList row asks useAuth(). */
 const render = (tab: EditTab, s: Series = series(), extra: Record<string, unknown> = {}) => renderToStaticMarkup(
   createElement(QueryClientProvider, { client: new QueryClient() },
-    createElement(SeriesEditor, { id: s.id, series: s, tab, onClose: () => {}, onSaved: () => {}, onOpenSources: () => {}, ...extra })));
+    createElement(AuthProvider, null,
+      createElement(SeriesEditor, { id: s.id, series: s, tab, onClose: () => {}, onSaved: () => {}, onOpenSources: () => {}, ...extra }))));
 
 /** One element's opening tag, found by an attribute. */
 const tagWith = (html: string, attr: string): string => html.match(new RegExp(`<[a-z]+ [^>]*${attr}[^>]*>`))?.[0] ?? '';

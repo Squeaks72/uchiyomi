@@ -187,7 +187,7 @@ function NotificationsPane() {
       <EmailSection />
       <QuietHoursSection />
       <NotificationsSection mine />
-      <RowGroup id="new-chapters" title={tr('New chapters')}>
+      <RowGroup title={tr('New chapters')}>
         <SwitchRow id="notify-only-next" label={tr('Only tell me about my next chapter')}
           help={tr('A new chapter notifies you only when it is the one you would read next: you are caught up, with nothing older unread or half read. A chapter replaced with a better copy tells you only when it is that chapter. Saved to your account.')}
           on={notifyOnlyNext} onChange={saveNotifyOnlyNext} />
@@ -195,7 +195,7 @@ function NotificationsPane() {
           help={tr('New chapters of the series you follow reach your devices and your email digest. Off, they still show in Updates and on Home. Saved to your account.')}
           on={follow.data?.on ?? true} disabled={!follow.data} onChange={saveFollowNotify} />
         <NotifyAdultRow />
-        <Row id="subscriptions" stacked label={list.length === 1 ? tr('Notified about 1 series') : tr('Notified about {n} series', { n: list.length })}
+        <Row stacked label={list.length === 1 ? tr('Notified about 1 series') : tr('Notified about {n} series', { n: list.length })}
           help={tr('You are told about every new chapter of these. Follow or unfollow with the heart on a series page.')}>
           {list.length > 0 && (
             <ul className="mt-1 max-h-72 divide-y divide-ink-800/70 overflow-y-auto rounded-lg border border-ink-800" data-lenis-prevent data-subscription-list>
@@ -228,7 +228,7 @@ function NotificationsPane() {
         </RowGroup>
       )}
       {isAdmin && (
-        <RowGroup id="notify-targets" title={tr('Server-wide')}>
+        <RowGroup title={tr('Server-wide')}>
           <LinkRow label={tr('Email provider and server-wide targets')} help={tr('The mail account everyone’s email is sent from, and targets for the whole server. Admin → Settings → Notifications.')}
             href="/admin/?tab=settings&section=notifications" />
         </RowGroup>
@@ -262,15 +262,15 @@ function QuietHoursSection() {
     await qc.invalidateQueries({ queryKey: ['notify-prefs'] });
   };
   return (
-    <RowGroup id="quiet-hours" title={tr('Quiet hours')}>
+    <RowGroup title={tr('Quiet hours')}>
       <SwitchRow id="quiet-hours-on" label={tr('Quiet hours')}
         help={tr('No push or email during these hours. What arrives meanwhile is sent together when they end. Times are the server’s ({tz}).', { tz: d.timezone })}
         on={d.quietHours.on} onChange={(on) => save({ on })} />
       {d.quietHours.on && (
         <>
-          <SelectRow id="quiet-hours-from" label={tr('From')} value={String(d.quietHours.from)} options={HOUR_OPTIONS}
+          <SelectRow label={tr('From')} value={String(d.quietHours.from)} options={HOUR_OPTIONS}
             onChange={(v) => save({ from: Number(v) })} />
-          <SelectRow id="quiet-hours-to" label={tr('Until')} value={String(d.quietHours.to)} options={HOUR_OPTIONS}
+          <SelectRow label={tr('Until')} value={String(d.quietHours.to)} options={HOUR_OPTIONS}
             onChange={(v) => save({ to: Number(v) })} />
         </>
       )}
@@ -314,14 +314,14 @@ function EmailSection() {
   if (!d) return null;
   if (!d.available && !d.address) {
     return (
-      <RowGroup id="email" title={tr('Email')}>
+      <RowGroup title={tr('Email')}>
         <Row id="email-address" stacked label={tr('Email notifications')} help={tr('Email is not set up on this server. An admin can choose an email account for readers in Admin → Settings → Notifications.')} />
       </RowGroup>
     );
   }
   const changed = address.trim() !== (d.address ?? '');
   return (
-    <RowGroup id="email" title={tr('Email')}>
+    <RowGroup title={tr('Email')}>
       <Row id="email-address" stacked label={tr('Your email address')}
         help={d.verified ? tr('Confirmed. New chapters of the series you subscribe to, and answers to your requests, are emailed here.') : tr('We send a 6-digit code to confirm it is yours.')}>
         <div className="flex flex-wrap gap-2">
@@ -358,7 +358,7 @@ function EmailSection() {
           on={d.on} onChange={async (on) => { await api('/api/me/email/on', { method: 'PUT', json: { on } }); await qc.invalidateQueries({ queryKey: ['me-email'] }); }} />
       )}
       {d.verified && emailError && (
-        <Row id="email-error" stacked label={tr('The last email could not be sent')}
+        <Row stacked label={tr('The last email could not be sent')}
           help={tr('{when}: {why} Send a test to try again, or ask the admin to check the email account.', { when: new Date(emailError.at).toLocaleString(), why: emailError.message })} keepHelp />
       )}
     </RowGroup>

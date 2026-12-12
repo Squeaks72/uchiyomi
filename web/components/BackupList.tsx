@@ -9,6 +9,10 @@ import { api } from '@/lib/api';
 import { bytes, relativeTime } from '@/lib/format';
 import { t as tr } from '@/lib/i18n';
 
+/** The restore's shell commands: shown as the code they are, never translated. */
+const RESTORE_DB = 'gunzip -c db.sql.gz | psql "$DATABASE_URL"';
+const RESTORE_CONFIG = 'tar -xzf config.tar.gz -C "$CONFIG_DIR"';
+
 interface BackupRun { name: string; at: string; bytes: number | null; files: Array<{ name: string; bytes: number | null }> }
 
 export function ServerBackups() {
@@ -60,10 +64,10 @@ export function ServerBackups() {
           <ol className="list-decimal space-y-1 ps-5">
             <li>{tr('Stop the Uchiyomi container (keep the database running).')}</li>
             <li>{tr('Load the database dump; it replaces the tables that are there:')}
-              <pre dir="ltr" className="mt-1 overflow-x-auto rounded-lg bg-ink-950/70 p-2 font-mono text-xs text-fog-300">gunzip -c db.sql.gz | psql "$DATABASE_URL"</pre>
+              <pre dir="ltr" className="mt-1 overflow-x-auto rounded-lg bg-ink-950/70 p-2 font-mono text-xs text-fog-300">{RESTORE_DB}</pre>
             </li>
             <li>{tr('Unpack the config archive over the config folder:')}
-              <pre dir="ltr" className="mt-1 overflow-x-auto rounded-lg bg-ink-950/70 p-2 font-mono text-xs text-fog-300">tar -xzf config.tar.gz -C "$CONFIG_DIR"</pre>
+              <pre dir="ltr" className="mt-1 overflow-x-auto rounded-lg bg-ink-950/70 p-2 font-mono text-xs text-fog-300">{RESTORE_CONFIG}</pre>
             </li>
             <li>{tr('Start Uchiyomi again.')}</li>
           </ol>

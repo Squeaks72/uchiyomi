@@ -24,6 +24,7 @@ function load(path:string,modules:Record<string,any>){
 const ui=load('components/ui.tsx',{
   react:hooks,'react/jsx-runtime':jsxRuntime,'react-dom':ReactDOM,
   '@/lib/art':{},'@/lib/effects':{},'@/lib/coverBust':{},'@/lib/layers':{},'@/lib/i18n':{t:(value:string)=>value},
+  'framer-motion':{useReducedMotion:()=>false},'@/lib/touch':{coarsePointer:()=>false},
 });
 const switcher=load('components/ProfileSwitcher.tsx',{
   react:hooks,'react/jsx-runtime':jsxRuntime,'next/navigation':{useRouter:()=>({push(){}})},
@@ -33,7 +34,7 @@ const switcher=load('components/ProfileSwitcher.tsx',{
 const menu=load('components/ProfileMenu.tsx',{
   react:hooks,'react/jsx-runtime':jsxRuntime,'next/navigation':{},'@tanstack/react-query':{},'@/lib/auth':{useAuth:()=>auth},
   '@/lib/i18n':{t:(value:string)=>value},'@/lib/incognito':{},'@/lib/adult':{},'@/lib/desktop':{},'@/lib/destinations':{},'@/lib/consoleOnScreen':{},
-  '@/lib/useReduceEffects':{},'./Avatar':{Avatar:()=>null},'./ProfileSwitcher':switcher,'./IncognitoBanner':{},'./AdultToggle':{},'./settings':{},'./Switch':{},'./ui':{...ui,useRtl:()=>false},
+  '@/lib/useReduceEffects':{},'@/lib/blurPref':{useBlurAdult:()=>[false,()=>{}]},'./Avatar':{Avatar:()=>null},'./ProfileSwitcher':switcher,'./IncognitoBanner':{},'./AdultToggle':{},'./settings':{},'./Switch':{},'./ui':{...ui,useRtl:()=>false},
 });
 function portalOf(element:any){
   assert.equal(element.type,switcher.ProfileSwitcher,'caller retains the same switch component');

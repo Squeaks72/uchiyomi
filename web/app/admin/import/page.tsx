@@ -142,7 +142,7 @@ function TrackerIntake({ starting, onStart, canStart }: {
               </label>
             ))}
             <button type="button" onClick={() => sel && onStart(sel.provider, chosen)} disabled={starting || !canStart || !sel || !chosen.length}
-              className="btn-ghost ms-auto px-3 py-1 text-xs disabled:opacity-50">
+              className="btn-ghost ms-auto px-3 py-1 pointer-coarse:py-2.5 text-xs disabled:opacity-50">
               {starting ? tr('Starting…') : tr('Load list')}
             </button>
           </div>
@@ -593,7 +593,7 @@ function ImportWizardInner() {
       // again, and the box re-reads the trackers so its chips agree with what the server just said.
       let body: any = {};
       try { body = JSON.parse(e?.body || '{}'); } catch { /* not JSON */ }
-      if (body.error === 'tracker_rejected') toast(tr('The tracker rejected the saved token — reconnect it under Profile'), 'error');
+      if (body.error === 'tracker_rejected') toast(tr('Your tracker rejected the saved login. Reconnect it under Profile.'), 'error');
       else if(body.error==='private_backend_unsupported') toast(tr('Private entries need the built-in library backend. Nothing was imported.'),'error');
       else if (body.error === 'tracker_unavailable') toast(tr('Could not read your list right now'), 'error');
       else if (body.error === 'not_connected') { qc.invalidateQueries({ queryKey: ['trackers'] }); toast(NOT_CONNECTED(), 'info'); }

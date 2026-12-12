@@ -304,6 +304,8 @@ const NOT_TEXT: { file: string; text: string; why: string }[] = [
   { file: 'components/Brand.tsx', text: 'uchiyomi', why: 'the wordmark' },
   { file: 'app/admin/page.tsx', text: 'Uchiyomi', why: 'the product name before its version at the foot of the admin menu' },
   { file: 'components/RatingsPanel.tsx', text: 'AniList', why: 'the service\'s name over its own score on the series page (v0.60.0), as every language writes it' },
+  { file: 'components/AnilistLink.tsx', text: 'AniList', why: 'the service\'s name before the linked entry\'s number (AniList #132029) in Edit details, as every language writes it' },
+  { file: 'components/LightNovels.tsx', text: 'AniList', why: 'the service\'s name on the link to a novel\'s AniList entry, as every language writes it' },
 ];
 
 /** Literals a `{…}` child shows that are not words to translate, with where and why. */
