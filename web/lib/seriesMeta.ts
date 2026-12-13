@@ -46,9 +46,9 @@ export function seedMeta(series: Series): SeriesMeta {
     summary: m?.summary || series.booksMetadata?.summary || '',
     author: o?.author ?? m?.author ?? '',
     status: o?.status ?? m?.status ?? '',
-    // A minimum age. Age caps on member accounts compare against it, and an unrated series stays visible to
-    // everyone -- so setting one opts a title IN to being filtered, never the rest of the library out.
-    ageRating: o?.ageRating != null ? String(o.ageRating) : m?.ageRating != null ? String(m.ageRating) : '',
+    // The Content rating (fork, 2026-12-13): the override ONLY. It decides 18+ filing both ways (bff lib/libraryFiling.ts),
+    // so seeding it from the files' rating would turn every save -- of a title, a summary -- into a rating the admin never chose.
+    ageRating: o?.ageRating != null ? String(o.ageRating) : '',
     genres: o?.genres ?? m?.genres ?? [],
     adultExempt: o?.adultExempt === true,
     readingDirection: o?.readingDirection ?? '',

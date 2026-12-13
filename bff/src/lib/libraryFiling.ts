@@ -26,23 +26,31 @@ export interface FilingFacts {
   id: string; title: string; libraryId: string; libraryKind: string | null; libraryAge: number | null; pinned: boolean;
   type: string | null; typeFrom: string | null; typeOverride: string | null; ageRating: number | null;
   genres: string[] | null; sourceId: string | null;
-  /** The admin marked it not adult (series_overrides.adult_exempt): its genres and source do not make it 18+; an 18 rating still does. */
-  exempt?: boolean | null;
+  /** The admin's Content rating (series_overrides.age_rating, series editor): 18 is 18+, anything lower is All ages -- either way it
+   *  beats the genres and the source. null is Automatic. */
+  ageOverride?: number | null;
 }
 
 /** Which kind of library this series should move to, or null to leave it. Pure; exported for its test. */
-export function refileKind(f: FilingFacts, adultGenres: readonly string[], adultSources: readonly string[]): { kind: LibraryKind; why: 'adult' | 'type' } | null {
+export function refileKind(f: FilingFacts, adultGenres: readonly string[], adultSources: readonly string[]): { kind: LibraryKind; why: 'adult' | 'type' | 'rating' } | null {
   const libAdult = (f.libraryAge ?? 0) >= 18;
-  const adult = f.exempt ? (f.ageRating ?? 0) >= 18
-    : isExplicitSeries({ genres: f.genres, ageRating: f.ageRating, sourceAdult: !!f.sourceId && adultSources.includes(f.sourceId.toLowerCase()) }, adultGenres);
+  const adult = adultOf(f, adultGenres, adultSources);
   const type = trustedType(f);
   if (adult && !libAdult) return { kind: kindForType(type, true) ?? 'manga_adult', why: 'adult' };
+  // Content rating "All ages" on a series in an adult library (not a genre library, which is chosen on purpose): back out.
+  if (f.ageOverride != null && f.ageOverride < 18 && libAdult && isAdultKind(f.libraryKind)) return { kind: kindForType(type, false) ?? 'manga', why: 'rating' };
   if (f.pinned || !type) return null;
   const managed = (LIBRARY_KINDS as readonly string[]).includes(f.libraryKind ?? '') || f.libraryKind === 'ignore';
   if (!managed) return null;
   const want = kindForType(type, adult || libAdult);
   if (!want || want === f.libraryKind) return null;
   return { kind: want, why: 'type' };
+}
+
+/** 18+ by the admin's Content rating when set, else by the rule in lib/libraryKind.ts. */
+function adultOf(f: FilingFacts, adultGenres: readonly string[], adultSources: readonly string[]): boolean {
+  if (f.ageOverride != null) return f.ageOverride >= 18;
+  return isExplicitSeries({ genres: f.genres, ageRating: f.ageRating, sourceAdult: !!f.sourceId && adultSources.includes(f.sourceId.toLowerCase()) }, adultGenres);
 }
 
 function trustedType(f: FilingFacts): KnownSeriesType | null {
@@ -55,11 +63,11 @@ function trustedType(f: FilingFacts): KnownSeriesType | null {
 const FACTS_SQL = `
   SELECT s.id, s.title, s.library_id AS "libraryId", l.kind AS "libraryKind", l.age_rating AS "libraryAge", s.library_pinned AS pinned,
          s.series_type AS type, s.series_type_from AS "typeFrom", o.series_type AS "typeOverride",
-         COALESCE(o.age_rating, s.age_rating) AS "ageRating", COALESCE(NULLIF(o.genres, '{}'), s.genres) AS genres, s.source_id AS "sourceId", o.adult_exempt AS exempt
+         s.age_rating AS "ageRating", o.age_rating AS "ageOverride", COALESCE(NULLIF(o.genres, '{}'), s.genres) AS genres, s.source_id AS "sourceId"
     FROM lib_series s JOIN libraries l ON l.id = s.library_id LEFT JOIN series_overrides o ON o.series_id = s.id
    WHERE s.merged_into IS NULL AND s.deleted_at IS NULL AND NOT s.is_private AND NOT l.managed_private`;
 
-export interface Refiled { id: string; title: string; from: string; to: string; why: 'adult' | 'type' }
+export interface Refiled { id: string; title: string; from: string; to: string; why: 'adult' | 'type' | 'rating' }
 
 /** Re-file every shared series (or these), as above. `dryRun` reports what would move and moves nothing. */
 export async function refileSeries(o: { ids?: string[]; dryRun?: boolean } = {}): Promise<{ moved: Refiled[]; stuck: Refiled[] }> {
@@ -116,9 +124,7 @@ export function refileSoon(id: string): void {
 async function adultAmong(where: string, params: unknown[]): Promise<{ id: string; title: string }[]> {
   const rows = await q<FilingFacts>(`${FACTS_SQL} AND ${where}`, params);
   const lists = await adultFilter().catch(() => ({ genres: [] as string[], sources: [] as string[] }));
-  return rows.filter((f) => f.exempt ? (f.ageRating ?? 0) >= 18
-    : isExplicitSeries({ genres: f.genres, ageRating: f.ageRating, sourceAdult: !!f.sourceId && lists.sources.includes(f.sourceId.toLowerCase()) }, lists.genres))
-    .map((f) => ({ id: f.id, title: f.title }));
+  return rows.filter((f) => adultOf(f, lists.genres, lists.sources)).map((f) => ({ id: f.id, title: f.title }));
 }
 
 /** The 18+ series a library holds: it may not drop below 18 while it holds any. */

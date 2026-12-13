@@ -507,11 +507,16 @@ function ReadingPane({ id, series, meta, save, onSaved }: {
       {/* What kind of comic it is: the notice-chapter switches in Admin → Settings go by it (bff lib/noticeChapters.ts). */}
       <ChoiceRow narrow label={tr('Series type')} value={meta.seriesType}
         help={<>
-          {tr('Sets what the notice-chapter switches in Settings use. Automatic checks the genres, then the source, then AniList.')}
+          {tr('Decides which library it is filed in (unless you placed it by hand) and what the notice-chapter switches use. Automatic checks the genres, then the source, then AniList.')}
           <span data-auto-type className="mt-0.5 block text-fog-400">{autoTypeLabel(series.detectedType)}</span>
         </>}
         options={[{ value: '', label: tr('Automatic') }, ...SERIES_TYPES.filter((v) => v !== 'unknown').map((v) => ({ value: v as string, label: tr(seriesTypeKey(v)) }))]}
         onPick={(seriesType) => save({ seriesType })} />
+      {/* 18+ filing (bff lib/libraryFiling.ts): an 18+ series is only ever filed in an 18+ library. This beats the genres both ways. */}
+      <ChoiceRow narrow label={tr('Content rating')} value={meta.ageRating === '' ? '' : Number(meta.ageRating) >= 18 ? '18' : '0'}
+        help={tr('18+ series are only filed in 18+ libraries. Automatic decides from the genres and source; pick All ages when a tag like “Adult” is wrong.')}
+        options={[{ value: '', label: tr('Automatic') }, { value: '18', label: tr('18+') }, { value: '0', label: tr('All ages') }]}
+        onPick={(ageRating) => save({ ageRating })} />
       <LanguageRow id={id} series={series} onSaved={onSaved} />
       <AnilistLinkRow id={id} />
       {/* The series page draws a light novel only when BookOrbit holds one; the rest of what is known lives here. */}

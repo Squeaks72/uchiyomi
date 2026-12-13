@@ -162,7 +162,9 @@ test('the fields seed from the override where one exists, exactly as the dialog 
   assert.equal(over.ageRating, '13', 'a rating override is not what the field shows');
   assert.equal(over.adultExempt, true, '"Always show" is not seeded from the override');
   assert.equal(over.readingDirection, '', 'the detected direction is seeded as if an admin had chosen it');
-  assert.equal(seedMeta(series({ metadata: { title: 'Walk Tale', ageRating: 15 } })).ageRating, '15', 'a scanned rating with no override is not shown');
+  // The Content rating is the override alone (2026-12-13): it decides 18+ filing both ways, so a scanned rating must not be
+  // seeded and then saved back as one the admin chose with the next title edit.
+  assert.equal(seedMeta(series({ metadata: { title: 'Walk Tale', ageRating: 15 } })).ageRating, '', 'a scanned rating is not seeded as a choice');
   // A retitle sends the seeded object: the override author kept, the detected direction NOT made an override.
   assert.deepEqual(metaBody({ ...over, title: 'Renamed' }), {
     title: 'Renamed', summary: 'A tale.', author: 'Hand Author', status: 'Ongoing', genres: [], ageRating: 13, adultExempt: true, readingDirection: null, seriesType: null,

@@ -48,7 +48,7 @@ test('kinds by type: manhwa/manhua/webtoon are webtoon kinds, comics their own, 
 test('the re-file decision', async () => {
   const { refileKind } = await import('../src/lib/libraryFiling');
   const f = (o: any) => ({ id: 's', title: 't', libraryId: 'l', libraryKind: 'manga', libraryAge: null, pinned: false, type: null, typeFrom: null,
-    typeOverride: null, ageRating: null, genres: [], sourceId: 'src', exempt: false, ...o });
+    typeOverride: null, ageRating: null, ageOverride: null, genres: [], sourceId: 'src', ...o });
   assert.deepEqual(refileKind(f({ type: 'manhwa', typeFrom: 'genre' }), ADULT_LIST, []), { kind: 'webtoon', why: 'type' });
   assert.equal(refileKind(f({ type: 'manhwa', typeFrom: 'genre', pinned: true }), ADULT_LIST, []), null, 'pinned stays');
   assert.equal(refileKind(f({ type: 'webtoon', typeFrom: 'webtoon' }), ADULT_LIST, []), null, 'page shape alone is not trusted');
@@ -56,7 +56,10 @@ test('the re-file decision', async () => {
   assert.deepEqual(refileKind(f({ type: 'comic', typeFrom: 'genre', sourceId: 'comics', libraryKind: 'ignore' }), ADULT_LIST, []), { kind: 'comic', why: 'type' });
   assert.deepEqual(refileKind(f({ typeOverride: 'manhua' }), ADULT_LIST, []), { kind: 'webtoon', why: 'type' }, "the admin's type");
   assert.deepEqual(refileKind(f({ genres: ['Hentai'], pinned: true }), ADULT_LIST, []), { kind: 'manga_adult', why: 'adult' }, '18+ beats a pin');
-  assert.equal(refileKind(f({ genres: ['Hentai'], exempt: true }), ADULT_LIST, []), null, 'marked not adult');
+  assert.equal(refileKind(f({ genres: ['Adult'], ageOverride: 0, type: 'manga', typeFrom: 'genre' }), ADULT_LIST, []), null, 'Content rating All ages beats an Adult tag');
+  assert.deepEqual(refileKind(f({ genres: ['Action'], ageOverride: 18, pinned: true }), ADULT_LIST, []), { kind: 'manga_adult', why: 'adult' }, 'Content rating 18+');
+  assert.deepEqual(refileKind(f({ genres: ['Adult'], ageOverride: 0, libraryKind: 'manga_adult', libraryAge: 18 }), ADULT_LIST, []), { kind: 'manga', why: 'rating' }, 'All ages leaves hentai');
+  assert.equal(refileKind(f({ genres: ['Adult'], ageOverride: 0, libraryKind: 'genre', libraryAge: 18 }), ADULT_LIST, []), null, 'but not a genre library');
   assert.equal(refileKind(f({ genres: ['Mature'], type: 'manga', typeFrom: 'anilist' }), ADULT_LIST, []), null, 'Berserk stays in manga');
   // A series in an 18+ library stays 18+ on a type alone: to the other adult kind, never out to an all-ages one.
   assert.deepEqual(refileKind(f({ libraryKind: 'manga_adult', libraryAge: 18, type: 'manhwa', typeFrom: 'genre' }), ADULT_LIST, []), { kind: 'webtoon_adult', why: 'type' });
