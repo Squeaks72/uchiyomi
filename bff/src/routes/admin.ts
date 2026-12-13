@@ -1,4 +1,5 @@
 import { fileSeriesInLibrary, filingLibrary, type FilingSeries } from '../lib/libraryMove';
+import { adultSeriesIn, refileSeries, refileSoon } from '../lib/libraryFiling';
 import { claimPrivateContentChange, type PrivacyLease } from '../lib/privateFence';
 import { privateAdminContentGuard, privateAdminResponse, releasePrivateAdminRead } from '../lib/privateAdmin';
 import { hash } from '@node-rs/argon2';
@@ -2848,6 +2849,8 @@ export default async function adminRoutes(app: FastifyInstance) {
       );
     });
     await logAudit('series.meta_override', { userId: userIdOf(req), detail: { id }, req });
+    // A new type, rating or genres can mean another library (lib/libraryFiling.ts); an 18+ rating always does.
+    refileSoon(id);
     // The release radar keeps whether a series has ended (lib/releaseRadar.ts). A status set here otherwise reached it
     // only at the next listing refresh -- up to three days for a quiet series under smart checks -- and a series just
     // marked Completed went on promising "Next chapter ~Friday". Reintroduce by dropping this: "marking a series
@@ -3435,6 +3438,7 @@ export default async function adminRoutes(app: FastifyInstance) {
       applied++;
     }
     await logAudit('series.genres_bulk', { userId: userIdOf(req), detail: { n: rows.length, add: b.data.add, remove: b.data.remove }, req });
+    if (applied) void refileSeries({ ids: rows.map((r) => r.id) }).catch(() => {});
     return { applied, skipped: b.data.seriesIds.length - rows.length };
   });
 
@@ -3633,7 +3637,7 @@ export default async function adminRoutes(app: FastifyInstance) {
       anilistLookup: z.boolean().optional(),
       // Whether the library view starts with it selected.
       defaultVisible: z.boolean().optional(),
-      kind: z.enum(['manga', 'manga_adult', 'webtoon', 'webtoon_adult', 'genre', 'ignore']).nullable().optional(),
+      kind: z.enum(['manga', 'manga_adult', 'webtoon', 'webtoon_adult', 'comic', 'genre', 'ignore']).nullable().optional(),
       // kind 'genre': the genres that send a series here (case-blind). Ignored for every other kind.
       autoGenres: z.array(z.string().trim().min(1).max(60)).max(30).nullable().optional(),
       // Reading defaults for its series (lib/libraryReader.ts). null clears them.
@@ -3686,7 +3690,7 @@ export default async function adminRoutes(app: FastifyInstance) {
       // Whether the library view starts with it selected.
       defaultVisible: z.boolean().optional(),
       // What it is for (lib/libraryKind.ts): where an Automatic add files a series of that kind. null clears it.
-      kind: z.enum(['manga', 'manga_adult', 'webtoon', 'webtoon_adult', 'genre', 'ignore']).nullable().optional(),
+      kind: z.enum(['manga', 'manga_adult', 'webtoon', 'webtoon_adult', 'comic', 'genre', 'ignore']).nullable().optional(),
       // kind 'genre': the genres that send a series here (case-blind). Ignored for every other kind.
       autoGenres: z.array(z.string().trim().min(1).max(60)).max(30).nullable().optional(),
       // Reading defaults for its series (lib/libraryReader.ts). null clears them.
@@ -3702,6 +3706,12 @@ export default async function adminRoutes(app: FastifyInstance) {
     const paths = raw && await storedFolders(raw);
     if (raw && !paths) return reply.code(400).send({ error: 'bad_path', message: 'Use a folder path relative to your library root.' });
     if (!(await one('SELECT 1 FROM libraries WHERE id = $1', [id]))) return reply.code(404).send({ error: 'not_found' });
+    // 18+ (lib/libraryKind.ts): a library holding 18+ series cannot stop being 18+ -- they would be in an all-ages library.
+    if (b.data.ageRating !== undefined && (b.data.ageRating ?? 0) < 18) {
+      const held = await adultSeriesIn(id);
+      if (held.length) return reply.code(409).send({ error: 'adult_library', message:
+        `This library holds ${held.length} 18+ series (${held.slice(0, 3).map((h) => h.title).join(', ')}${held.length > 3 ? '…' : ''}). Move them to an 18+ library first.` });
+    }
 
     let moved = 0;
     if (paths) {
@@ -5090,7 +5100,9 @@ export default async function adminRoutes(app: FastifyInstance) {
           const m = await findBestMatch(title);
           if (!m) { job.notFound++; job.details.push({ title, status: 'not_found' }); }
           else {
-            const r = await addSeriesFromSource({ source: m.source, sourceId: m.sourceId, autoUpdate: b.data.autoUpdate, chapterCount: b.data.chapterCount, chapterFrom: b.data.chapterFrom,scope,userId:ownerUserId });
+            const r = await addSeriesFromSource({ source: m.source, sourceId: m.sourceId, autoUpdate: b.data.autoUpdate, chapterCount: b.data.chapterCount, chapterFrom: b.data.chapterFrom,scope,userId:ownerUserId,
+              // No library picked: Automatic files each title by its kind (lib/libraryKind.ts), as the add dialog does.
+              preserveSharedDestination: !b.data.libraryId });
             if (r.ok && (r.chapters ?? 0) > 0) { job.added++; job.details.push({ title, status: 'added', source: m.source }); }
             else if (r.ok) { job.already++; job.details.push({ title, status: 'already', source: m.source }); }
             else { job.failed++; job.details.push({ title, status: r.error || 'failed', source: m.source }); }
@@ -5747,7 +5759,9 @@ export default async function adminRoutes(app: FastifyInstance) {
               await q('UPDATE import_batches SET failed=failed+1,updated_at=now() WHERE id=$1',[id]);
               continue;
             }
-            const r = await addSeriesFromSource({ source: row.match_source, sourceId: row.match_source_id, autoUpdate: b.data.autoUpdate, chapterFrom: 'none', scope:targetScope, userId:owner });
+            const r = await addSeriesFromSource({ source: row.match_source, sourceId: row.match_source_id, autoUpdate: b.data.autoUpdate, chapterFrom: 'none', scope:targetScope, userId:owner,
+              // The default library (no library picked): Automatic files each title by its kind (lib/libraryKind.ts).
+              preserveSharedDestination: targetScope.visibility === 'shared' && (!targetScope.libraryId || targetScope.libraryId === 'lib') });
             // `nothing: true` is the 'none' path's own signal for "a fresh row was created" (routes/sources.ts)
             // -- `chapters` is always 0 under chapterFrom:'none', so the old `chapters > 0` test that told a
             // fresh add from an existing one would have called EVERY add here "already", including the first.

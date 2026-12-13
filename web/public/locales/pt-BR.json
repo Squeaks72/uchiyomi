@@ -2,7 +2,7 @@
   "_meta": {
     "language": "pt-BR",
     "note": "Machine-assisted translation, reviewed for tone but not by a native speaker. Corrections are very welcome: edit this file and open a pull request. Keys are the English source strings, so a missing entry falls back to English.",
-    "strings": 6742
+    "strings": 6744
   },
   "1 check found something": "1 verificação encontrou algo",
   "1 member": "1 membro",
@@ -6745,5 +6745,7 @@
   "Check series matches online": "Check series matches online",
   "Cloudflare helper: nothing to reset": "Cloudflare helper: nothing to reset",
   "1 empty folder removed": "1 empty folder removed",
-  "{n} empty folders removed": "{n} empty folders removed"
+  "{n} empty folders removed": "{n} empty folders removed",
+  "Western comics": "Western comics",
+  "Used when adding with “Automatic”: a series goes to the first library that fits, 18+ libraries first, then genres, then its kind. When its kind becomes known later, it moves here unless you placed it by hand. 18+ series only ever go to libraries rated 18.": "Used when adding with “Automatic”: a series goes to the first library that fits, 18+ libraries first, then genres, then its kind. When its kind becomes known later, it moves here unless you placed it by hand. 18+ series only ever go to libraries rated 18."
 }

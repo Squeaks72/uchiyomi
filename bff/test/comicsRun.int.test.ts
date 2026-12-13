@@ -83,8 +83,9 @@ after(async () => {
 /** addComicRun reads the issue list in the background; wait for it. */
 async function issuesRead(id: string): Promise<void> {
   for (let k = 0; k < 100; k++) {
-    const r = await one(`SELECT refreshed_at FROM comic_series WHERE series_id = $1`, [id]);
-    if (r?.refreshed_at) return;
+    // meta_at is stamped last of the read (refreshRun -> fillRunMeta), after the listing; refreshed_at comes before both.
+    const r = await one(`SELECT meta_at FROM comic_series WHERE series_id = $1`, [id]);
+    if (r?.meta_at) return;
     await new Promise((res) => setTimeout(res, 50));
   }
   throw new Error('the issue list was never read');

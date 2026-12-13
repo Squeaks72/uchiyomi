@@ -1310,7 +1310,7 @@ interface LibraryRow {
   paths?: string[];
   age_rating: number | null;
   /** What it is for: where an Automatic add files a series of that kind (bff lib/libraryKind.ts). Null: any. */
-  kind?: 'manga' | 'manga_adult' | 'webtoon' | 'webtoon_adult' | 'genre' | 'ignore' | null;
+  kind?: 'manga' | 'manga_adult' | 'webtoon' | 'webtoon_adult' | 'comic' | 'genre' | 'ignore' | null;
   /** kind 'genre': the genres that send an Automatic add here. */
   auto_genres?: string[] | null;
   /** Automatic, implicit title/id lookups may contact AniList for series currently filed here. */
@@ -1699,8 +1699,9 @@ function LibraryDialog({ editing, start, libs, onClose, onSaved }: {
           </>
         )}
 
-        {/* Automatic adding (2026-11-18, bff lib/libraryKind.ts): only where the add dialog's "Automatic" files a new series. A series added
-            by naming a library, or already here, is never moved by it. */}
+        {/* Automatic adding (2026-11-18, bff lib/libraryKind.ts): where the add dialog's "Automatic" (and an import with no library picked)
+            files a new series. A series nobody pinned is re-filed when its type becomes known (bff lib/libraryFiling.ts); one added by
+            naming a library, or moved by hand, stays -- except that an 18+ series never stays in a library that is not 18+. */}
         <label htmlFor="library-kind" className="mb-1 mt-3 block text-xs font-semibold uppercase tracking-wider text-fog-500">{tr('When adding with “Automatic”')}</label>
         <select id="library-kind" aria-describedby="library-kind-help" value={kind} onChange={(e) => setKind(e.target.value)} className="field" data-library-kind>
           <option value="">{tr('Any series (when no other library fits)')}</option>
@@ -1708,6 +1709,7 @@ function LibraryDialog({ editing, start, libs, onClose, onSaved }: {
           <option value="manga_adult">{tr('Manga (adult)')}</option>
           <option value="webtoon">{tr('Manhwa / manhua')}</option>
           <option value="webtoon_adult">{tr('Manhwa / manhua (adult)')}</option>
+          <option value="comic">{tr('Western comics')}</option>
           <option value="genre">{tr('Series with these genres…')}</option>
           <option value="ignore">{tr('Never add here automatically')}</option>
         </select>
@@ -1718,7 +1720,7 @@ function LibraryDialog({ editing, start, libs, onClose, onSaved }: {
         <p id="library-kind-help" className="mt-1 text-xs text-fog-600">
           {kind === 'genre' ? tr('A series with any of these genres goes here, unless it is adult: adult series go to the adult libraries first. Separate genres with commas.')
             : kind === 'ignore' ? tr('Automatic never puts a series here. You can still pick this library by name when adding.')
-            : tr('Only used when adding a series with “Automatic”: it goes to the first library that fits, adult libraries first, then genres, then manga or manhwa/manhua.')}
+            : tr('Used when adding with “Automatic”: a series goes to the first library that fits, 18+ libraries first, then genres, then its kind. When its kind becomes known later, it moves here unless you placed it by hand. 18+ series only ever go to libraries rated 18.')}
         </p>
 
         <label htmlFor="library-age" className="mb-1 mt-3 block text-xs font-semibold uppercase tracking-wider text-fog-500">{tr('Age rating')}</label>

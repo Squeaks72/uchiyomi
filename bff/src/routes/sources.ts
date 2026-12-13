@@ -1,4 +1,4 @@
-import { automaticLibraryFor, automaticMayUse, automaticFallback } from '../lib/libraryKind';
+import { automaticLibraryFor, automaticMayUse, automaticFallback, isExplicitSeries, libraryAllowsAdult, adultLibraryFor, kindOfSeries } from '../lib/libraryKind';
 import { COMICS_SOURCE } from '../lib/comics/source';
 import { addComicRun, wantNumbers } from '../lib/comics';
 import { resultJudge, tameResults } from '../lib/adultResults';
@@ -1522,7 +1522,9 @@ export async function addSeriesFromSource(opts: {
   // Western comics (fork): a run from the Comics source is followed, not downloaded chapter by chapter -- its issues
   // come from release sites through the comics engine (lib/comics addComicRun), in this add's own scope.
   if (source === COMICS_SOURCE) {
-    return addComicRun({ sourceId: sourceId!, scope: opts.scope, chapterCount, chapterFrom, autoUpdate });
+    // Automatic (no library named): the Comics library (lib/libraryKind.ts kind 'comic'), else the add's own guess.
+    const automatic = !opts.scope || (opts.scope.visibility === 'shared' && !!opts.preserveSharedDestination);
+    return addComicRun({ sourceId: sourceId!, scope: automatic ? undefined : opts.scope, chapterCount, chapterFrom, autoUpdate });
   }
 
   // The only network work left inline. It decides what to TELL the caller -- does it exist, is it a
@@ -1573,6 +1575,33 @@ export async function addSeriesFromSource(opts: {
     if (!target && scope.libraryId && !(await automaticMayUse(scope.libraryId))) target = await automaticFallback();
     if (target && target !== scope.libraryId) scope = await resolveAddScope(viewer, { visibility: 'shared', libraryId: target }).catch(() => scope);
   }
+  // 18+ (Tim, 2026-12-12; lib/libraryKind.ts): an explicit series is never filed in a library that is not 18+. An Automatic add
+  // (or one that named no library) goes to the 18+ library for its kind instead; an add that NAMED the library is refused.
+  // Reintroduce by dropping this: "an 18+ title is never filed in an all-ages library" in libraryFiling.int.test.ts.
+  if (scope.visibility === 'shared' && scope.libraryId) {
+    const lists = await adultFilter().catch(() => ({ genres: [] as string[], sources: [] as string[] }));
+    const sourceAdult = lists.sources.includes(String(src.id).toLowerCase());
+    if (isExplicitSeries({ genres: series?.genres, contentRating: series?.contentRating, sourceAdult }, lists.genres)
+        && !(await libraryAllowsAdult(scope.libraryId))) {
+      const named = !!opts.scope && !opts.preserveSharedDestination;
+      const adultLib = named ? null : await adultLibraryFor(await kindOfSeries(series, { lang: series?.originalLanguage ?? null, sourceAdult }));
+      if (!adultLib) {
+        const lib = await one<{ name: string }>('SELECT name FROM libraries WHERE id = $1', [scope.libraryId]).catch(() => null);
+        return { ok: false, status: 409, error: 'adult_library',
+          message: named
+            ? `"${title}" is 18+, and "${lib?.name ?? 'that library'}" is not an 18+ library. Choose an 18+ library (Automatic picks one).`
+            : `"${title}" is 18+ and there is no 18+ library to file it in. Set a library's age rating to 18 under Admin → Libraries.` };
+      }
+      scope = opts.userId
+        ? await resolveAddScope(await viewCtxFor(opts.userId), { visibility: 'shared', libraryId: adultLib }).catch(() => scope)
+        : { key: `shared:${adultLib}`, libraryId: adultLib, ownerUserId: null, visibility: 'shared',
+            folderPrefix: (await one<{ path: string }>('SELECT path FROM libraries WHERE id = $1', [adultLib]))?.path ?? '' };
+      if (scope.libraryId !== adultLib) return { ok: false, status: 409, error: 'adult_library', message: `"${title}" is 18+ and could not be filed in an 18+ library.` };
+    }
+  }
+  // A library the add NAMED is the admin's choice: the row is pinned there, so the re-file (lib/libraryFiling.ts) never moves it
+  // on a type alone -- only the 18+ rule does.
+  const pinNamed = scope.visibility === 'shared' && !!opts.scope && !opts.preserveSharedDestination;
   const scoped = <T>(sql: string, values: unknown[] = [], alias = 's') => {
     const params = new Params();
     values.forEach(value => params.add(value));
@@ -1838,8 +1867,8 @@ export async function addSeriesFromSource(opts: {
       : scope.libraryId;
     const { id } = (await q<{ id: string }>(
       `INSERT INTO lib_series (id, source, title, summary, author, status, genres, web, folder, books_count, library_id, scanned_at,
-                               auto_update, source_id, source_series_id, chapter_floor, source_checked_at, source_chapters, source_missing, lang, age_rating, owner_user_id, is_private)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,0,$10,now(),$11,$12,$13,$14,now(),$15,0,$16,$17,$18,$19)
+                               auto_update, source_id, source_series_id, chapter_floor, source_checked_at, source_chapters, source_missing, lang, age_rating, owner_user_id, is_private, library_pinned)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,0,$10,now(),$11,$12,$13,$14,now(),$15,0,$16,$17,$18,$19,$20)
        ON CONFLICT (library_id, folder) DO UPDATE SET
          auto_update = EXCLUDED.auto_update, source_id = EXCLUDED.source_id, source_series_id = EXCLUDED.source_series_id,
          chapter_floor = EXCLUDED.chapter_floor, scanned_at = now(), deleted_at = NULL,
@@ -1847,7 +1876,7 @@ export async function addSeriesFromSource(opts: {
          lang = COALESCE(lib_series.lang, EXCLUDED.lang), age_rating = GREATEST(lib_series.age_rating, EXCLUDED.age_rating)
        RETURNING id`,
       [newSeriesId(), src.name, title, meta.summary || null, meta.author ?? null, meta.status ?? null, meta.genres ?? [], meta.url ?? null,
-       folder, libraryId, autoUpdate !== false, source, sourceId, floor, chosen.length, stateLang, addedAgeRating, scope.ownerUserId, scope.visibility === 'private'],
+       folder, libraryId, autoUpdate !== false, source, sourceId, floor, chosen.length, stateLang, addedAgeRating, scope.ownerUserId, scope.visibility === 'private', pinNamed && !existing],
     ))[0];
     const linked = await linkHere(id);
     await stampAddNumbering({ id }, source!, numbered.decision).catch((e) => console.warn(`[add] ${folder}: numbering not recorded: ${(e as Error)?.message || e}`));
@@ -2010,12 +2039,12 @@ export async function addSeriesFromSource(opts: {
   if (!existing) {
     mintedId = (await q<{ id: string }>(
       `INSERT INTO lib_series (id, source, title, summary, author, status, genres, web, folder, books_count, library_id, scanned_at,
-                               auto_update, source_id, source_series_id, chapter_floor, lang, age_rating, owner_user_id, is_private)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,0,$10,now(),$11,$12,$13,$14,$15,$16,$17,$18)
+                               auto_update, source_id, source_series_id, chapter_floor, lang, age_rating, owner_user_id, is_private, library_pinned)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,0,$10,now(),$11,$12,$13,$14,$15,$16,$17,$18,$19)
        ON CONFLICT (library_id, folder) DO NOTHING
        RETURNING id`,
       [newSeriesId(), src.name, title, meta.summary || null, meta.author ?? null, meta.status ?? null, meta.genres ?? [], meta.url ?? null,
-       folder, scope.libraryId, autoUpdate !== false, source, sourceId, floor, stateLang, addedAgeRating, scope.ownerUserId, scope.visibility === 'private'],
+       folder, scope.libraryId, autoUpdate !== false, source, sourceId, floor, stateLang, addedAgeRating, scope.ownerUserId, scope.visibility === 'private', pinNamed],
     ).catch(() => []))[0]?.id;
     if (mintedId && series?.coverUrl) {
       await q(`INSERT INTO series_art (series_id, cover, checked_at) VALUES ($1, $2, NULL)
@@ -2053,8 +2082,8 @@ export async function addSeriesFromSource(opts: {
       : scope.libraryId;
     const { id } = (await q<{ id: string }>(
       `INSERT INTO lib_series (id, source, title, summary, author, status, genres, web, folder, books_count, library_id, scanned_at,
-                               auto_update, source_id, source_series_id, chapter_floor, source_checked_at, source_chapters, source_missing, lang, age_rating, owner_user_id, is_private)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,0,$10,now(),$11,$12,$13,$14,NULL,$15,$16,$17,$18,$19,$20)
+                               auto_update, source_id, source_series_id, chapter_floor, source_checked_at, source_chapters, source_missing, lang, age_rating, owner_user_id, is_private, library_pinned)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,0,$10,now(),$11,$12,$13,$14,NULL,$15,$16,$17,$18,$19,$20,$21)
        ON CONFLICT (library_id, folder) DO UPDATE SET
          auto_update = EXCLUDED.auto_update, source_id = EXCLUDED.source_id, source_series_id = EXCLUDED.source_series_id,
          chapter_floor = EXCLUDED.chapter_floor, scanned_at = now(), deleted_at = NULL,
@@ -2062,7 +2091,7 @@ export async function addSeriesFromSource(opts: {
          lang = COALESCE(lib_series.lang, EXCLUDED.lang), age_rating = GREATEST(lib_series.age_rating, EXCLUDED.age_rating)
        RETURNING id`,
       [newSeriesId(), src.name, title, meta.summary || null, meta.author ?? null, meta.status ?? null, meta.genres ?? [], meta.url ?? null,
-       folder, libraryId, autoUpdate !== false, source, sourceId, floor, chosen.length, toFetch.length, stateLang, addedAgeRating, scope.ownerUserId, scope.visibility === 'private'],
+       folder, libraryId, autoUpdate !== false, source, sourceId, floor, chosen.length, toFetch.length, stateLang, addedAgeRating, scope.ownerUserId, scope.visibility === 'private', pinNamed && !existing],
     ))[0];
     await linkHere(id);
     await stampAddNumbering({ id }, source!, numbered.decision).catch((e) => console.warn(`[add] ${folder}: numbering not recorded: ${(e as Error)?.message || e}`));

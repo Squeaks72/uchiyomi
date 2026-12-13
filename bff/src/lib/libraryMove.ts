@@ -5,6 +5,8 @@ import { libraryRows, libraryIdFor, withScansHeld } from './library';
 import { renameSeriesFolder, type FileOpRefusal } from './libraryAdmin';
 import { libraryChanged } from './discoverIdentity';
 import { syncSeriesPrivacy } from './trackers';
+import { libraryAllowsAdult } from './libraryKind';
+import { seriesIsAdult } from './libraryFiling';
 
 export interface FilingSeries {
   id: string; folder: string; library_id: string; is_private: boolean; owner_user_id: string | null;
@@ -19,6 +21,9 @@ export async function fileSeriesInLibrary(row: FilingSeries, target: FilingLibra
   if (row.is_private && row.owner_user_id !== userId || target?.managed_private && target.owner_user_id !== userId)
     return {ok:false,code:'not_found',reason:'That private library is unavailable.'};
   if (row.deleted_at || row.merged_into) return {ok:false,code:'admin_cleanup_required',reason:'Restore this series before filing it.'};
+  // 18+ (lib/libraryKind.ts): an 18+ series never goes to a shared library that is not 18+.
+  if (target && !target.managed_private && !(await libraryAllowsAdult(target.id)) && await seriesIsAdult(row.id))
+    return {ok:false,code:'adult_library',reason:'This series is 18+ and that library is not. Choose an 18+ library.'};
   let dest = row.folder;
   if (visibilityChanges) {
     if (!privateBackendSupported()) return {ok:false,code:'unsafe_files',reason:'This library backend does not support private filing.'};

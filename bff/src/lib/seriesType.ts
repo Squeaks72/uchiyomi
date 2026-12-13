@@ -10,6 +10,7 @@ import {
   type KnownSeriesType, type SeriesTypeFrom,
 } from './seriesTypeSignals';
 import type { ScopedQuery } from './anilistPolicy';
+import { refileSoon } from './libraryFiling';
 
 export * from './seriesTypeSignals';
 
@@ -33,6 +34,8 @@ export async function learnSeriesTypeWith(
       RETURNING id`,
     [byId ? where.id : where.folder, type, from, SERIES_TYPE_FROM],
   );
+  // A type now known can mean another library (lib/libraryFiling.ts): Lucia learned as manhwa leaves the manga library.
+  for (const r of rows) refileSoon(r.id);
   return rows.length > 0;
 }
 

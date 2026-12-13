@@ -26,6 +26,7 @@ import { tryJobLock } from '../jobLock';
 import { newSeriesId } from '../ids';
 import { haveNumbers } from '../libraryNumbers';
 import { libraryIdFor, libraryRows, setBookDates, setBookMeta } from '../library';
+import { firstLibraryOfKind } from '../libraryKind';
 import { sanitize } from '../downloader';
 import { Params, visibleToAll } from '../visibility';
 import { notifyAdmins } from '../push';
@@ -169,7 +170,9 @@ export async function addComicRun(o: {
   if (!d.cover && d.cvId) d.cover = await cvCover(cfg, d.cvId).catch(() => null);
   const title = d.year ? `${d.name} (${d.year})` : d.name;
   const base = `${COMICS_FOLDER}/${sanitize(title)}`;
-  const scope: AddScope = o.scope ?? { key: 'shared', libraryId: libraryIdFor(base, await libraryRows()), ownerUserId: null, visibility: 'shared', folderPrefix: '' };
+  // No library named: the first library for comics (Admin -> Libraries -> Automatic adding: Comic), else whichever declares Comics/.
+  const scope: AddScope = o.scope ?? { key: 'shared', libraryId: (await firstLibraryOfKind('comic')) ?? libraryIdFor(base, await libraryRows()),
+    ownerUserId: null, visibility: 'shared', folderPrefix: '' };
   const folder = await folderForScope(scope, base);
   const p = new Params();
   const there = await one<{ id: string; title: string; followed: boolean }>(
