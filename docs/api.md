@@ -2194,7 +2194,7 @@ POST   /api/admin/comics/issues/:id/search POST   /api/admin/comics/issues/:id/g
 PUT    /api/admin/comics/issues/:id/state GET    /api/admin/comics/calendar
 POST   /api/admin/comics/run            POST   /api/admin/comics/inbox
 GET    /api/admin/series/:id/sources/:sourceId/url POST   /api/admin/series/:id/chapters/fetch-missing
-POST   /api/admin/series/:id/names/fetch       POST   /api/admin/series/:id/names/search
+POST   /api/admin/series/:id/names/search
 POST   /api/admin/series/:id/names/apply       POST   /api/admin/series/:id/banner/refresh
 POST   /api/admin/series/bulk/genres           POST   /api/admin/libraries/:id/consolidate
 POST   /api/admin/libraries/:id/relocate       POST   /api/admin/health/recheck

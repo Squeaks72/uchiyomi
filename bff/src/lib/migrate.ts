@@ -2564,15 +2564,9 @@ DO $sub$ BEGIN
     END IF;
   END IF;
 END $sub$;
--- "Notify me when the next chapter is out" (the series page's button once a reader has caught up on an ongoing series): one push to this
--- account's devices when a chapter past its 'after' lands, then the row goes (lib/push.ts notifyNewChapter).
-CREATE TABLE IF NOT EXISTS chapter_watch (
-  user_id    uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  series_id  text NOT NULL REFERENCES lib_series(id) ON DELETE CASCADE,
-  after      real NOT NULL,
-  created_at timestamptz NOT NULL DEFAULT now(),
-  PRIMARY KEY (user_id, series_id)
-);
+-- chapter_watch ("Notify me when the next chapter is out") was folded into series_subscriptions above and nothing has read or
+-- written it since (audit 2026-12-14; it held no rows on timnode). Dropped.
+DROP TABLE IF EXISTS chapter_watch;
 -- A colored edition that is its own title on a source (colored_ref_*): its chapter list, as that source gave it, so every chapter shows the
 -- colored copy as a version at once -- before any is downloaded. The followed sources' lists are series_listing; this title is followed by none.
 ALTER TABLE lib_series ADD COLUMN IF NOT EXISTS colored_ref_listing jsonb;

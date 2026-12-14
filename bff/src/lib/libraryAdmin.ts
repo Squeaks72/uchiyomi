@@ -892,10 +892,10 @@ const SERIES_KEYED_TABLES = [
   // Its English, romaji and native titles from AniList (lib/otherTitles.ts). Cascades too; named for the same count.
   'series_other_titles',
   // Registered 2026-12-02 (forgetSeries.int.test.ts's schema probe). Cascading: chapter names borrowed from another
-  // source, endorsed copies, the account subscriptions and "next chapter" watches, an account's
+  // source, endorsed copies, the account subscriptions, an account's
   // source choice. No FK, so before this they outlived the series: the official chapter count, the volume list, the
   // volumes already announced and the accounts waiting for whole volumes.
-  'series_borrowed_names', 'series_chapter_endorse', 'series_subscriptions', 'chapter_watch',
+  'series_borrowed_names', 'series_chapter_endorse', 'series_subscriptions',
   'user_series_source', 'series_official', 'series_volumes', 'volume_announced', 'volume_watch',
   // 2026-12-14 (forgetSeries.int.test.ts's schema probe): a western comic's run (lib/comicsSchema.ts) -- its issues first,
   // which hang off comic_series, then the run itself. Both cascade from lib_series; named for the counts.

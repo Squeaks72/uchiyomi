@@ -11,7 +11,7 @@ import { keepVersion, refreshColoredListing } from '../lib/bookVersions';
 import { keepAllVersions, keepingNow } from '../lib/versionKeeper';
 import { logAudit } from '../lib/audit';
 import { followNotifyOn } from '../lib/follow';
-import { dropVersion, endorseChapter, endorsePlan, runEndorse } from '../lib/endorse';
+import { dropVersion, endorseChapter } from '../lib/endorse';
 
 /**
  * Every source's copy of a chapter (lib/bookVersionsRead.ts). A member chooses which source they read a series from -- their
@@ -226,17 +226,6 @@ export default async function versionRoutes(app: FastifyInstance) {
     void logAudit('series.endorse', { userId: userIdOf(req), req, detail: { id, number: b.data.number, source: b.data.sourceId } }).catch(() => {});
     if (r.busy) return reply.code(409).send({ error: 'busy', message: 'A download for that series is already running.' });
     return { started: r.started, already: !!r.already, skipped: r.skipped };
-  });
-
-  /** Admin: endorse the main source's copy on every chapter of the series now (except chapters endorsed by hand). */
-  app.post('/api/admin/series/:id/endorse-main', { preHandler: requireAdmin }, async (req, reply) => {
-    const { id } = req.params as { id: string };
-    const plan = await endorsePlan(id);
-    await q('UPDATE lib_series SET endorse_pending = $2 WHERE id = $1', [id, plan.length > 0]);
-    if (!plan.length) return { started: 0, remaining: 0 };
-    const r = await runEndorse(id, plan, userIdOf(req));
-    if (r.busy) return reply.code(409).send({ error: 'busy', message: 'A download for that series is already running.' });
-    return { started: r.started, remaining: Math.max(0, plan.length - r.started) };
   });
 
   /** Admin: delete one kept (unendorsed) copy of a chapter. The endorsed file is never touched here. */
