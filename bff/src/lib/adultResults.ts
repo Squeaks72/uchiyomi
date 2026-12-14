@@ -16,6 +16,7 @@ import { EXPLICIT_TITLE_WORDS } from './ageRating';
 import { ratingOf, type AdultLists, type Judged } from './searchAll';
 import { nameKey } from './onlineMatch';
 import { adultFilter, browsable, Params, SYSTEM_CTX, type ViewCtx } from './visibility';
+import { withMangadexRatings } from './mangadexRatings';
 
 /** Genres that mean 18+ whatever the admin's own list holds. */
 const EXPLICIT_GENRES = new Set(['hentai', 'smut', 'pornographic', 'porn', 'erotica', 'adult', '18+', 'r-18', 'r18', 'nsfw', 'doujinshi (18+)']);
@@ -23,14 +24,19 @@ const EXPLICIT_GENRES = new Set(['hentai', 'smut', 'pornographic', 'porn', 'erot
 const EXPLICIT_WORDS = EXPLICIT_TITLE_WORDS;
 
 type Item = { title?: string; genres?: string[]; contentRating?: string };
-type Src = { id?: string; isNsfw?: boolean } | null | undefined;
+type Src = { id?: string; name?: string; isNsfw?: boolean } | null | undefined;
 
 /** One result's rating by every signal it carries itself (ratingOf, plus the explicit genres and title words). */
 export function judgeResult(item: Item, src: Src, lists: AdultLists): Judged | undefined {
   const genres = (Array.isArray(item.genres) ? item.genres : []).filter((g): g is string => typeof g === 'string').map((g) => g.trim().toLowerCase());
   if (genres.some((g) => EXPLICIT_GENRES.has(g))) return 'adult';
   if (item.title && EXPLICIT_WORDS.test(item.title)) return 'adult';
-  return ratingOf(item as any, src, lists);
+  const j = ratingOf(item as any, src, lists);
+  // The title's own rating outranks its site's blanket flag (2026-12-14): `flagged` means nothing but the extension's NSFW
+  // declaration spoke, and ratingOf has already ruled out the admin's 18+ sources and genres. MangaDex rates every title,
+  // and the MangaDex extension flags itself NSFW, so without this its safe titles were hidden with Show 18+ off.
+  if (j === 'flagged' && (item.contentRating === 'safe' || item.contentRating === 'suggestive')) return 'safe';
+  return j;
 }
 
 let safeCache: { at: number; keys: Set<string> } | null = null;
@@ -56,9 +62,11 @@ export async function resultJudge(): Promise<(item: Item, src: Src) => Judged | 
 }
 
 /** One source's results with Show 18+ off: the adult ones out, and an unknown one out when its source declares itself NSFW. */
-export async function tameResults<T extends Item>(items: T[], src: Src): Promise<T[]> {
-  const judge = await resultJudge();
-  return items.filter((r) => {
+export async function tameResults<T extends Item & { url?: string; path?: string }>(items: T[], src: Src): Promise<T[]> {
+  // Results that link to a MangaDex title get MangaDex's rating first (lib/mangadexRatings.ts): the MangaDex extension's
+  // lists carry none, so its whole Newest list was hidden as unknown-from-an-NSFW-source.
+  const [judge, rated] = await Promise.all([resultJudge(), withMangadexRatings(items, src)]);
+  return rated.filter((r) => {
     const j = judge(r, src);
     return j === 'safe' || (j === undefined && !src?.isNsfw);
   });
