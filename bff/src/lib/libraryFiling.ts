@@ -29,6 +29,10 @@ export interface FilingFacts {
   /** The admin's Content rating (series_overrides.age_rating, series editor): 18 is 18+, anything lower is All ages -- either way it
    *  beats the genres and the source. null is Automatic. */
   ageOverride?: number | null;
+  /** The engine source's display name (Simply Hentai (EN)): a hentai site's name says what it holds. */
+  sourceName?: string | null;
+  /** Genres the series was given from elsewhere (AniList, another source: series_auto_details), weighed for 18+ only. */
+  autoGenres?: string[] | null;
 }
 
 /** Which kind of library this series should move to, or null to leave it. Pure; exported for its test. */
@@ -50,7 +54,8 @@ export function refileKind(f: FilingFacts, adultGenres: readonly string[], adult
 /** 18+ by the admin's Content rating when set, else by the rule in lib/libraryKind.ts. */
 function adultOf(f: FilingFacts, adultGenres: readonly string[], adultSources: readonly string[]): boolean {
   if (f.ageOverride != null) return f.ageOverride >= 18;
-  return isExplicitSeries({ genres: f.genres, ageRating: f.ageRating, sourceAdult: !!f.sourceId && adultSources.includes(f.sourceId.toLowerCase()) }, adultGenres);
+  return isExplicitSeries({ genres: [...(f.genres ?? []), ...(f.autoGenres ?? [])], ageRating: f.ageRating, title: f.title, sourceName: f.sourceName,
+    sourceAdult: !!f.sourceId && adultSources.includes(f.sourceId.toLowerCase()) }, adultGenres);
 }
 
 function trustedType(f: FilingFacts): KnownSeriesType | null {
@@ -63,8 +68,10 @@ function trustedType(f: FilingFacts): KnownSeriesType | null {
 const FACTS_SQL = `
   SELECT s.id, s.title, s.library_id AS "libraryId", l.kind AS "libraryKind", l.age_rating AS "libraryAge", s.library_pinned AS pinned,
          s.series_type AS type, s.series_type_from AS "typeFrom", o.series_type AS "typeOverride",
-         s.age_rating AS "ageRating", o.age_rating AS "ageOverride", COALESCE(NULLIF(o.genres, '{}'), s.genres) AS genres, s.source_id AS "sourceId"
+         s.age_rating AS "ageRating", o.age_rating AS "ageOverride", COALESCE(NULLIF(o.genres, '{}'), s.genres) AS genres, s.source_id AS "sourceId",
+         ss.name AS "sourceName", CASE WHEN NULLIF(o.genres, '{}') IS NULL THEN m.genres END AS "autoGenres"
     FROM lib_series s JOIN libraries l ON l.id = s.library_id LEFT JOIN series_overrides o ON o.series_id = s.id
+         LEFT JOIN series_auto_details m ON m.series_id = s.id LEFT JOIN suwayomi_sources ss ON s.source_id = 'sw:' || ss.source_id
    WHERE s.merged_into IS NULL AND s.deleted_at IS NULL AND NOT s.is_private AND NOT l.managed_private`;
 
 export interface Refiled { id: string; title: string; from: string; to: string; why: 'adult' | 'type' | 'rating' }

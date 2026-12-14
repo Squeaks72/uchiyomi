@@ -36,6 +36,18 @@ test('18+ is explicit: Mature and Ecchi alone are not, explicit genres, ratings 
   assert.equal(isExplicitSeries({ genres: ['Pornographic'] }, ADULT_LIST), true, 'a rating tag');
   assert.equal(isExplicitSeries({ genres: [], ageRating: 18 }, ADULT_LIST), true);
   assert.equal(isExplicitSeries({ genres: [], sourceAdult: true }, ADULT_LIST), true);
+  // 2026-12-14: Simply Hentai's "Metamorphosis Uncensored" (genres forbidden content, tankoubon, Uncensored) went to manga.
+  const meta = { genres: ['forbidden content', 'tankoubon', 'Uncensored'] };
+  assert.equal(isExplicitSeries(meta, ADULT_LIST), false, 'its genres alone say nothing');
+  assert.equal(isExplicitSeries({ ...meta, sourceName: 'Simply Hentai (EN)' }, ADULT_LIST), true, 'a hentai site by its name');
+  assert.equal(isExplicitSeries({ ...meta, title: 'Metamorphosis Uncensored' }, ADULT_LIST), true, 'an explicit title word');
+  for (const name of ['HentaiFox (EN)', '18 Porn Comic (EN)', 'Doujin.io - J18 (EN)', 'Manhwa18.cc (EN)', 'MyAdultComics (EN)', 'LustToon (EN)']) {
+    assert.equal(isExplicitSeries({ genres: [], sourceName: name }, ADULT_LIST), true, name);
+  }
+  // General aggregators flag themselves NSFW too: their names say nothing, and an ordinary title is not 18+.
+  for (const name of ['MangaDex (EN)', 'Weeb Central (EN)', 'Comix (EN)', 'Atsumaru (EN)', 'Toonily (EN)', 'Omega Scans (EN)']) {
+    assert.equal(isExplicitSeries({ genres: ['Action'], sourceName: name, title: 'Adulthood Is Hard' }, ADULT_LIST), false, name);
+  }
 });
 
 test('kinds by type: manhwa/manhua/webtoon are webtoon kinds, comics their own, unknown says nothing', async () => {
@@ -65,11 +77,20 @@ test('the re-file decision', async () => {
   assert.deepEqual(refileKind(f({ libraryKind: 'manga_adult', libraryAge: 18, type: 'manhwa', typeFrom: 'genre' }), ADULT_LIST, []), { kind: 'webtoon_adult', why: 'type' });
   assert.equal(refileKind(f({ libraryKind: 'genre', type: 'manhwa', typeFrom: 'genre' }), ADULT_LIST, []), null, 'genre libraries are chosen on purpose');
   assert.equal(refileKind(f({ libraryKind: null, type: 'manhwa', typeFrom: 'genre' }), ADULT_LIST, []), null, '"Any" libraries too');
+  // A hentai site's series, or an explicit title, leaves manga; a manhwa from one goes to the pornhwa kind.
+  assert.deepEqual(refileKind(f({ sourceName: 'Simply Hentai (EN)', genres: ['Uncensored'] }), ADULT_LIST, []), { kind: 'manga_adult', why: 'adult' });
+  assert.deepEqual(refileKind(f({ title: 'Metamorphosis Uncensored' }), ADULT_LIST, []), { kind: 'manga_adult', why: 'adult' });
+  assert.deepEqual(refileKind(f({ sourceName: 'Manhwa18.cc (EN)', type: 'manhwa', typeFrom: 'genre' }), ADULT_LIST, []), { kind: 'webtoon_adult', why: 'adult' });
+  assert.deepEqual(refileKind(f({ autoGenres: ['Hentai'] }), ADULT_LIST, []), { kind: 'manga_adult', why: 'adult' }, "AniList's genres");
+  assert.equal(refileKind(f({ sourceName: 'MangaDex (EN)', genres: ['Action'] }), ADULT_LIST, []), null, 'an NSFW-flagged aggregator alone is not 18+');
+  assert.equal(refileKind(f({ sourceName: 'Simply Hentai (EN)', ageOverride: 0 }), ADULT_LIST, []), null, 'Content rating All ages beats the source');
 });
 
 // ---------------------------------------------------------------------------------------------------------------------------
 
 const SRC = 'filing-src';
+const HSRC = 'filing-hentai';
+const PSRC = 'filing-plain';
 const LIBS = { manga: 'tlib_manga', webtoon: 'tlib_webtoon', adult: 'tlib_adult' };
 let q: any; let one: any;
 
@@ -91,6 +112,26 @@ before(async () => {
       return sid === 'x' ? { sourceId: sid, source: SRC, title: 'Explicit Title', genres: ['Hentai'] }
         : { sourceId: sid, source: SRC, title: 'Plain Title', genres: ['Action', 'Mature'] };
     },
+    async listChapters() { return [{ number: 1, title: 'Chapter 1', sourceId: 'c1', pages: 1 }]; },
+    async getPageUrls() { return ['https://example.invalid/p1.png']; },
+    async latest() { return []; },
+  } as any);
+  // A hentai site whose titles carry no explicit genre (Simply Hentai, 2026-12-14).
+  registerAdapter({
+    id: HSRC, name: 'Simply Hentai (EN)',
+    async search() { return []; },
+    async getSeries(sid: string) {
+      return sid === 'meta' ? { sourceId: sid, source: HSRC, title: 'Metamorphosis', genres: ['forbidden content', 'tankoubon'] }
+        : { sourceId: sid, source: HSRC, title: `Gallery ${sid}`, genres: ['Uncensored'] };
+    },
+    async listChapters() { return [{ number: 1, title: 'Chapter 1', sourceId: 'c1', pages: 1 }]; },
+    async getPageUrls() { return ['https://example.invalid/p1.png']; },
+    async latest() { return []; },
+  } as any);
+  registerAdapter({
+    id: PSRC, name: 'Plain Aggregator',
+    async search() { return []; },
+    async getSeries(sid: string) { return { sourceId: sid, source: PSRC, title: 'Metamorphosis Uncensored', genres: ['Drama'] }; },
     async listChapters() { return [{ number: 1, title: 'Chapter 1', sourceId: 'c1', pages: 1 }]; },
     async getPageUrls() { return ['https://example.invalid/p1.png']; },
     async latest() { return []; },
@@ -124,6 +165,25 @@ test('an 18+ title is never filed in an all-ages library: named is refused, unna
   assert.deepEqual([p.library_id, p.library_pinned], [LIBS.manga, true]);
 });
 
+test('a hentai site or an explicit title files an Automatic add as 18+; naming an all-ages library is still refused', { skip }, async () => {
+  const { addSeriesFromSource } = (await import('../src/routes/sources')) as any;
+  const auto = await addSeriesFromSource({ source: HSRC, sourceId: 'meta', chapterFrom: 'none' });
+  assert.equal(auto.ok, true, JSON.stringify(auto));
+  const row = await one(`SELECT library_id, library_pinned FROM lib_series WHERE source_id = $1 AND source_series_id = 'meta'`, [HSRC]);
+  assert.deepEqual([row.library_id, row.library_pinned], [LIBS.adult, false], 'by the source name, though no genre says so');
+
+  const titled = await addSeriesFromSource({ source: PSRC, sourceId: 't1', chapterFrom: 'none' });
+  assert.equal(titled.ok, true, JSON.stringify(titled));
+  assert.equal((await one(`SELECT library_id FROM lib_series WHERE source_id = $1`, [PSRC])).library_id, LIBS.adult, 'by the title word');
+
+  const named = await addSeriesFromSource({ source: HSRC, sourceId: 'g2', chapterFrom: 'none', scope: scopeOf(LIBS.manga) });
+  assert.deepEqual([named.ok, named.status, named.error], [false, 409, 'adult_library'], 'an explicit pick of an all-ages library');
+  const pick = await addSeriesFromSource({ source: HSRC, sourceId: 'g3', chapterFrom: 'none', scope: scopeOf(LIBS.adult) });
+  assert.equal(pick.ok, true, JSON.stringify(pick));
+  assert.deepEqual(Object.values(await one(`SELECT library_id, library_pinned FROM lib_series WHERE source_id = $1 AND source_series_id = 'g3'`, [HSRC])),
+    [LIBS.adult, true], 'a picked 18+ library is kept and pinned');
+});
+
 test('moving an 18+ series into an all-ages library is refused, and its library cannot drop below 18', { skip }, async () => {
   const { fileSeriesInLibrary, filingLibrary } = await import('../src/lib/libraryMove');
   const { adultSeriesIn } = await import('../src/lib/libraryFiling');
@@ -131,7 +191,7 @@ test('moving an 18+ series into an all-ages library is refused, and its library 
   const out = await fileSeriesInLibrary(row, await filingLibrary(LIBS.manga), 'nobody', () => ({ release() {} }));
   assert.equal(out.ok, false);
   assert.equal((out as any).code, 'adult_library');
-  assert.deepEqual((await adultSeriesIn(LIBS.adult)).map((s) => s.title), ['Explicit Title']);
+  assert.ok((await adultSeriesIn(LIBS.adult)).map((s) => s.title).includes('Explicit Title'));
   assert.deepEqual(await adultSeriesIn(LIBS.manga), []);
 });
 
@@ -147,15 +207,24 @@ test('the re-file moves unpinned series to their kind, leaves pinned ones, and a
   await mk('rf_senpai', LIBS.webtoon, { type: 'manga', from: 'anilist' });
   await mk('rf_berserk', LIBS.manga, { type: 'manga', from: 'anilist', genres: ['Mature'] });
   await mk('rf_hidden', LIBS.manga, { pinned: true, genres: ['Smut'] });
-  const ids = ['rf_lucia', 'rf_pinned', 'rf_shape', 'rf_senpai', 'rf_berserk', 'rf_hidden'];
+  await q(`INSERT INTO suwayomi_sources (source_id, name, lang, nsfw) VALUES ('9001', 'Simply Hentai (EN)', 'en', true), ('9002', 'MangaDex (EN)', 'en', true)
+           ON CONFLICT (source_id) DO UPDATE SET name = EXCLUDED.name`);
+  await mk('rf_simply', LIBS.manga, {});
+  await mk('rf_dex', LIBS.manga, { genres: ['Action'] });
+  await q(`UPDATE lib_series SET source_id = 'sw:9001' WHERE id = 'rf_simply'`);
+  await q(`UPDATE lib_series SET source_id = 'sw:9002' WHERE id = 'rf_dex'`);
+  await mk('rf_anilist', LIBS.manga, {});
+  await q(`INSERT INTO series_auto_details (series_id, genres, genres_from) VALUES ('rf_anilist', '{Hentai}', 'anilist')`);
+  const ids = ['rf_lucia', 'rf_pinned', 'rf_shape', 'rf_senpai', 'rf_berserk', 'rf_hidden', 'rf_simply', 'rf_dex', 'rf_anilist'];
 
   const dry = await refileSeries({ ids, dryRun: true });
-  assert.deepEqual(dry.moved.map((m) => m.id).sort(), ['rf_hidden', 'rf_lucia', 'rf_senpai']);
+  assert.deepEqual(dry.moved.map((m) => m.id).sort(), ['rf_anilist', 'rf_hidden', 'rf_lucia', 'rf_senpai', 'rf_simply']);
   assert.equal((await one(`SELECT library_id FROM lib_series WHERE id = 'rf_lucia'`)).library_id, LIBS.manga, 'a dry run moves nothing');
 
   await refileSeries({ ids });
   const where = Object.fromEntries((await q(`SELECT id, library_id FROM lib_series WHERE id = ANY($1)`, [ids])).map((r: any) => [r.id, r.library_id]));
   assert.deepEqual(where, {
     rf_lucia: LIBS.webtoon, rf_pinned: LIBS.manga, rf_shape: LIBS.manga, rf_senpai: LIBS.manga, rf_berserk: LIBS.manga, rf_hidden: LIBS.adult,
+    rf_simply: LIBS.adult, rf_dex: LIBS.manga, rf_anilist: LIBS.adult,
   });
 });

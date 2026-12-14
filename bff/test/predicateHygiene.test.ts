@@ -75,6 +75,11 @@ const REVIEWED = [
     why:'the endorse worker picks up queued series; background job lifecycle, no viewer',
   },
   {
+    file:'lib/libraryFiling.ts', kind:'predicate',
+    source:'WHERE s.merged_into IS NULL AND s.deleted_at IS NULL AND NOT s.is_private AND NOT l.managed_private`',
+    why:'the re-file (FACTS_SQL): a background/admin sweep over every live SHARED series to keep it in the library for its kind and 18+; no viewer, nothing returned to one',
+  },
+  {
     file:'routes/requests.ts', kind:'predicate',
     source:'WHERE s.deleted_at IS NULL AND s.merged_into IS NULL`',
     why:'reconcile(): gathers every live series as a CANDIDATE answer, then each request keeps only ids browsableIds() passes for its own reader',

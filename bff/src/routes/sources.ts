@@ -1570,7 +1570,7 @@ export async function addSeriesFromSource(opts: {
     if (declared && declared !== 'lib') target = declared;
     else if (!preferredShared) {
       const lists = await adultFilter().catch(() => ({ genres: [] as string[], sources: [] as string[] }));
-      target = await automaticLibraryFor(series, { lang: series?.originalLanguage ?? null, sourceAdult: lists.sources.includes(String(src.id).toLowerCase()) });
+      target = await automaticLibraryFor(series, { lang: series?.originalLanguage ?? null, sourceAdult: lists.sources.includes(String(src.id).toLowerCase()), sourceName: src.name });
     }
     if (!target && scope.libraryId && !(await automaticMayUse(scope.libraryId))) target = await automaticFallback();
     if (target && target !== scope.libraryId) scope = await resolveAddScope(viewer, { visibility: 'shared', libraryId: target }).catch(() => scope);
@@ -1581,10 +1581,11 @@ export async function addSeriesFromSource(opts: {
   if (scope.visibility === 'shared' && scope.libraryId) {
     const lists = await adultFilter().catch(() => ({ genres: [] as string[], sources: [] as string[] }));
     const sourceAdult = lists.sources.includes(String(src.id).toLowerCase());
-    if (isExplicitSeries({ genres: series?.genres, contentRating: series?.contentRating, sourceAdult }, lists.genres)
+    // The source's name and the title count too (Simply Hentai's "Metamorphosis Uncensored" carries no explicit genre).
+    if (isExplicitSeries({ genres: series?.genres, contentRating: series?.contentRating, sourceAdult, title, sourceName: src.name }, lists.genres)
         && !(await libraryAllowsAdult(scope.libraryId))) {
       const named = !!opts.scope && !opts.preserveSharedDestination;
-      const adultLib = named ? null : await adultLibraryFor(await kindOfSeries(series, { lang: series?.originalLanguage ?? null, sourceAdult }));
+      const adultLib = named ? null : await adultLibraryFor(await kindOfSeries(series, { lang: series?.originalLanguage ?? null, sourceAdult, sourceName: src.name }));
       if (!adultLib) {
         const lib = await one<{ name: string }>('SELECT name FROM libraries WHERE id = $1', [scope.libraryId]).catch(() => null);
         return { ok: false, status: 409, error: 'adult_library',

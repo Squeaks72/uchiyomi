@@ -43,6 +43,19 @@ export const AGE_CAPS: Array<{ value: number; label: string }> = [
 
 export const MAX_AGE = 18;
 
+/** Words in a title that mean 18+. Whole words, so "Pornographer's Daughter" style false hits stay rare and "Adultery" does not match. */
+export const EXPLICIT_TITLE_WORDS = /\b(?:hentai|porn|xxx|nsfw|r-?18|futanari|uncensored|ero[- ]?manga)\b/i;
+
+/**
+ * A source whose own name says it is an explicit site: Simply Hentai, HentaiFox, 18 Porn Comic, Doujin.io - J18, Manhwa18.cc,
+ * MyAdultComics, LustToon. The extension's NSFW flag alone is no such evidence -- MangaDex, Comix, Weeb Central and most general
+ * aggregators set it because they host SOME adult titles -- but a site named for hentai holds nothing else (Tim, 2026-12-14:
+ * "Metamorphosis Uncensored" from Simply Hentai, genres "forbidden content, tankoubon, Uncensored", was filed in manga).
+ */
+export function explicitSourceName(name: string | null | undefined): boolean {
+  return typeof name === 'string' && /hentai|porn|doujin|xxx|smut|lust|adult|manhwa18|\bj18\b/i.test(name);
+}
+
 /**
  * A source's own per-title rating that means adults only (MangaDex's contentRating). The same rule search-all's
  * ratingOf applies; used where a title is added or listed by id, since MangaDex as a whole is not an adult source.

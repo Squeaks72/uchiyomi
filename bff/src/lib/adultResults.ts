@@ -12,14 +12,15 @@
 //          only such sites carry go unseen, and explicit ones do not slip through. Discover's multi-source cards also count a title
 //          carried by any ordinary source as safe (lib/searchAll.ts cardRating).
 import { q } from './db';
+import { EXPLICIT_TITLE_WORDS } from './ageRating';
 import { ratingOf, type AdultLists, type Judged } from './searchAll';
 import { nameKey } from './onlineMatch';
 import { adultFilter, browsable, Params, SYSTEM_CTX, type ViewCtx } from './visibility';
 
 /** Genres that mean 18+ whatever the admin's own list holds. */
 const EXPLICIT_GENRES = new Set(['hentai', 'smut', 'pornographic', 'porn', 'erotica', 'adult', '18+', 'r-18', 'r18', 'nsfw', 'doujinshi (18+)']);
-/** Words in a title that mean 18+. Whole words, so "Pornographer's Daughter" style false hits stay rare and "Adultery" does not match. */
-const EXPLICIT_WORDS = /\b(?:hentai|porn|xxx|nsfw|r-?18|futanari|uncensored|ero[- ]?manga)\b/i;
+/** Words in a title that mean 18+ (shared with library filing, lib/libraryKind.ts). */
+const EXPLICIT_WORDS = EXPLICIT_TITLE_WORDS;
 
 type Item = { title?: string; genres?: string[]; contentRating?: string };
 type Src = { id?: string; isNsfw?: boolean } | null | undefined;

@@ -14,7 +14,7 @@
 // make a series 18+ (Berserk stays in manga; an ecchi title still goes to an ecchi library by that library's genres).
 import { one, q } from './db';
 import { typeFromGenres, typeFromLanguage, type KnownSeriesType } from './seriesTypeSignals';
-import { adultContentRating, adultSourceSeries } from './ageRating';
+import { EXPLICIT_TITLE_WORDS, adultContentRating, adultSourceSeries, explicitSourceName } from './ageRating';
 import { adultFilter } from './visibility';
 
 export const LIBRARY_KINDS = ['manga', 'manga_adult', 'webtoon', 'webtoon_adult', 'comic'] as const;
@@ -34,13 +34,16 @@ export function explicitGenreSet(adultGenres: readonly string[]): Set<string> {
 
 /**
  * Whether a series is 18+ for filing: an 18 age rating, a source rating of erotica/pornographic (its own, or as a rating tag),
- * an adult source, or an explicit genre. Pure; exported for its test.
+ * an adult source (on the admin's list, or one whose name says it is a hentai/porn site), an explicit word in its title
+ * ("Uncensored", "Hentai"...), or an explicit genre. Pure; exported for its test.
  */
 export function isExplicitSeries(
-  s: { genres?: readonly unknown[] | null; contentRating?: string | null; ageRating?: number | null; sourceAdult?: boolean },
+  s: { genres?: readonly unknown[] | null; contentRating?: string | null; ageRating?: number | null; sourceAdult?: boolean;
+       title?: string | null; sourceName?: string | null },
   adultGenres: readonly string[],
 ): boolean {
   if ((s.ageRating ?? 0) >= 18 || s.sourceAdult || adultContentRating(s.contentRating) || adultSourceSeries(s)) return true;
+  if (explicitSourceName(s.sourceName) || (typeof s.title === 'string' && EXPLICIT_TITLE_WORDS.test(s.title))) return true;
   const explicit = explicitGenreSet(adultGenres);
   return (Array.isArray(s.genres) ? s.genres : []).some((g) => typeof g === 'string' && explicit.has(fold(g)));
 }
@@ -57,13 +60,13 @@ export const isAdultKind = (k: string | null | undefined): boolean => k === 'man
 
 /** The kind of library a series belongs in, by what its source says of it: its genres, its language, its content rating, its source. */
 export async function kindOfSeries(
-  series: { genres?: readonly unknown[] | null; contentRating?: string | null } | null | undefined,
-  o: { lang?: string | null; sourceAdult?: boolean; type?: KnownSeriesType | null } = {},
+  series: { genres?: readonly unknown[] | null; contentRating?: string | null; title?: string | null } | null | undefined,
+  o: { lang?: string | null; sourceAdult?: boolean; sourceName?: string | null; type?: KnownSeriesType | null } = {},
 ): Promise<LibraryKind> {
   const genres = Array.isArray(series?.genres) ? series!.genres : [];
   const type = o.type ?? typeFromGenres(genres)?.type ?? typeFromLanguage(o.lang ?? null);
   const lists = await adultFilter().catch(() => ({ genres: [] as string[], sources: [] as string[] }));
-  const adult = isExplicitSeries({ genres, contentRating: series?.contentRating, sourceAdult: o.sourceAdult }, lists.genres);
+  const adult = isExplicitSeries({ genres, contentRating: series?.contentRating, sourceAdult: o.sourceAdult, title: series?.title, sourceName: o.sourceName }, lists.genres);
   return kindForType(type, adult) ?? (adult ? 'manga_adult' : 'manga');
 }
 
@@ -85,8 +88,8 @@ export async function firstLibraryForGenres(genres: readonly unknown[] | null | 
 
 /** Where Automatic files this series, by the steps above; null leaves the add's own choice. */
 export async function automaticLibraryFor(
-  series: { genres?: readonly unknown[] | null; contentRating?: string | null } | null | undefined,
-  o: { lang?: string | null; sourceAdult?: boolean; type?: KnownSeriesType | null },
+  series: { genres?: readonly unknown[] | null; contentRating?: string | null; title?: string | null } | null | undefined,
+  o: { lang?: string | null; sourceAdult?: boolean; sourceName?: string | null; type?: KnownSeriesType | null },
 ): Promise<string | null> {
   const kind = await kindOfSeries(series, o);
   if (isAdultKind(kind)) {
