@@ -73,6 +73,7 @@ import { startEngineCacheKeeper } from './lib/sources/suwayomi/cache';
 import { startSweeper } from './lib/imageCache';
 import { pruneAudit } from './lib/audit';
 import { pruneRing } from './lib/deviceRing';
+import { pruneRefreshTokens } from './lib/sessionPrune';
 import { startActivityLog, flushActivityLog } from './lib/activityLog';
 import { runBackup, backupDelay, backupSettings, stampDelay, msUntilHour } from './lib/backup';
 import { firstRunFloor, DESKTOP_FLOORS } from './lib/desktop';
@@ -368,6 +369,8 @@ async function main() {
     pruneAudit().catch((e) => app.log.warn({ err: e }, 'audit prune failed'));
     // And the device keyring's entries whose session has ended (lib/deviceRing.ts): they open nothing meanwhile.
     pruneRing().catch((e) => app.log.warn({ err: e }, 'device ring prune failed'));
+    // Fork: refresh tokens long expired (lib/sessionPrune.ts); every refresh writes a row, and nothing else removed one.
+    pruneRefreshTokens().catch((e) => app.log.warn({ err: e }, 'refresh token prune failed'));
   };
   setTimeout(pruneRefusals, 10 * 60_000).unref();
   // Chapter files flagged "no page can be read" by a failed read, not a broken file (lib/pageCount.ts countPagesOrNull): counted
