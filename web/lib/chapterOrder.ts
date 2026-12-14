@@ -13,12 +13,13 @@ export function chapterOrderAsc(settings: Record<string, unknown> | null | undef
 }
 
 // Fork (570f8e0a, restored 2026-12-08): a series the reader has read nothing in opens oldest first, so chapter 1 is the top
-// row on the first page -- whatever the account's order says. The order a series page shows is decided here, in this
+// row on the first page -- but only while the account has not chosen an order (Tim, 2026-12-14): an account that picked
+// Oldest or Newest gets what it picked on every series. The order a series page shows is decided here, in this
 // precedence (first that applies wins):
 //
 //   1. the page's own Oldest/Newest key, tapped on this visit -- the reader's word for what they are looking at now
-//      (the tap is also saved as the account's order, #408, so step 3 agrees with it from then on);
-//   2. a series with nothing read in it: oldest first (`nothingRead`), whatever the account chose;
+//      (the tap is also saved as the account's order, #408, so from then on the account has chosen);
+//   2. a series with nothing read in it, on an account with no order saved: oldest first (`nothingRead`);
 //   3. the account's order (`chapterOrderAsc`).
 //
 // Step 2 is decided once per visit, when the chapters arrive: reading chapter 1 mid-visit does not turn the list over
@@ -32,9 +33,17 @@ export function nothingRead(books: readonly ContinueBook[]): boolean {
   return kind === 'start' || kind === 'none';
 }
 
-/** The order a series page shows, oldest first when true: the visit's tap, else an unread series' oldest first, else the account's. */
-export function seriesChapterAsc(o: { tapped: boolean | null; unread: boolean; account: boolean }): boolean {
+/** Whether the account has chosen an order (Oldest or Newest saved), rather than running on the default. */
+export function chapterOrderChosen(settings: Record<string, unknown> | null | undefined): boolean {
+  return settings?.chapterOrder === 'oldest' || settings?.chapterOrder === 'newest';
+}
+
+/**
+ * The order a series page shows, oldest first when true: the visit's tap, else an unread series' oldest first (only on an
+ * account that has not chosen an order), else the account's.
+ */
+export function seriesChapterAsc(o: { tapped: boolean | null; unread: boolean; account: boolean; chosen: boolean }): boolean {
   if (o.tapped !== null) return o.tapped;
-  if (o.unread) return true;
+  if (o.unread && !o.chosen) return true;
   return o.account;
 }

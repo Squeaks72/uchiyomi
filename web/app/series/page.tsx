@@ -48,7 +48,7 @@ import { CHAPTER_PAGE, clampPage, numberingSpan, pageCount, pageLabel, pageOf, p
 import { setVolumeView, volumeViewOn } from '@/lib/volumes';
 import { VolumeList, volumesQuery } from '@/components/VolumeList';
 import { openRuns, showAllChaptersOn } from '@/lib/showAllChapters';
-import { chapterOrderAsc, nothingRead, seriesChapterAsc } from '@/lib/chapterOrder';
+import { chapterOrderAsc, chapterOrderChosen, nothingRead, seriesChapterAsc } from '@/lib/chapterOrder';
 import { hideReadOn, setHideReadOn } from '@/lib/hideRead';
 import { buttonsClass, compactChaptersOn, dotHide, rowClass, thumbHide } from '@/lib/compactChapters';
 import { CHAPTER_COL_MIN, CHAPTER_COL_STRETCH, chapterColumnWidth, rowChrome } from '@/lib/chapterColumns';
@@ -1023,7 +1023,8 @@ function SeriesInner() {
   // The chapters: declared here, ahead of the series' own query below, because the order reads them.
   const { data: books } = useQuery({ ...seriesBooksQuery(id), enabled: !!id });
   // The chapter order (lib/chapterOrder.ts holds the precedence): this visit's tap, else oldest first for a series with
-  // nothing read in it (the fork's, 570f8e0a -- chapter 1 the top row on the first page), else the account's (#408).
+  // nothing read in it while the account has chosen no order (the fork's, 570f8e0a -- chapter 1 the top row on the first
+  // page), else the account's (#408).
   // A tap is the order for every series, on every device, as upstream's, and also this visit's, so it wins on an unread
   // series too. Applied at once; a refused save leaves the order on screen and says so -- turning it back under the
   // reader's hand would be worse -- and the next sign-in reads what the server holds.
@@ -1037,6 +1038,7 @@ function SeriesInner() {
     tapped: tapped?.id === id ? tapped.asc : null,
     unread: unreadFor.current?.id === id && unreadFor.current.unread,
     account: accountAsc,
+    chosen: chapterOrderChosen(user?.settings),
   });
   const flipOrder = () => {
     const chapterOrder = asc ? 'newest' : 'oldest';
