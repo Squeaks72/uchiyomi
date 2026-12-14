@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'fs';
 import { join } from 'path';
 import {
-  TAP_WINDOW_MS, UNDO_WINDOW_MS, isTap, readTap, singleTapDelay, tapZone, undoLeft, undoWindow, isCatch, CATCH_MS,
+  TAP_WINDOW_MS, UNDO_WINDOW_MS, isTap, readTap, singleTapDelay, tapZone, undoLeft, undoWindow, isCatch, CATCH_MS, tapMayToggleChrome,
 } from '../lib/readerGesture';
 
 const at = (t: number, x = 500, y = 400) => ({ x, y, t });
@@ -222,4 +222,26 @@ test('a zoomed webtoon column can be dragged sideways by a finger, not only up a
   // from scrolling the box sideways whatever its overflow says. Reintroduce by dropping `touch-pan-x`: this fails.
   const src = readFileSync(join(__dirname, '..', 'app/reader/page.tsx'), 'utf8');
   assert.match(src, /touch-pan-y overflow-y-auto overscroll-contain \$\{zoom > 1 \? 'touch-pan-x overflow-x-auto' : 'overflow-x-hidden'\}/);
+});
+
+test('a finger toggles the interface only from the middle of the webtoon column (fork, restored 2026-12-14)', () => {
+  // FORK-LOSS-AUDIT row 3: a thumb resting on the edge while scrolling must stay inert. Reintroduce "any chrome tap
+  // toggles" and the edge cases below fail.
+  const v = (x: number, extra: Partial<Parameters<typeof tapMayToggleChrome>[0]> = {}) =>
+    tapMayToggleChrome({ pointerType: 'touch', x, width: 1000, layout: 'auto', mode: 'vertical', ...extra });
+  assert.equal(v(500), true, 'the middle toggles');
+  assert.equal(v(300), true, 'the middle third starts at 30 %');
+  assert.equal(v(700), true);
+  assert.equal(v(100), false, 'the left edge stays inert');
+  assert.equal(v(950), false, 'the right edge stays inert');
+  assert.equal(v(100, { pointerType: 'mouse' }), true, 'a mouse toggles from anywhere');
+  assert.equal(v(100, { pointerType: 'pen' }), true, 'a pen toggles from anywhere');
+  assert.equal(v(100, { mode: 'paged' }), true, 'paged mode keeps its own thirds');
+  assert.equal(v(100, { layout: 'off' }), true, '"off" means every tap is the controls, chosen on purpose');
+  assert.equal(v(100, { layout: undefined }), false, 'no layout is auto');
+  assert.equal(v(0, { width: 0 }), false, 'an unmeasured track is never divided by zero');
+
+  const src = readFileSync(join(__dirname, '..', 'app', 'reader', 'page.tsx'), 'utf8');
+  assert.match(src, /const inert = zone === 'chrome' && !tapMayToggleChrome\(\{/, 'the reader no longer asks before a tap toggles the bars');
+  assert.match(src, /const run = \(\) => \{ if \(!inert\) runTap\(zone\); \};/);
 });

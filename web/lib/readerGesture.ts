@@ -113,6 +113,22 @@ export function tapZone(x: number, y: number, width: number, height: number, lay
 }
 
 /**
+ * Whether a tap that landed in the `chrome` zone may show or hide the reader's bars (the fork's phone fix, 2026-10-13;
+ * lost in the 10-16 squash onto v0.77.x when the reader was rebuilt, restored 2026-12-14).
+ *
+ * In the webtoon column under the `auto` layout every tap is the controls (tapZone), so a thumb resting on the edge of
+ * the screen while scrolling flashed the bars up and down. A FINGER there toggles them only from the middle -- the same
+ * 30 % / 70 % thirds a paged tap uses -- and the edges stay inert. A mouse or pen still toggles from anywhere, and so
+ * does every layout someone chose on purpose (Reader -> Tap zones): `off` means "every tap is the controls", and the
+ * others already keep their edges for turning.
+ */
+export function tapMayToggleChrome(o: { pointerType: string; x: number; width: number; layout?: TapLayout; mode?: 'paged' | 'vertical' }): boolean {
+  if (o.pointerType !== 'touch' || o.mode !== 'vertical' || (o.layout ?? 'auto') !== 'auto') return true;
+  const w = Math.max(1, o.width);
+  return o.x >= w * 0.3 && o.x <= w * 0.7;
+}
+
+/**
  * The delay before a single tap on `zone` may act. In the middle -- the only place a double tap zooms -- it is the whole
  * double window, which is the point of this module. Anywhere else a second tap is a second tap, never half of a double
  * (readTap), so there is nothing to wait for: an edge turns the page at once (2026-12-02; it used to wait 300 ms on every

@@ -13,7 +13,7 @@ import { buildFlow, startIndex, renderWindow } from '@/lib/readerFlow';
 import { drawnWidth, fitWidth, neverSofter, panReach } from '@/lib/readerFit';
 import { pagedOpenOffset, pagedScrollStep, zoomedScrollOffset } from '@/lib/readerPagedScroll';
 import { AHEAD_SCREENS, APPEND_SCREENS, BEHIND_SCREENS, KEEP_SCREENS, MAX_WINDOW_PAGES, anchorAt, nearEnd, prefetchList, screenRange, scrollTopFor, windowSet, type IndexRange } from '@/lib/readerWindow';
-import { isCatch, readTap, undoLeft, undoWindow, type TapZone } from '@/lib/readerGesture';
+import { isCatch, readTap, tapMayToggleChrome, undoLeft, undoWindow, type TapZone } from '@/lib/readerGesture';
 import { PAGE_ACTIONS, READER_ACTIONS, actionForKey, keyMapFor, normalize as normalizeKey, type ReaderAction } from '@/lib/readerKeys';
 import { padMapFor } from '@/lib/readerPad';
 import { useGamepad } from '@/lib/useGamepad';
@@ -2111,7 +2111,13 @@ function ReaderInner() {
       tapTimer.current = setTimeout(() => { tapTimer.current = null; pendingTap.current = null; run(); }, act.after);
       return;
     }
-    const run = () => runTap(zone);
+    // A finger on the edge of the webtoon column (layout `auto`) is a thumb resting there, not a call for the controls
+    // (lib/readerGesture.ts tapMayToggleChrome): the tap is still a tap -- it can start a double -- but it does nothing.
+    const inert = zone === 'chrome' && !tapMayToggleChrome({
+      pointerType: e.pointerType, x: e.clientX, width: scrollRef.current?.clientWidth || window.innerWidth,
+      layout: device.tapLayout, mode: prefs.mode,
+    });
+    const run = () => { if (!inert) runTap(zone); };
     // An edge acts at once (lib/readerGesture.ts singleTapDelay): only the middle waits to see whether a double is coming.
     if (act.after <= 0) { run(); return; }
     pendingTap.current = run;
