@@ -158,3 +158,52 @@ export function pickFor(copy: ChapterCopy, mySource: string | null, keptSources:
 export function copiesForGroup(copies: ReadonlyArray<ChapterCopy>, group: string): ChapterCopy[] {
   return group === ALL_GROUPS ? [...copies] : copies.filter((c) => matchesGroup({ scanlator: c.group }, group));
 }
+
+/** A copy's name, as the accordion and the Versions sheet both print it: its source, or "This server" for a file of unknown origin. */
+export const copyName = (c: Pick<ChapterCopy, 'sourceName'>, thisServer: string): string => c.sourceName ?? thisServer;
+
+/**
+ * One row of the Versions sheet (row ⋯ → Versions) for a chapter the server holds.
+ *
+ * The sheet and the accordion under the row used to describe the same chapter differently (2026-12-14 browser check, Chainsaw
+ * Man ch. 2): the accordion said TCB Scans was ENDORSED and listed the kept Manga Demon copy, while the sheet called MangaDot the
+ * "server's pick" and left Manga Demon out, because it listed the sources' listings rather than the copies held. Now the sheet's
+ * rows ARE the accordion's (`copiesOf`, same names, tags, group, pages and order), each with the listing it stands for (`listing`,
+ * for the sheet's actions: a preview from the source, Also keep), and after them, `extra`, the listings the accordion leaves out --
+ * a second group's copy on a source that already has a row, a copy in another language -- so the sheet still offers every one.
+ */
+export interface SheetCopy {
+  copy: ChapterCopy;
+  /** The source's listing this row stands for, or null for a held copy its source no longer lists (or a file of unknown origin). */
+  listing: VersionCopy | null;
+  /** A listing the accordion does not draw: shown under the accordion's rows, in listing order. */
+  extra: boolean;
+}
+
+export function sheetCopies(
+  copies: ReadonlyArray<ChapterCopy>,
+  listed: ReadonlyArray<VersionCopy> | undefined,
+  ctx: Pick<CopyContext, 'names' | 'coloredSource'>,
+): SheetCopy[] {
+  const all = listed ?? [];
+  const used = new Set<VersionCopy>();
+  const take = (v: VersionCopy | undefined): VersionCopy | null => { if (!v) return null; used.add(v); return v; };
+  const rows = copies.map((c): SheetCopy => ({
+    copy: c,
+    // The endorsed file stands for the listing the server matched it to; any other row for its source's first listing in the
+    // series' language -- the one copiesOf offers.
+    listing: take(c.endorsed
+      ? all.find((v) => v.onDisk)
+      : all.find((v) => !used.has(v) && !v.onDisk && !v.otherLanguage && v.source === c.sourceId)),
+    extra: false,
+  }));
+  const extras = all.filter((v) => !used.has(v) && !v.onDisk && v.source).map((v): SheetCopy => ({
+    copy: {
+      sourceId: v.source, held: false, sourceName: v.sourceName || ctx.names[v.source] || null, group: groupOfCopy(v),
+      title: (v.title ?? '').trim() || null, pages: v.pages ?? 0, endorsed: false, colored: v.source === ctx.coloredSource, reading: false,
+    },
+    listing: v,
+    extra: true,
+  }));
+  return [...rows, ...extras];
+}

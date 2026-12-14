@@ -15,10 +15,12 @@ import type { Book, Ghost, VersionCopy } from '@/lib/types';
 import { Sheet } from '@/components/ui';
 import { GroupAvatar } from '@/components/GroupAvatar';
 import { SourceIcon } from '@/components/SourcePicker';
-import { IcCloudDownload } from '@/components/icons';
+import { IcCloudDownload, IcUser } from '@/components/icons';
 import { chapterLabel, languageName, relativeTime } from '@/lib/format';
 import { t as tr } from '@/lib/i18n';
 import { copyTitlesDiffer, postsShareNumber } from '@/lib/versions';
+import { copyName, type ChapterCopy, type SheetCopy } from '@/lib/chapterCopies';
+import { CopyTags, copyPages } from '@/components/CopyTags';
 
 /**
  * A pre-v0.33 listing row carries no `copies`; the sheet still has the ghost's or the book's own fields to
@@ -34,10 +36,22 @@ function ownCopy(ghost?: Ghost, book?: Book, sourceName?: string): VersionCopy {
            pages: book?.media.pagesCount ?? null, publishedAt: book?.metadata?.releaseDate ?? null, chosen: false, blocked: false, onDisk: true };
 }
 
-export function ChapterVersionsSheet({ number, ghost, book, copies, sourceNames, isAdmin, mayFetch, mayReplace, onKeep, keptSources, onFetch, onFetchRead, onReplace, onDelete, onRead, canRead, onNumbering, onClose }: {
+export function ChapterVersionsSheet({ number, ghost, book, copies, held, onReadHeld, onEndorse, canEndorse, sourceNames, isAdmin, mayFetch, mayReplace, onKeep, keptSources, onFetch, onFetchRead, onReplace, onDelete, onRead, canRead, onNumbering, onClose }: {
   number: number;
   ghost?: Ghost;
   book?: Book;
+  /**
+   * A chapter on the server: its copies exactly as the accordion under its row lists them (lib/chapterCopies.ts sheetCopies), so
+   * the two say the same thing -- the same names, Endorsed/Colored/Stamped tags, group, pages and order. Without it (a grey row) the
+   * sheet lists the sources' listings.
+   */
+  held?: SheetCopy[];
+  /** Read a copy the server holds, as a press on its accordion row does: this account's pick is saved, then the reader opens. */
+  onReadHeld?: (copy: ChapterCopy) => void;
+  /** An admin's Endorse on a held row: that source's copy becomes the chapter's file. Absent when it may not be endorsed. */
+  onEndorse?: (sourceId: string) => void;
+  /** Whether a held row's source may be endorsed: one the series follows, as the copy menu asks. */
+  canEndorse?: (sourceId: string) => boolean;
   /** Every copy the versions route knows for this number; empty on an older listing. */
   copies: VersionCopy[];
   /** Source id -> display name, for a book's own row (a book carries only the id). */
@@ -81,7 +95,8 @@ export function ChapterVersionsSheet({ number, ghost, book, copies, sourceNames,
   const sharing = titled && postsShareNumber(rows);
   return (
     <Sheet title={label} onClose={onClose} overBottomNav>
-      {showTitle && !titled && <p className="-mt-2 mb-3 text-sm text-fog-400">{title}</p>}
+      {/* A held chapter's rows carry each copy's own title, as the accordion's do. */}
+      {showTitle && !titled && !held && <p className="-mt-2 mb-3 text-sm text-fog-400">{title}</p>}
       {/* One group does not release one chapter twice under two names: these are different posts the source
           numbered the same. A plain note, and for an admin the way to the numbering plan. */}
       {sharing && (
@@ -99,6 +114,10 @@ export function ChapterVersionsSheet({ number, ghost, book, copies, sourceNames,
           {tr('Last error: {reason}', { reason: ghost.reason })}
         </p>
       )}
+      {held ? (
+        <HeldRows rows={held} rowId={rowId} isAdmin={isAdmin} onReadHeld={onReadHeld} onEndorse={onEndorse} canEndorse={canEndorse} onKeep={onKeep}
+          keptSources={keptSources} onDelete={onDelete} onRead={onRead} canRead={canRead} />
+      ) : (
       <div className="divide-y divide-ink-800/70">
         {rows.map((c, i) => {
           const who = c.groups.join(' & ') || c.scanlator || '';
@@ -165,6 +184,95 @@ export function ChapterVersionsSheet({ number, ghost, book, copies, sourceNames,
           );
         })}
       </div>
+      )}
     </Sheet>
+  );
+}
+
+/**
+ * The rows of a chapter on the server: the accordion's copies (one per source, the endorsed file first, then the kept copies and
+ * the ones not here yet, each by source name), then under "Also listed" what else the sources list for the number.
+ */
+function HeldRows({ rows, rowId, isAdmin, onReadHeld, onEndorse, canEndorse, onKeep, keptSources, onDelete, onRead, canRead }: {
+  rows: SheetCopy[];
+  rowId: string;
+  isAdmin: boolean;
+  onReadHeld?: (copy: ChapterCopy) => void;
+  onEndorse?: (sourceId: string) => void;
+  canEndorse?: (sourceId: string) => boolean;
+  onKeep?: (copy: VersionCopy) => void;
+  keptSources?: ReadonlySet<string>;
+  onDelete?: () => void;
+  onRead?: (copy: VersionCopy) => void;
+  canRead?: (copy: VersionCopy) => boolean;
+}) {
+  const main = rows.filter((r) => !r.extra);
+  const extra = rows.filter((r) => r.extra);
+  const row = ({ copy: c, listing }: SheetCopy, i: number) => {
+    const id = `${rowId}-h${i}`;
+    // A held copy reads as its accordion row does; one not here yet is previewed from its source, read-only.
+    const read = c.held ? (onReadHeld ? () => onReadHeld(c) : undefined)
+      : listing && onRead && (canRead ? canRead(listing) : true) ? () => onRead(listing) : undefined;
+    return (
+      <div key={`${c.endorsed ? 'endorsed' : c.sourceId}-${listing?.key ?? i}`} data-sheet-copy={c.endorsed ? 'endorsed' : c.sourceId ?? ''}
+        data-held={c.held ? '' : undefined} className="flex items-center gap-2.5 py-2.5 text-xs">
+        <GroupAvatar name={c.group || '?'} size={18} />
+        <span className="min-w-0 flex-1">
+          <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
+            <span id={id} dir="auto" aria-current={c.reading ? 'true' : undefined}
+              className={`truncate text-sm font-medium ${c.reading ? 'text-accent' : c.held ? 'text-fog-100' : 'text-fog-300'}`}>{copyName(c, tr('This server'))}</span>
+            <CopyTags copy={c} />
+            {listing?.otherLanguage && <span title={tr('Another language than the series’: the server never takes it')} className="rounded-[4px] border border-amber-500/40 px-1.5 text-xs leading-4 text-amber-300" data-copy-other-language>{languageName(listing.otherLanguage)}</span>}
+            {listing?.blocked && !c.held && <span className="rounded-[4px] border border-rose-500/40 px-1.5 text-xs leading-4 text-rose-300">{tr('blocked group')}</span>}
+            {c.reading && <span className="sr-only">{tr('Reading')}</span>}
+          </span>
+          {(c.title || c.group) && (
+            <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-fog-300">
+              {c.title && <span dir="auto" data-copy-title className="truncate">{c.title}</span>}
+              {c.group && (
+                <span className="flex min-w-0 items-center gap-1 text-fog-400">
+                  <IcUser aria-hidden width={11} height={11} className="shrink-0" />
+                  <span dir="auto" className="truncate">{c.group}</span>
+                </span>
+              )}
+            </span>
+          )}
+          <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-fog-500">
+            {copyPages(c.pages) && <span className="tabular-nums">{copyPages(c.pages)}</span>}
+            {listing?.publishedAt && <span>{relativeTime(listing.publishedAt)}</span>}
+            {!c.held && <span>{tr('Not on the server yet')}</span>}
+          </span>
+        </span>
+        <span className="flex max-w-[48%] shrink-0 flex-wrap items-center justify-end gap-1.5">
+          {read && (
+            <button type="button" onClick={read} aria-describedby={id} data-read-version className="btn-key"
+              title={c.held ? tr('Open this copy in the reader') : tr('Read this version from its source. Nothing is saved.')}>{tr('Read')}</button>
+          )}
+          {onEndorse && isAdmin && !c.endorsed && c.sourceId && !c.sourceId.startsWith('@') && (canEndorse ? canEndorse(c.sourceId) : true) && (
+            <button type="button" onClick={() => onEndorse(c.sourceId!)} aria-describedby={id} className="btn-key"
+              title={tr('Make this copy the chapter’s file on the server')} data-endorse-version>{tr('Endorse')}</button>
+          )}
+          {onKeep && !c.held && listing && (keptSources?.has(listing.source)
+            ? <span className="text-xs text-fog-500" data-version-kept>{tr('Kept')}</span>
+            : <button type="button" onClick={() => onKeep(listing)} aria-describedby={id} data-keep-version className="btn-key"
+                title={tr('Keep this copy beside the endorsed one, so readers can choose it')}>{tr('Also keep')}</button>)}
+          {onDelete && c.endorsed && (
+            <button type="button" onClick={onDelete} aria-describedby={id} data-delete-version className="btn-key btn-key-danger"
+              title={tr('Delete the file on the server')}>{tr('Delete file')}</button>
+          )}
+        </span>
+      </div>
+    );
+  };
+  return (
+    <>
+      <div data-sheet-copies className="divide-y divide-ink-800/70">{main.map(row)}</div>
+      {extra.length > 0 && (
+        <>
+          <p className="mt-3 border-t border-ink-800/70 pt-3 text-xs font-medium uppercase tracking-wide text-fog-500">{tr('Also listed')}</p>
+          <div data-sheet-extra className="divide-y divide-ink-800/70">{extra.map((r, i) => row(r, main.length + i))}</div>
+        </>
+      )}
+    </>
   );
 }

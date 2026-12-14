@@ -64,7 +64,8 @@ import { seriesBooksQuery, seriesQuery } from '@/lib/seriesPrefetch';
 import { fetchAllBooks } from '@/lib/seriesBooks';
 import { fetchingToast } from '@/lib/jobs';
 import { ALL_GROUPS, copySourceId, groupsOfRow, matchesGroup } from '@/lib/groupFilter';
-import { copiesForGroup, copiesOf, endorsedOrigin, pickFor, type ChapterCopy } from '@/lib/chapterCopies';
+import { copiesForGroup, copiesOf, copyName, endorsedOrigin, pickFor, sheetCopies, type ChapterCopy } from '@/lib/chapterCopies';
+import { CopyTags, copyPages } from '@/components/CopyTags';
 import { chapterNumberMatcher } from '@/lib/chapterNumberFilter';
 import { SourcesSheet, useCheckNow, useSeriesGroups } from '@/components/SourcesSheet';
 import { ColorToggle, ReadFromPicker, useKept } from '@/components/KeptVersions';
@@ -743,11 +744,9 @@ function CopyRow({ copy: c, fetching, onRead, onReadNewTab, items }: { copy: Cha
         // Wraps on a phone (2026-12-14): one line at 390 px cut every part to a stub -- "Weeb Ce… S… O..".
         className={`flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-start text-xs transition-colors max-lg:flex-wrap max-lg:gap-y-0.5 hover:bg-white/[0.05] disabled:cursor-wait pointer-coarse:py-2.5 ${c.reading ? 'bg-accent/[0.07]' : ''} ${c.held ? '' : 'opacity-70 hover:opacity-100'}`}>
         <span aria-hidden className="shrink-0 text-fog-600">└</span>
-        <span dir="auto" className={`min-w-0 truncate font-medium ${c.reading ? 'text-accent' : c.held ? 'text-fog-100' : 'text-fog-300'}`}>{c.sourceName ?? tr('This server')}</span>
-        {c.endorsed && <span data-copy-endorsed className="shrink-0 rounded-[4px] border border-accent/50 px-1 text-xs font-semibold uppercase tracking-wide text-accent">{tr('Endorsed')}</span>}
-        {c.colored && <span data-copy-colored className="shrink-0 rounded-[4px] border border-amber-300/50 px-1 text-xs font-semibold uppercase tracking-wide text-amber-300">{tr('Colored')}</span>}
-        {/* The source stamped its banner or logo on this copy's pages (Admin → Health → Source stamps). */}
-        {c.stamped && <span data-copy-stamped title={tr('This source put its banner or logo on the pages')} className="shrink-0 rounded-[4px] border border-fog-500/50 px-1 text-xs font-semibold uppercase tracking-wide text-fog-400">{tr('Stamped')}</span>}
+        <span dir="auto" className={`min-w-0 truncate font-medium ${c.reading ? 'text-accent' : c.held ? 'text-fog-100' : 'text-fog-300'}`}>{copyName(c, tr('This server'))}</span>
+        {/* Endorsed, Colored, Stamped: the Versions sheet draws the same tags (components/CopyTags.tsx). */}
+        <CopyTags copy={c} />
         {/* The chapter's title as this copy's source lists it: sources name the same chapter differently. */}
         {c.title && <span dir="auto" data-copy-title className="min-w-0 truncate text-fog-300">{c.title}</span>}
         {c.group && (
@@ -758,7 +757,7 @@ function CopyRow({ copy: c, fetching, onRead, onReadNewTab, items }: { copy: Cha
           </span>
         )}
         <span className="ms-auto shrink-0 tabular-nums text-fog-500">
-          {c.pages > 0 ? (c.pages === 1 ? tr('1 page') : tr('{n} pages', { n: c.pages })) : ''}
+          {copyPages(c.pages)}
         </span>
         {/* Not here yet: a press downloads it, then reads it. */}
         {!c.held && (fetching === c.sourceId
@@ -3010,6 +3009,14 @@ function SeriesInner() {
       {chapterSheet && (
         <ChapterVersionsSheet number={chapterSheet.number} ghost={chapterSheet.ghost} book={chapterSheet.book}
           copies={versionsOf.get(chapterSheet.number) ?? []} sourceNames={sourceNames} isAdmin={isAdmin}
+          // A chapter on the server: the accordion's rows, word for word (lib/chapterCopies.ts sheetCopies, 2026-12-14). A press on Read is a
+          // press on its accordion row, and Endorse is the copy menu's.
+          held={chapterSheet.book ? sheetCopies(copiesFor(chapterSheet.book), versionsOf.get(chapterSheet.number),
+            { names: copyNames, coloredSource: keptData?.coloredSource ?? null }) : undefined}
+          onReadHeld={chapterSheet.book ? (c) => { const b = chapterSheet.book!; setChapterSheet(null); void readCopy(b, c); } : undefined}
+          onEndorse={chapterSheet.book && isAdmin && chapterSheet.book.owned !== false
+            ? (sid) => { const n = chapterSheet.number; setChapterSheet(null); void endorse(n, sid); } : undefined}
+          canEndorse={(sid) => followedSource(sid) && (series?.sources ?? []).some((x) => x.sourceId === sid)}
           mayFetch={!!chapterSheet.ghost && canDownload(user)}
           // Replacing a file on the server is an admin's call: it changes what everyone reads -- and only a
           // file Uchiyomi downloaded can be replaced (`refetchable` above draws the same line): the server
