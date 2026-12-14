@@ -309,7 +309,10 @@ test('the page reads both views through the live answers, hides owned works on t
   assert.match(code, /const keys = fromKey\.current \? \[fromKey\.current\] :/, 'an add is not keyed by the card\'s work');
   assert.doesNotMatch(code, /\.add\(normTitle\(r\.title\)\)/, 'an add is not keyed by the card\'s work');
   assert.match(code, /onClose=\{\(\) => \{ fromKey\.current = null; setSeed\(null\); \}\}/, 'a closed dialog leaves its card for the next add from the hero');
-  assert.match(code, /item=\{\{ \.\.\.it, inLibrary: it\.inLibrary \|\| shownAdded\.has\(workKey\(it\)\) \}\}/, 'a search card added on this visit does not read In library');
+  assert.match(code, /item=\{\{ \.\.\.it, inLibrary: it\.inLibrary \|\| shownAdded\.has\(workKey\(it\)\), librarySeriesId: it\.librarySeriesId \?\? addedIdOf\(it\) \}\}/, 'a search card added on this visit does not read In library, or cannot be opened');
+  // 2026-12-14: a card added on this visit opens its series -- the add's answer names it, else the job card does.
+  assert.match(code, /setAddedRows\(\(prev\) => \(\{ \.\.\.prev, \.\.\.Object\.fromEntries\(keys\.filter\(Boolean\)\.map\(\(k\) => \[k, \{ folder: r\.folder, seriesId: r\.seriesId \}\]\)\) \}\)\);/);
+  assert.match(code, /row\.seriesId \?\? \(jobsData\?\.content \?\? \[\]\)\.find\(\(j\) => j\.folder === row\.folder && j\.seriesId\)\?\.seriesId/, 'a fresh download\'s card never learns its series from the job');
 });
 
 const w = (title: string, extra: Partial<WallItem> = {}): WallItem => ({ source: 's', sourceId: title, title, ...extra });

@@ -224,6 +224,12 @@ function DiscoverInner() {
    * no refetch. `fromKey` is the work of the card the open dialog came from -- null from the hero, which has none.
    */
   const [added, setAdded] = useState<Set<string>>(new Set());
+  /**
+   * Where each added card's series is (2026-12-14): the add's answer names it when the server knows it already, and a
+   * fresh download's job card names it once its first chapter is in. Until then an "In library" card was a disabled
+   * button -- the title just added could not be opened from the card that added it.
+   */
+  const [addedRows, setAddedRows] = useState<Record<string, { folder: string; seriesId?: string }>>({});
   const fromKey = useRef<string | null>(null);
   /**
    * The AniList rails' cards this visit added (v0.61.0): off their rail at once, as an added card leaves the wall.
@@ -621,9 +627,18 @@ function DiscoverInner() {
   // admin (components/MemberDiscover.tsx). Nothing on it asks a source or any outside service.
   if (!mayAdd) return <MemberDiscover />;
 
+  // The series a card added on this visit landed on, by its work (the add's answer, else its job card's).
+  const addedIdOf = (it: SourceItem): string | undefined => {
+    const k = workKey(it);
+    for (const [key, row] of Object.entries(addedRows)) {
+      if (key !== k && wallWorks[key]?.work !== k && searchWorks[key]?.work !== k) continue;
+      return row.seriesId ?? (jobsData?.content ?? []).find((j) => j.folder === row.folder && j.seriesId)?.seriesId ?? undefined;
+    }
+    return undefined;
+  };
   // Every card names its sources, one of them or five, in Newest, Popular and search alike (v0.56.0).
   const cardsOf = (from: number, to: number) => wall.items.slice(from, to).map((it, k) => (
-    <SourceCard key={`${it.source}:${it.sourceId}`} item={{ ...it, inLibrary: it.inLibrary || shownAdded.has(workKey(it)) }}
+    <SourceCard key={`${it.source}:${it.sourceId}`} item={{ ...it, inLibrary: it.inLibrary || shownAdded.has(workKey(it)), librarySeriesId: it.librarySeriesId ?? addedIdOf(it) }}
       providers={stackOf(it)}
       onAdd={() => open(it)} altCovers={altCoversOf(it)} eager={from + k < 12} />
   ));
@@ -875,6 +890,7 @@ function DiscoverInner() {
             const title = normTitle(r.title);
             const keys = fromKey.current ? [fromKey.current] : title ? wall.items.filter((c) => normTitle(c.title) === title).map(workKey) : [];
             setAdded((prev) => new Set([...prev, ...keys.filter(Boolean)]));
+            setAddedRows((prev) => ({ ...prev, ...Object.fromEntries(keys.filter(Boolean).map((k) => [k, { folder: r.folder, seriesId: r.seriesId }])) }));
             // From an AniList rail (v0.61.0): that card leaves its rail.
             const railCard = fromRail.current;
             if (railCard) setRailAdded((prev) => new Set(prev).add(railCard));
