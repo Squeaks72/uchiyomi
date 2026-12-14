@@ -11,7 +11,7 @@ export interface RepairProposal {
   id: string;
   runId: string | null;
   check: string;
-  kind: 'merge' | 'renumber' | 'delete_twice' | 'delete_odd' | string;
+  kind: 'merge' | 'renumber' | 'delete_twice' | 'delete_odd' | 'switch_source' | string;
   targets: Record<string, unknown>;
   summary: string;
   summarySaid?: Said | null;
@@ -20,6 +20,8 @@ export interface RepairProposal {
   decidedBy?: string | null;
   decidedAt?: string | null;
   result?: Record<string, unknown> | null;
+  /** 2026-12-14: an applied proposal's changes that can still be undone, and those undone (bff lib/repairJournal.ts). */
+  undo?: { done: number; undone: number };
 }
 
 /** How long a decided proposal stays on the strip, so its outcome is seen: a day. */
@@ -42,13 +44,14 @@ const STALE_WHY: Record<string, () => string> = {
   refused: () => tr('The merge was refused; nothing was done.'),
   plan_changed: () => tr('The renumbering plan changed since; nothing was done.'),
   guarded: () => tr('A guard kept it (a bookmark, or outside the download folder); nothing was done.'),
+  moved: () => tr('The series is on another source now; nothing was done.'),
 };
 
 /** The outcome of a decided proposal, in words; '' for one still pending. */
-export function outcomeText(p: Pick<RepairProposal, 'status' | 'result'>): string {
+export function outcomeText(p: Pick<RepairProposal, 'status' | 'result' | 'undo'>): string {
   const why = typeof p.result?.why === 'string' ? p.result.why : '';
   switch (p.status) {
-    case 'applied': return tr('Done');
+    case 'applied': return p.undo && !p.undo.done && p.undo.undone ? tr('Done, then undone') : tr('Done');
     case 'dismissed': return tr('Dismissed');
     case 'stale': return `${tr('Not needed any more')} · ${(STALE_WHY[why] ?? (() => tr('The situation changed; nothing was done.')))()}`;
     case 'failed': return tr('It could not be done. The server log has the details.');

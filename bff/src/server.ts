@@ -821,7 +821,7 @@ async function main() {
     async function tick() {
       let next = REPAIR_HOURS * 60 * 60 * 1000;
       try {
-        const s = await pool.query('SELECT repair_enabled, nightly_mode FROM server_settings WHERE id = 1');
+        const s = await pool.query('SELECT repair_enabled, nightly_mode, nightly_proposals FROM server_settings WHERE id = 1');
         // The safety gate (2026-12-02): Fix everything merges, deletes and renumbers, which nothing undoes, and it runs
         // with nobody watching. Only after a backup that succeeded in the last 26 hours; otherwise the safe repair runs
         // in its place and says why (RepairResult.gate), and the admins are told (lib/healthAlerts.ts checkNightly).
@@ -855,7 +855,9 @@ async function main() {
           // on Health, with nobody's name on it -- the background view that sees everything, as the scanner's. Read every
           // tick, so the choice applies to the next night without a restart. Beside a repair, a Find or another Fix
           // everything it waits ten minutes, as for a sweep.
-          const r = startAutofix(null, { origin: 'nightly', log: app.log });
+          // 2026-12-14: it proposes what needs an OK (merges, deletes, renumbers, source switches) unless Admin -> Settings
+          // says to do it, journaled so Undo this run puts it back (lib/repairJournal.ts).
+          const r = startAutofix(null, { origin: 'nightly', log: app.log, propose: s.rows[0]?.nightly_proposals !== false });
           if ('busy' in r) {
             app.log.info(`repair: Fix everything could not start beside a running ${r.busy}, trying again in ${r.busy === 'sweep' && runtime.finishing ? 'a minute' : '10 minutes'}`);
             next = r.busy === 'sweep' && runtime.finishing ? 60 * 1000 : 10 * 60 * 1000;

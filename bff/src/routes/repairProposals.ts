@@ -16,7 +16,8 @@ import { say, saidOf, englishOf, type Said } from '../lib/said';
 import {
   listProposals, proposalSeriesIds, PROPOSAL_STATUSES, type ProposalRow, type ProposalStatus,
 } from '../lib/repairProposals';
-import { applyProposal, approveProposals, dismissRepairProposal } from '../lib/autofix';
+import { applyProposal, approveProposals, dismissRepairProposal, undoProposal, undoRun } from '../lib/autofix';
+import { runJournal, undoCounts, UNDO_DAYS, type JournalRow } from '../lib/repairJournal';
 
 /** A proposal on the wire (bff/openapi.yaml RepairProposal). */
 export interface ProposalView {
@@ -32,12 +33,25 @@ export interface ProposalView {
   decidedBy: string | null;
   decidedAt: string | null;
   result: Record<string, unknown> | null;
+  /** 2026-12-14: an applied proposal's changes in the undo journal -- still undoable (`done`), and undone. */
+  undo?: { done: number; undone: number };
+}
+
+/** One change in a run's undo journal (bff/openapi.yaml RepairJournalEntry). */
+export interface JournalView {
+  id: string;
+  kind: string;
+  at: string;
+  said: Said | null;
+  state: string;
+  why: string | null;
 }
 
 const HIDDEN = saidOf(say('proposal.hidden'));
 
 async function views(req: FastifyRequest, rows: ProposalRow[]): Promise<ProposalView[]> {
   const ids = [...new Set(rows.flatMap(proposalSeriesIds))];
+  const undo = await undoCounts(rows.filter((r) => r.status === 'applied').map((r) => r.id), 'proposal').catch(() => new Map());
   const named = ids.length ? await nameableIds(ids, await viewCtxFor(userIdOf(req), roleOf(req), { hideAdult: hideAdult(req) })) : new Set<string>();
   const who = new Map((await q<{ id: string; username: string | null }>(
     'SELECT id::text AS id, username FROM users WHERE id::text = ANY($1::text[])',
@@ -52,11 +66,30 @@ async function views(req: FastifyRequest, rows: ProposalRow[]): Promise<Proposal
       decidedBy: r.decided_by ? who.get(r.decided_by) ?? null : null,
       decidedAt: r.decided_at ? new Date(r.decided_at).toISOString() : null,
       result: r.result,
+      ...(undo.get(r.id) ? { undo: { done: undo.get(r.id)!.done, undone: undo.get(r.id)!.undone } } : {}),
     };
   });
 }
 
 const ID = z.string().regex(/^[0-9a-f-]{36}$/i);
+
+/** A run's journal as an admin reads it: a line naming a series their reach hides reads `proposal.hidden`. */
+async function journalViews(req: FastifyRequest, rows: JournalRow[]): Promise<JournalView[]> {
+  const ids = [...new Set(rows.flatMap((r) => r.series_ids ?? []))];
+  const named = ids.length ? await nameableIds(ids, await viewCtxFor(userIdOf(req), roleOf(req), { hideAdult: hideAdult(req) })) : new Set<string>();
+  return rows.map((r) => ({
+    id: r.id, kind: r.kind, at: new Date(r.at).toISOString(),
+    said: (r.series_ids ?? []).every((id) => named.has(id)) ? r.said : HIDDEN,
+    state: r.state, why: typeof r.result?.why === 'string' ? r.result.why : null,
+  }));
+}
+
+/** What an undo answers, the same for a run and a proposal. */
+function undoReply(reply: import('fastify').FastifyReply, r: Awaited<ReturnType<typeof undoRun>>) {
+  if ('notFound' in r) return reply.code(404).send({ error: 'not_found' });
+  if ('busy' in r) return reply.code(409).send({ error: 'busy', running: r.busy });
+  return { ok: true, ...r };
+}
 
 export default async function repairProposalRoutes(app: FastifyInstance) {
   /** The proposals, newest first: `status` narrows them (pending, applied, …); pending ones past 14 days turn stale first. */
@@ -76,7 +109,8 @@ export default async function repairProposalRoutes(app: FastifyInstance) {
   app.post('/api/admin/repair/proposals/:id/approve', async (req, reply) => {
     const id = ID.safeParse((req.params as { id: string }).id);
     if (!id.success) return reply.code(404).send({ error: 'not_found' });
-    const r = await applyProposal(id.data, userIdOf(req) ?? null, { req });
+    const ctx = await viewCtxFor(userIdOf(req), roleOf(req), { hideAdult: false });
+    const r = await applyProposal(id.data, userIdOf(req) ?? null, { req, ctx });
     if ('notFound' in r) return reply.code(404).send({ error: 'not_found' });
     if ('busy' in r) return reply.code(409).send({ error: 'busy', running: r.busy });
     if ('decided' in r) return reply.code(409).send({ error: 'decided', proposal: (await views(req, [r.decided]))[0] });
@@ -100,7 +134,36 @@ export default async function repairProposalRoutes(app: FastifyInstance) {
   app.post('/api/admin/repair/proposals/approve-all', async (req, reply) => {
     const b = z.object({ ids: z.array(ID).max(500).optional() }).strict().safeParse(req.body ?? {});
     if (!b.success) return reply.code(400).send({ error: 'bad_request' });
-    const r = await approveProposals(b.data.ids ?? null, userIdOf(req) ?? null, { req });
+    const ctx = await viewCtxFor(userIdOf(req), roleOf(req), { hideAdult: false });
+    const r = await approveProposals(b.data.ids ?? null, userIdOf(req) ?? null, { req, ctx });
     return { ok: !r.busy, results: r.results, ...(r.busy ? { busy: r.busy } : {}) };
+  });
+
+  /**
+   * 2026-12-14 (lib/repairJournal.ts): undo what approving a proposal changed. 200 with what was put back, and what could
+   * not be and why; 409 `busy` beside a run; 404 when there is no such proposal.
+   */
+  app.post('/api/admin/repair/proposals/:id/undo', async (req, reply) => {
+    const id = ID.safeParse((req.params as { id: string }).id);
+    if (!id.success) return reply.code(404).send({ error: 'not_found' });
+    return undoReply(reply, await undoProposal(id.data, userIdOf(req) ?? null, { req }));
+  });
+
+  /**
+   * A Fix everything run's undo journal: every change it made itself, oldest first, with whether each can still be undone
+   * (`done`), was (`undone`), could not be (`failed`, with why) or is past the two weeks undo is kept (`expired`).
+   */
+  app.get('/api/admin/repair/runs/:id/journal', async (req, reply) => {
+    const id = ID.safeParse((req.params as { id: string }).id);
+    if (!id.success) return reply.code(404).send({ error: 'not_found' });
+    const rows = await runJournal(id.data);
+    return { content: await journalViews(req, rows), undoDays: UNDO_DAYS };
+  });
+
+  /** "Undo this run": put back every change the run made itself, newest first. As the proposal's undo answers. */
+  app.post('/api/admin/repair/runs/:id/undo', async (req, reply) => {
+    const id = ID.safeParse((req.params as { id: string }).id);
+    if (!id.success) return reply.code(404).send({ error: 'not_found' });
+    return undoReply(reply, await undoRun(id.data, userIdOf(req) ?? null, { req }));
   });
 }

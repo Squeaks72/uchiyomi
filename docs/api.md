@@ -781,6 +781,21 @@ repair, a Find, a sweep or a download in its folder (it stays pending); 409 `{er
 `{ok, results: [{id, status}], busy?}`, stopping at the first `busy`. A pending proposal 14 days old turns `stale`, and
 a nightly that finds the same thing again (same kind and targets) keeps the one pending row.
 
+**Safe automatic fixing: switches as proposals, and Undo** (since 2026-12-14, fork). The nightly also proposes
+main-source switches instead of making them: its Replace runs are reviews, and each series' best candidate is a
+`switch_source` proposal (`targets {seriesId, from, into}`, `summarySaid` `proposal.switch`); approving it promotes
+through that review. Admin settings `nightlyProposals` (default `true`): `false` has the nightly do all of it, journaled.
+Every change a Fix everything run makes -- a main source switched, a source turned off, editions linked, an extension
+kept, chapters deleted, series merged, a series renumbered -- and every change an approved proposal makes is kept in an
+undo journal for 14 days; files a run deletes are moved into the download folder's `.uchiyomi-undo/` meanwhile.
+`GET /api/admin/repair/runs/:id/journal` answers `{content: [{id, kind, at, said, state, why}], undoDays}` (`state`
+`done` -- still undoable --, `undone`, `failed` with `why`, or `expired`). `POST /api/admin/repair/runs/:id/undo` puts
+back every `done` change of the run, newest first; `POST /api/admin/repair/proposals/:id/undo` those of one approved
+proposal. Both answer `{ok, undone, failed: [{id, kind, why}], expired, total}`, 409 `{error: 'busy', running}` beside a
+run, 404. An undone change is not done or proposed again for 30 days. Fix everything run records (`GET
+/api/admin/health/autofix`, `GET /api/admin/tasks/repair/runs`) carry `undo {done, undone, total}`, and an applied
+proposal `undo {done, undone}`.
+
 `GET /api/admin/health/summary` (since v0.48.0) is the cheap question the app's header asks: the last report
 boiled down to `{at, worst, count, headline, key, checks}`, answered from what the Health page or the server's
 own six-hourly run stored, never by running the checks. `key` changes only when *which* checks found something
@@ -2041,6 +2056,8 @@ POST   /api/admin/health/autofix  GET    /api/admin/health/autofix
 GET    /api/admin/health/autofix/:runId POST /api/admin/health/autofix/stop
 GET    /api/admin/repair/proposals POST /api/admin/repair/proposals/approve-all
 POST   /api/admin/repair/proposals/:id/approve POST /api/admin/repair/proposals/:id/dismiss
+POST   /api/admin/repair/proposals/:id/undo GET /api/admin/repair/runs/:id/journal
+POST   /api/admin/repair/runs/:id/undo
 GET    /api/admin/settings        PATCH  /api/admin/settings
 GET    /api/admin/translate       PUT    /api/admin/translate
 DELETE /api/admin/translate       POST   /api/admin/translate/download

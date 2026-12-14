@@ -21,9 +21,11 @@ import { refileFailures } from './chapterFailures';
 import { setDisabled, pruneOrphanedHealth } from './sourceHealth';
 import { mainSourceCounts } from './findScope';
 import { readSites, writeSites } from './sources/customSites';
-import { reloadAll, isSwAdapterId, SW_PREFIX } from './sources';
+import { reloadAll, isSwAdapterId, SW_PREFIX, getSource } from './sources';
 import { setSourcesEnabled } from './sources/suwayomi/langs';
 import { scheduleHealthSummaryRefresh } from './healthSummary';
+import { record as journal, type JournalCtx } from './repairJournal';
+import { say } from './said';
 
 export type RetireHow = 'off' | 'remove';
 export type Retired =
@@ -37,11 +39,20 @@ export async function mainUses(sourceId: string): Promise<number> {
 
 export async function retireSource(
   sourceId: string,
-  o: { how: RetireHow; userId: string | null; req?: FastifyRequest; via?: 'admin' | 'replace' | 'autofix'; runId?: string },
+  o: {
+    how: RetireHow; userId: string | null; req?: FastifyRequest; via?: 'admin' | 'replace' | 'autofix'; runId?: string;
+    /** 2026-12-14 (lib/repairJournal.ts): a Fix everything run's retirement, journaled with the follows it drops. Only `off`. */
+    journal?: JournalCtx | null;
+  },
 ): Promise<Retired> {
   // Reintroduce by dropping it: "refuses while it is some series' main source" in retireSource.int.test.ts retires it.
   const main = await mainUses(sourceId);
   if (main > 0) return { inUse: main };
+  // What Undo needs to bring the follows back (lib/repairJournal.ts undoSourceOff), read before they go.
+  const follows = o.journal
+    ? await q<{ series_id: string; source_series_id: string; title: string | null; coverage: number | null; added_by: string | null }>(
+      'SELECT series_id, source_series_id, title, coverage, added_by::text AS added_by FROM series_sources WHERE source_id = $1', [sourceId]).catch(() => [])
+    : [];
   // Its follows, with the listing rows they carried (the unfollow route's rule).
   const dropped = await q<{ series_id: string }>('DELETE FROM series_sources WHERE source_id = $1 RETURNING series_id', [sourceId]);
   if (dropped.length) {
@@ -66,7 +77,12 @@ export async function retireSource(
       done = 'switched_off';
     }
   }
-  if (done === 'turned_off') await setDisabled(sourceId, true);
+  if (done === 'turned_off') {
+    await setDisabled(sourceId, true);
+    const name = getSource(sourceId)?.name ?? sourceId;
+    await journal(o.journal, 'source_off', { sourceId, name, follows },
+      { seriesIds: follows.map((f) => f.series_id), said: say('journal.sourceOff', { name, n: follows.length }) });
+  }
   await logAudit('source.retire', {
     userId: o.userId,
     detail: { source: sourceId, how: o.how, done, followsDropped: dropped.length, via: o.via ?? 'admin', ...(o.runId ? { runId: o.runId } : {}) },

@@ -86,6 +86,8 @@ export interface AutofixRun {
   summary?: AutofixSummary;
   /** The full detail, for Details: at most 200 lines, newest last. */
   log?: Said[];
+  /** 2026-12-14: a finished run's changes still undoable, undone, and in all (bff lib/repairJournal.ts). */
+  undo?: { done: number; undone: number; total: number };
 }
 
 /** GET /api/admin/health/autofix: the live run, and the newest finished one. */

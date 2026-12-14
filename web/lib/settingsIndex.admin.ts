@@ -117,6 +117,8 @@ export const ADMIN_SETTINGS: SettingsIndex = {
     { id: 'panels-on-import', cat: 'maintenance', more: 'panels-more', label: 'Find panels when chapters arrive', keywords: ['panels', 'panel detection', 'import', 'new chapters', 'download'] },
     { id: 'panels-tier', cat: 'maintenance', more: 'panels-more', label: 'Panel detection size', keywords: ['panels', 'panel detection', 'model', 'fast', 'careful', 'thorough', 'try harder'] },
     { id: 'nightly-repair', cat: 'maintenance', label: 'Repair the library nightly', keywords: ['repair', 'fix everything', 'autofix', 'nightly'] },
+    { id: 'nightly-proposals', cat: 'maintenance', label: 'Ask before merges, deletes and source switches',
+      keywords: ['proposals', 'approve', 'undo', 'fix everything', 'nightly', 'merge', 'delete', 'source switch', 'safe'] },
     { id: 'repair-hour', cat: 'maintenance', label: 'Repair runs at', keywords: ['repair time', 'nightly time', 'overnight', 'hour', 'schedule'] },
     { id: 'bookorbit-sync', cat: 'server', label: 'BookOrbit sync', keywords: ['bookorbit', 'sync', 'reading progress', 'manga', 'two-way', 'connections'] },
     { id: 'comics-sources', cat: 'server', label: 'Comics: metadata and download services', keywords: ['comics', 'western comics', 'metron', 'comicvine', 'getcomics', 'shelfmark', 'libgen', 'prowlarr', 'sabnzbd', 'usenet', 'internet archive', 'api key', 'connections'] },

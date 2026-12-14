@@ -1,7 +1,8 @@
 'use client';
 // Repair proposals on Health's "Last night" strip (2026-12-08, bff lib/repairProposals.ts): what the unattended nightly Fix
-// everything left for an admin's OK instead of doing -- merges, deletes, renumbers. Approve and Dismiss ask nothing (the key
-// says what it does); Approve all asks once, since none of them can be undone. HealthTriage.tsx's LastNightStrip draws it.
+// everything left for an admin's OK instead of doing -- merges, deletes, renumbers and, since 2026-12-14, main-source
+// switches. Approve and Dismiss ask nothing (the key says what it does); Approve all asks once. What an approval changed
+// can be undone for two weeks (Undo on its outcome line, components/UndoRun.tsx). HealthTriage.tsx's LastNightStrip draws it.
 //
 // Phone first, as the rest of Health: every line wraps, text is never under 12 px, keys are 40 px tall under a finger
 // (globals.css), and nothing moves.
@@ -12,6 +13,7 @@ import { t as tr } from '@/lib/i18n';
 import { ConfirmDialog, msgOf } from '@/components/ConfirmDialog';
 import { useToast } from '@/components/Toast';
 import { outcomeText, outcomeTone, proposalText, stripProposals, waitingText, type RepairProposal } from '@/lib/proposals';
+import { UndoProposalButton } from '@/components/UndoRun';
 
 /**
  * The repair proposals (2026-12-08, bff lib/repairProposals.ts): what the unattended nightly left for an OK instead of
@@ -52,7 +54,7 @@ export function ProposalList({ pending, decided, busy, onApprove, onDismiss, onA
               </button>
             )}
           </div>
-          <p className="mt-0.5 text-xs text-fog-400">{tr('Last night’s repair would not do these on its own: they can’t be undone.')}</p>
+          <p className="mt-0.5 text-xs text-fog-400">{tr('Last night’s repair asks before changes like these. What you approve can be undone for two weeks.')}</p>
           <ul className="mt-1.5 space-y-2">
             {pending.map((p) => (
               <li key={p.id} data-proposal={p.id} data-proposal-kind={p.kind} className="rounded-lg border border-ink-700 px-3 py-2">
@@ -77,6 +79,9 @@ export function ProposalList({ pending, decided, busy, onApprove, onDismiss, onA
                 <span className="text-fog-200">{proposalText(p)}</span>
                 {' · '}
                 <span className={tone === 'ok' ? 'text-emerald-200' : tone === 'problem' ? 'text-red-200' : 'text-fog-400'}>{outcomeText(p)}</span>
+                {p.status === 'applied' && (p.undo?.done ?? 0) > 0 && (
+                  <span className="ms-2 inline-block align-middle"><UndoProposalButton id={p.id} undo={p.undo} text={proposalText(p)} /></span>
+                )}
               </li>
             );
           })}
@@ -124,9 +129,8 @@ export function Proposals() {
       {asking && (
         <ConfirmDialog
           title={pending.length === 1 ? tr('Approve 1 change?') : tr('Approve {n} changes?', { n: pending.length })}
-          body={<p>{tr('Each is checked again first and skipped if things changed. What is done can’t be undone.')}</p>}
+          body={<p>{tr('Each is checked again first and skipped if things changed. What is done can be undone for two weeks.')}</p>}
           confirmLabel={tr('Approve all')}
-          danger
           busy={busy === 'all'}
           onConfirm={() => void approveAll()}
           onClose={() => setAsking(false)}

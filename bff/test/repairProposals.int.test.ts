@@ -200,11 +200,12 @@ async function adminApp() {
 
 // ── the classification ───────────────────────────────────────────────────────────────────────────────────────────
 
-test('the classification: exactly the merges, renumbers and deletes are irreversible, and each becomes a proposal', () => {
+test('the classification: exactly the merges, renumbers and deletes are irreversible; each, and a Replace switch, becomes a proposal', () => {
   const p = require('../src/lib/repairProposals') as typeof import('../src/lib/repairProposals');
   const irreversible = Object.entries(p.ACTION_CLASS).filter(([, c]) => c === 'irreversible').map(([k]) => k).sort();
   assert.deepEqual(irreversible, ['deletedOdd', 'deletedTwice', 'merged', 'renumbered']);
-  assert.deepEqual(Object.keys(p.PROPOSED_AS).sort(), irreversible, 'every irreversible kind has its proposal');
+  // 2026-12-14: and Replace's main-source switches (the owner: "deletes, merges, file removals, source switches").
+  assert.deepEqual(Object.keys(p.PROPOSED_AS).sort(), [...irreversible, 'replaced'].sort(), 'every irreversible kind has its proposal, and a switch');
   assert.deepEqual([...new Set(Object.values(p.PROPOSED_AS))].sort(), [...p.PROPOSAL_KINDS].sort());
   assert.equal(p.ACTION_CLASS.resumedRenumber, 'completion', 'finishing a renumber a restart cut is the only safe state');
   for (const k of ['replaced', 'retired', 'installed', 'uninstalled', 'linked', 'shortFixed', 'groupsUpgraded', 'fetched'] as const) {
@@ -216,7 +217,9 @@ test('the classification: exactly the merges, renumbers and deletes are irrevers
   const src = readFileSync(join(__dirname, '..', 'src', 'lib', 'autofix.ts'), 'utf8');
   assert.equal(src.match(/await mergeSeries\(/g)?.length, 1, 'one merge: mergePair');
   assert.equal(src.match(/await deleteChapterFiles\(/g)?.length, 2, 'two deletes: deleteTwice and deleteOdd');
-  assert.equal(src.match(/await updateSeries\([^)]*confirmRenumber: 'clean'/g)?.length, 2, 'two renumbers: the manual numbering phase and an approved proposal');
+  // One renumber, renumberNow (2026-12-14: snapshotted and journaled), for the manual numbering phase and an approved proposal.
+  assert.equal(src.match(/await updateSeries\([^)]*confirmRenumber: 'clean'/g)?.length, 1, 'one renumber: renumberNow');
+  assert.equal(src.split('renumberNow(').length - 2, 2, 'renumberNow is called by the run (behind a.propose) and by carryOut');
   for (const fn of ['mergePair(', 'deleteTwice(', 'deleteOdd(']) {
     const callers = src.split(fn).length - 2; // minus the definition
     assert.equal(callers, 2, `${fn} is called by the run (behind a.propose) and by carryOut`);

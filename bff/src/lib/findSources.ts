@@ -72,6 +72,7 @@
 import { randomUUID } from 'node:crypto';
 import type { FastifyRequest } from 'fastify';
 import { q, one, tx } from './db';
+import type { JournalCtx } from './repairJournal';
 import { getSource, listSources } from './sources';
 import type { SourceSeries } from './sources/types';
 import { healthAll, isDisabled } from './sourceHealth';
@@ -291,6 +292,8 @@ interface ActiveRun {
    * before. Null outside Fix everything.
    */
   avoid: ReadonlySet<string> | null;
+  /** 2026-12-14 (lib/repairJournal.ts): a Fix everything run's own run journals its switches and turn-off under that run. */
+  journal: JournalCtx | null;
   /** Main sources whose description read failed in this run: not asked again for the next series. */
   dead: Set<string>;
   total: number;
@@ -413,6 +416,7 @@ export async function startFind(
     const stopped = new Promise<void>((r) => { signal = r; });
     const a: ActiveRun = {
       id, userId, startedAt: Date.now(), scope, review, mode, turnOff, promoted: 0, maxAgeRating: ctx.maxAgeRating, ctx, only, avoid, dead: new Set(),
+      journal: o.autofix ? { runId: o.autofix } : null,
       total: list.length, done: 0, followed: 0, results: [],
       current: null, waiting: null, stop: false, stopped, signal, card,
     };
@@ -536,7 +540,7 @@ async function runAll(a: ActiveRun, list: Array<{ id: string; title: string }>, 
       const X = a.scope.sourceId;
       const left = (await mainSourceCounts([X]).catch(() => null))?.get(X) ?? 0;
       if (a.turnOff && status === 'done' && left === 0) {
-        await retireSource(X, { how: 'off', userId: a.userId, via: 'replace', runId: a.id })
+        await retireSource(X, { how: 'off', userId: a.userId, via: 'replace', runId: a.id, journal: a.journal })
           .catch((e) => console.warn(`[find] could not turn ${X} off: ${(e as Error)?.message || e}`));
       }
       replaced = { left, turnedOff: await isDisabled(X).catch(() => false) };
@@ -1051,7 +1055,7 @@ async function replaceFor(
     if (a.review) return done({ proposals: followerProposals(ranked, facts) });
     for (const f of ranked) {
       if (isStopped(a)) return done({ why: 'not_tried' });
-      const out = await switchMainSource(s.id, f.sourceId, { old: 'drop', ctx: a.ctx, userId: a.userId, via: 'replace', runId: a.id, expect: X });
+      const out = await switchMainSource(s.id, f.sourceId, { old: 'drop', ctx: a.ctx, userId: a.userId, via: 'replace', runId: a.id, expect: X, journal: a.journal });
       if ('ok' in out) {
         track.promoted = { from: X, fromName, to: f.sourceId, toName: f.name, via: 'follower', old: out.old };
         // Passed over: the ones that could not, and a cooling one that was not the one taken.
@@ -1080,7 +1084,7 @@ async function replaceFor(
   if (!to) return done({ why: 'no_answer', asked: found.asked, refresh: true });
   // Reintroduce by not promoting after a follow: "a series with no working follower is searched, followed and
   // promoted" in findSources.int.test.ts finds it still on the replaced source.
-  const out = await switchMainSource(s.id, to.sourceId, { old: 'drop', ctx: a.ctx, userId: a.userId, via: 'replace', runId: a.id, expect: X });
+  const out = await switchMainSource(s.id, to.sourceId, { old: 'drop', ctx: a.ctx, userId: a.userId, via: 'replace', runId: a.id, expect: X, journal: a.journal });
   if ('ok' in out) track.promoted = { from: X, fromName, to: to.sourceId, toName: to.name, via: 'search', old: out.old };
   return done({ ...('ok' in out ? {} : { why: whyOfRefusal(out.refused) }), asked: found.asked, refresh: true });
 }
@@ -1267,15 +1271,15 @@ export type PromoteRefused = Omit<DecideRefused, 'refused'> & { refused: Promote
  * Promoted, the proposal reads `promoted` and the series' result carries `promoted`.
  */
 export function promoteProposal(
-  runId: string, seriesId: string, sourceId: string, userId: string, ctx: ViewCtx,
+  runId: string, seriesId: string, sourceId: string, userId: string, ctx: ViewCtx, journal: JournalCtx | null = null,
 ): Promise<{ result: FindResult } | PromoteRefused> {
-  const next = deciding.then(() => promote(runId, seriesId, sourceId, userId, ctx));
+  const next = deciding.then(() => promote(runId, seriesId, sourceId, userId, ctx, journal));
   deciding = next.catch(() => {});
   return next;
 }
 
 async function promote(
-  runId: string, seriesId: string, sourceId: string, userId: string, ctx: ViewCtx,
+  runId: string, seriesId: string, sourceId: string, userId: string, ctx: ViewCtx, journal: JournalCtx | null,
 ): Promise<{ result: FindResult } | PromoteRefused> {
   const find = (results: FindResult[] | undefined) => {
     const r = results?.find((x) => x.seriesId === seriesId);
@@ -1326,7 +1330,7 @@ async function promote(
       });
     }
   }
-  const out = await switchMainSource(seriesId, sourceId, { old: replaceRun ? 'drop' : 'keep', ctx, userId, via: 'review', runId, expect: X });
+  const out = await switchMainSource(seriesId, sourceId, { old: replaceRun ? 'drop' : 'keep', ctx, userId, via: 'review', runId, expect: X, journal });
   if ('refused' in out) {
     return out.refused === 'not_found' ? { refused: 'not_found' }
       : { refused: out.refused, ...(out.said ? { said: out.said } : {}), ...(out.edition ? { edition: out.edition } : {}) };

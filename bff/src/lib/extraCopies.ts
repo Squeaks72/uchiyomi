@@ -31,6 +31,7 @@ import { REFETCH_BAK } from './fsAtomic';
 import { logAudit } from './audit';
 import { visibleToAll } from './visibility';
 import { EXTERNAL_ORIGINS } from './externalReaderSchema';
+import { moveAside, bucketOf, type JournalCtx } from './repairJournal';
 
 /** One live chapter row, as this module weighs it. `number` is the effective one (an admin's override first). */
 export interface Copy {
@@ -64,6 +65,12 @@ export interface ExtraCopiesResult {
   left: Partial<Record<LeftWhy, number>>;
   /** The numbers removed, for the audit line (the first 50). */
   numbers: number[];
+  /**
+   * 2026-12-14 (lib/repairJournal.ts): with `undoable`, each copy removed -- its row, its progress, its number override --
+   * and where its file was set aside (null: nothing of it was on disk, or it was outside the download folder and stays
+   * where it is), for a merge's undo (libraryAdmin.ts unmergeSeries). Absent otherwise.
+   */
+  undo?: Array<{ row: Record<string, unknown>; progress: Array<Record<string, unknown>>; override: Record<string, unknown> | null; file: string; aside: string | null }>;
 }
 
 const empty = (): ExtraCopiesResult => ({ removed: 0, deleted: 0, bytes: 0, setAside: 0, left: {}, numbers: [] });
@@ -238,20 +245,42 @@ async function deleteSetAside(c: Copy): Promise<boolean> {
  */
 export async function removeExtraCopies(
   seriesId: string, pairs: readonly CopyPair[],
-  o: { userId: string | null; via?: string; runId?: string; req?: FastifyRequest },
+  o: { userId: string | null; via?: string; runId?: string; req?: FastifyRequest; undoable?: JournalCtx | null },
 ): Promise<ExtraCopiesResult> {
   const out = empty();
   if (!pairs.length) return out;
+  if (o.undoable) out.undo = [];
   const writable = (await allWritable([DL_ROOT]).catch(() => ({ ok: false }))).ok;
   for (const pair of pairs) {
     const [k, x] = await Promise.all([fileState(pair.kept), fileState(pair.other)]);
     const choice = chooseCopy(pair, k, x);
     if (!choice) { out.left.unreachable = (out.left.unreachable ?? 0) + 1; continue; }
     const dropFile = choice.drop === pair.kept ? k : x;
+    // What Undo needs, read before the row goes: the row itself, the progress filed under it, its number override.
+    const before = o.undoable ? await one<{ row: Record<string, unknown> }>('SELECT to_jsonb(b) AS row FROM lib_books b WHERE id = $1', [choice.drop.id]) : null;
+    const progress = o.undoable
+      ? (await q<{ r: Record<string, unknown> }>('SELECT to_jsonb(p) AS r FROM read_progress p WHERE book_id = $1', [choice.drop.id])).map((r) => r.r) : [];
+    const override = o.undoable
+      ? (await one<{ r: Record<string, unknown> }>('SELECT to_jsonb(v) AS r FROM book_overrides v WHERE book_id = $1', [choice.drop.id]))?.r ?? null : null;
     const done = await removeCopy(choice.keep, choice.drop, dropFile);
     if (done === 'bookmarked') { out.left.bookmarked = (out.left.bookmarked ?? 0) + 1; continue; }
     out.removed++;
     if (out.numbers.length < 50) out.numbers.push(pair.number);
+    if (o.undoable && before) {
+      // Set aside in .uchiyomi-undo/ rather than deleted, so the merge's undo can put it back. Outside the download folder
+      // the file stays where it is (set_aside_files names it), as it always has.
+      let aside: string | null = null;
+      if (dropFile.kind === 'present' && writable && choice.drop.root === DL_ROOT) {
+        aside = await moveAside(choice.drop.file, bucketOf(o.undoable));
+        if (aside) {
+          await q('DELETE FROM set_aside_files WHERE root = $1 AND file = $2', [choice.drop.root, choice.drop.file]).catch(() => {});
+          await rm(`${containedPath(DL_ROOT, choice.drop.file)}${REFETCH_BAK}`, { force: true }).catch(() => {});
+          out.deleted++; out.bytes += dropFile.size;
+        } else out.setAside++;
+      } else if (dropFile.kind === 'present') out.setAside++;
+      out.undo!.push({ row: before.row, progress, override, file: choice.drop.file, aside });
+      continue;
+    }
     if (dropFile.kind !== 'present') continue;
     if (writable && await deleteSetAside(choice.drop)) { out.deleted++; out.bytes += dropFile.size; }
     else out.setAside++;
@@ -269,7 +298,7 @@ export async function removeExtraCopies(
   const title = (await one<{ title: string }>('SELECT title FROM lib_series WHERE id = $1', [seriesId]).catch(() => null))?.title ?? null;
   await logAudit('series.extra_copies', {
     userId: o.userId,
-    detail: { id: seriesId, title, ...out, ...(o.via ? { via: o.via } : {}), ...(o.runId ? { runId: o.runId } : {}) },
+    detail: { id: seriesId, title, ...out, undo: undefined, ...(o.via ? { via: o.via } : {}), ...(o.runId ? { runId: o.runId } : {}) },
     req: o.req,
   });
   return out;
@@ -294,7 +323,7 @@ export async function numbersSettled(seriesId: string): Promise<boolean> {
  */
 export async function removeMergeDuplicates(
   intoId: string, moved: readonly string[],
-  o: { userId: string | null; via?: string; runId?: string; req?: FastifyRequest },
+  o: { userId: string | null; via?: string; runId?: string; req?: FastifyRequest; undoable?: JournalCtx | null },
 ): Promise<ExtraCopiesResult> {
   if (!moved.length || !(await numbersSettled(intoId))) return empty();
   const came = new Set(moved);

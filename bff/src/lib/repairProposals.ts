@@ -10,6 +10,12 @@
  *   before, and leaves each irreversible step here as a row an admin approves or dismisses on Health's "Last night" strip.
  *   A Fix everything a person starts ("Fix it for me") still acts at once: the person who pressed Start is the approval.
  *
+ * 2026-12-14 (lib/repairJournal.ts): safe automatic fixing. The nightly also proposes Replace's main-source switches
+ * (`switch_source`, from a Replace run in review mode), and Admin -> Settings `nightly_proposals` (on by default) can let it
+ * do all of it instead. Whatever a run or an approval does is now journaled and undoable for UNDO_DAYS ("Undo this run",
+ * a proposal's Undo) -- deleted files are set aside, merges and renumbers snapshotted -- so "irreversible" below means
+ * "asked first at night", no longer "lost for good". What was undone is not proposed again for a while (propose).
+ *
  * THE CLASSIFICATION (every action Fix everything and the repair can take; ACTION_CLASS and REPAIR_STEP_CLASS below)
  *   Irreversible -- deletes files or rows nothing restores; PROPOSED by the nightly, done at once by a manual run:
  *     merged       libraryAdmin.ts mergeSeries: the absorbed series row is merged away (its books move, its row is
@@ -50,9 +56,13 @@
 import { q, one } from './db';
 
 export type Reversibility = 'reversible' | 'irreversible' | 'completion';
-export type ProposalKind = 'merge' | 'renumber' | 'delete_twice' | 'delete_odd';
+export type ProposalKind = 'merge' | 'renumber' | 'delete_twice' | 'delete_odd' | 'switch_source';
 export type ProposalStatus = 'pending' | 'approved' | 'dismissed' | 'applied' | 'failed' | 'stale';
-export const PROPOSAL_KINDS: readonly ProposalKind[] = ['merge', 'renumber', 'delete_twice', 'delete_odd'];
+export const PROPOSAL_KINDS: readonly ProposalKind[] = ['merge', 'renumber', 'delete_twice', 'delete_odd', 'switch_source'];
+/** The undo journal's kind of the same change (lib/repairJournal.ts): what was undone lately is not proposed again. */
+export const JOURNALED_AS: Record<ProposalKind, 'merge' | 'renumber' | 'delete' | 'switch'> = {
+  merge: 'merge', renumber: 'renumber', delete_twice: 'delete', delete_odd: 'delete', switch_source: 'switch',
+};
 export const PROPOSAL_STATUSES: readonly ProposalStatus[] = ['pending', 'approved', 'dismissed', 'applied', 'failed', 'stale'];
 
 /**
@@ -92,8 +102,14 @@ export const REPAIR_STEP_CLASS = {
   groups: 'reversible', names: 'reversible', directions: 'reversible', details: 'reversible',
 } as const satisfies Record<import('./repair').RepairStep, Reversibility>;
 
-/** The irreversible done kinds, and the proposal each becomes in the nightly. */
-export const PROPOSED_AS = { merged: 'merge', renumbered: 'renumber', deletedTwice: 'delete_twice', deletedOdd: 'delete_odd' } as const satisfies
+/**
+ * What the nightly proposes instead of doing: the irreversible done kinds -- undoable since 2026-12-14 when a run does
+ * them (lib/repairJournal.ts), still asked first -- and, since 2026-12-14 (the owner: "deletes, merges, file removals,
+ * source switches"), Replace's main-source switches, which the nightly runs as a review and proposes one by one.
+ */
+export const PROPOSED_AS = {
+  merged: 'merge', renumbered: 'renumber', deletedTwice: 'delete_twice', deletedOdd: 'delete_odd', replaced: 'switch_source',
+} as const satisfies
   Partial<Record<keyof typeof ACTION_CLASS, ProposalKind>>;
 
 /** How long a proposal waits for a decision before it turns `stale` (the next nightly proposes it again if it still applies). */
@@ -101,7 +117,7 @@ export const PROPOSAL_DAYS = 14;
 /** How long a dismissed proposal is not proposed again. */
 export const DISMISS_QUIET_DAYS = 30;
 
-/** The series/chapters a proposal is about. */
+/** The series/chapters a proposal is about. A switch: `seriesId`, its main source now (`from`) and the one proposed (`into`). */
 export interface ProposalTargets { seriesId?: string; from?: string; into?: string; bookIds?: string[] }
 
 export interface ProposalRow {
@@ -152,6 +168,11 @@ export async function propose(p: NewProposal): Promise<{ id: string; fresh: bool
       WHERE kind = $1 AND target_key = $2 AND status = 'dismissed' AND decided_at > now() - ($3 || ' days')::interval`,
     [p.kind, key, String(DISMISS_QUIET_DAYS)]).catch(() => null);
   if (quiet && quiet.n > 0) return null;
+  // Nor one an admin undid lately (lib/repairJournal.ts): undoing it said no.
+  const undone = await one<{ n: number }>(
+    `SELECT count(*)::int AS n FROM repair_journal WHERE kind = $1 AND target_key = $2 AND state = 'undone'
+        AND undone_at > now() - ($3 || ' days')::interval`, [JOURNALED_AS[p.kind], key, String(DISMISS_QUIET_DAYS)]).catch(() => null);
+  if (undone && undone.n > 0) return null;
   const row = await one<{ id: string; fresh: boolean }>(
     `INSERT INTO repair_proposals (run_id, check_id, kind, targets, target_key, summary, details)
      VALUES ($1, $2, $3, $4::jsonb, $5, $6, $7::jsonb)

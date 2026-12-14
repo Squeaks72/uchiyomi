@@ -51,6 +51,7 @@ import { scheduleHealthSummaryRefresh } from './healthSummary';
 import { carries, standingOf, standingRows } from './sourceStanding';
 import { say, type Part } from './said';
 import { refileFailures } from './chapterFailures';
+import { record as journal, type JournalCtx } from './repairJournal';
 
 /** What becomes of the old main: `auto` keeps it while it still carries the series; `keep` and `drop` decide. */
 export type OldMain = 'auto' | 'keep' | 'drop';
@@ -86,8 +87,10 @@ export interface SwitchOpts {
   ctx: ViewCtx;
   userId: string | null;
   /** Where the switch came from, for the audit line: the Sources sheet, a Replace run, or a review's Make main. */
-  via: 'manual' | 'replace' | 'review';
+  via: 'manual' | 'replace' | 'review' | 'undo';
   runId?: string;
+  /** 2026-12-14 (lib/repairJournal.ts): a Fix everything run's switch, or an approved proposal's, journaled so it can be undone. */
+  journal?: JournalCtx | null;
   /** The main source the caller saw. A Replace run passes the source it replaces: a series moved off it since is `moved`. */
   expect?: string | null;
   /**
@@ -233,6 +236,18 @@ export async function switchMainSource(seriesId: string, to: string, opts: Switc
     },
     req: opts.req,
   });
+  // What Undo puts back (lib/repairJournal.ts undoSwitch): the old main, its id there, and a language the switch pinned.
+  if (opts.journal) {
+    const fromName = from ? getSource(from)?.name ?? from : '';
+    const toName = src.name ?? to;
+    await journal(opts.journal, 'switch', {
+      seriesId, title: pre.title, from, fromRef: pre.source_series_id, to, toRef: out.r.toRef,
+      ...(out.r.langPinned ? { langPinned: out.r.langPinned } : {}), fromName, toName,
+    }, {
+      seriesIds: [seriesId], targets: { seriesId, from: from ?? undefined, into: to },
+      said: say('journal.switch', { title: pre.title, from: fromName, to: toName, seriesIds: [seriesId] }),
+    });
+  }
   // Health's sources and "can no longer update" rows count main sources: the header catches up now, not in 6 h.
   scheduleHealthSummaryRefresh();
   // The new main's copy becomes every chapter's endorsed copy, except where an admin endorsed another (lib/endorse.ts).

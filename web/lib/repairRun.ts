@@ -102,6 +102,8 @@ export interface RepairRunRecord {
   status: RunStatus;
   ms: number | null;
   result: any;
+  /** 2026-12-14: a Fix everything run's changes still undoable, undone, and in all (bff lib/repairJournal.ts). */
+  undo?: { done: number; undone: number; total: number };
 }
 
 // ---- what each action sends ------------------------------------------------------------------------

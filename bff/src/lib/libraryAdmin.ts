@@ -43,6 +43,8 @@ import { followGuard } from './seriesLang';
 import { followerLimit } from './followLimit';
 import { removeMergeDuplicates } from './extraCopies';
 import { pruneEmptyAncestors } from './emptyFolders';
+import { record as journalChange, moveAside, bucketOf, type JournalCtx, type UndoOutcome } from './repairJournal';
+import { say } from './said';
 
 export interface SeriesRow {
   id: string;
@@ -205,7 +207,15 @@ async function carryable(fromId: string, intoId: string): Promise<{ sourceId: st
  */
 export async function mergeSeries(
   fromId: string, intoId: string,
-  o: { keepOnce?: { userId: string | null; via?: string; runId?: string; req?: FastifyRequest } } = {},
+  o: {
+    keepOnce?: { userId: string | null; via?: string; runId?: string; req?: FastifyRequest };
+    /**
+     * 2026-12-14 (lib/repairJournal.ts): a Fix everything run's merge, or an approved proposal's, is undoable: what the
+     * merge moves is snapshotted first (mergeSnapshot), the copies it keeps once are set aside rather than deleted, and
+     * the change is journaled under this context for unmergeSeries.
+     */
+    journal?: JournalCtx | null;
+  } = {},
 ): Promise<MergeResult> {
   // The standing/language checks use several ordinary pool reads. Do them before opening the transaction so a burst
   // of unrelated merges cannot occupy every pool client and then deadlock waiting for another one. Core source facts
@@ -231,6 +241,7 @@ export async function mergeSeries(
     if (into.merged_into) throw new MergeConflictError({ refused: 'merged', which: 'target' });
     if (from.work_id && from.work_id === into.work_id) throw new MergeConflictError({ refused: 'same_work' });
 
+    const snap = o.journal ? await mergeSnapshot(qq, fromId, intoId, from.work_id) : null;
     const carry = carryCandidate
       && from.source_id === carryCandidate.sourceId && from.source_series_id === carryCandidate.ref
       && into.source_id !== carryCandidate.sourceId && into.numbering !== 'posting_order'
@@ -398,17 +409,164 @@ export async function mergeSeries(
       collections: cols.length,
       carried,
       movedIds: moved.map((m) => m.id),
+      snap, fromTitle: from.title, intoTitle: into.title,
     };
-  }).then(async ({ movedIds, ...r }) => {
+  }).then(async ({ movedIds, snap, fromTitle, intoTitle, ...r }) => {
     // outside the transaction: filesystem work must not hold it open
     await dropArt(fromId);
     // Each chapter both had, kept once (v0.57.0). After the commit: the books it compares are the survivor's now.
     // Reintroduce by dropping it: "a merge keeps the kept series' copy of a chapter both had" in
     // extraCopies.int.test.ts finds chapter 2 listed twice.
-    const once = o.keepOnce ? await removeMergeDuplicates(intoId, movedIds, o.keepOnce) : null;
+    const once = o.keepOnce ? await removeMergeDuplicates(intoId, movedIds, { ...o.keepOnce, undoable: o.journal ?? null }) : null;
     const keptBoth = once ? Object.values(once.left).reduce((n, x) => n + (x ?? 0), 0) : 0;
+    if (o.journal && snap) {
+      const undo: MergeUndo = { from: fromId, into: intoId, fromTitle, intoTitle, movedIds, carried: r.carried, snap, copies: once?.undo ?? [] };
+      await journalChange(o.journal, 'merge', undo as unknown as Record<string, unknown>, {
+        seriesIds: [fromId, intoId], targets: { from: fromId, into: intoId },
+        said: say('journal.merge', { from: fromTitle, into: intoTitle, seriesIds: [fromId, intoId] }),
+      });
+    }
     return { ...r, duplicates: once?.removed ?? 0, keptBoth };
   });
+}
+
+// ---- undoing a merge (2026-12-14, lib/repairJournal.ts) ----
+
+/** The per-series tables a merge folds into the survivor, and the column(s) that key a row within one series. */
+const MERGE_SERIES_TABLES: ReadonlyArray<{ table: string; key: string[] }> = [
+  { table: 'favorites', key: ['user_id'] },
+  { table: 'series_subscriptions', key: ['user_id'] },
+  { table: 'ratings', key: ['user_id'] },
+  { table: 'collection_items', key: ['collection_id'] },
+  { table: 'series_seen', key: ['user_id'] },
+  { table: 'tracker_progress', key: ['user_id', 'provider'] },
+  { table: 'listing_progress', key: ['user_id', 'number'] },
+  { table: 'series_trackers', key: ['provider'] },
+  { table: 'archive_queue', key: [] },
+  { table: 'series_alt_titles', key: ['norm'] },
+];
+/** The per-book tables a merge re-points to the survivor (mergeSeries' own list). */
+const MERGE_BOOK_TABLES = ['read_progress', 'reading_events', 'notes', 'offline_downloads', 'bookmarks'] as const;
+
+/** What a merge looked like before it moved anything: enough for unmergeSeries to split it again. */
+export interface MergeSnapshot {
+  /** The absorbed series' rows in each per-series table, as JSON. */
+  from: Record<string, Array<Record<string, unknown>>>;
+  /** The survivor's row keys in each per-series table before the merge: a row the merge added is one not among these. */
+  intoKeys: Record<string, string[]>;
+  workId: string | null;
+  /** The series that shared the absorbed one's work then (a work left with one edition dissolves). */
+  workMembers: string[];
+  /** Series merged into the absorbed one earlier (the merge flattens the chain onto the survivor). */
+  chain: string[];
+  intoHidden: number[] | null;
+  intoRemoved: number[] | null;
+}
+export interface MergeUndo {
+  from: string; into: string; fromTitle: string; intoTitle: string; movedIds: string[]; carried: string | null;
+  snap: MergeSnapshot;
+  /** The chapter copies the merge kept once (lib/extraCopies.ts): each removed row, its progress and where its file waits. */
+  copies: Array<{ row: Record<string, unknown>; progress: Array<Record<string, unknown>>; override: Record<string, unknown> | null; file: string; aside: string | null }>;
+}
+
+const keyOf = (row: Record<string, unknown>, key: string[]) => key.map((k) => String(row[k])).join('\u0000');
+
+async function mergeSnapshot(qq: <T = any>(text: string, params?: any[]) => Promise<T[]>, fromId: string, intoId: string, workId: string | null): Promise<MergeSnapshot> {
+  const from: MergeSnapshot['from'] = {};
+  const intoKeys: MergeSnapshot['intoKeys'] = {};
+  for (const t of MERGE_SERIES_TABLES) {
+    from[t.table] = (await qq<{ r: Record<string, unknown> }>(`SELECT to_jsonb(t) AS r FROM ${t.table} t WHERE series_id = $1`, [fromId])).map((x) => x.r);
+    intoKeys[t.table] = (await qq<{ r: Record<string, unknown> }>(`SELECT to_jsonb(t) AS r FROM ${t.table} t WHERE series_id = $1`, [intoId]))
+      .map((x) => keyOf(x.r, t.key));
+  }
+  const workMembers = workId ? (await qq<{ id: string }>('SELECT id FROM lib_series WHERE work_id = $1', [workId])).map((r) => r.id) : [];
+  const chain = (await qq<{ id: string }>('SELECT id FROM lib_series WHERE merged_into = $1', [fromId])).map((r) => r.id);
+  const [into] = await qq<{ hidden: number[] | null; removed: number[] | null }>(
+    'SELECT hidden_numbers AS hidden, removed_numbers AS removed FROM lib_series WHERE id = $1', [intoId]);
+  return { from, intoKeys, workId, workMembers, chain, intoHidden: into?.hidden ?? null, intoRemoved: into?.removed ?? null };
+}
+
+/**
+ * Split a merge a Fix everything run (or an approved proposal) made: the absorbed series back on its own, with its
+ * chapters, the copies the merge kept once, and what people had filed under it. Refused -- nothing changes -- when the
+ * absorbed series is no longer merged into the survivor (someone changed it since), or either is gone.
+ * What it cannot give back exactly: progress made on the survivor's copy of a chapter that was folded since the merge
+ * stays on the survivor too, and the absorbed series' cover art is drawn again by the next scan.
+ */
+export async function unmergeSeries(u: MergeUndo, userId: string | null): Promise<UndoOutcome> {
+  const { putBack } = await import('./repairJournal.js');
+  const out = await tx(async (qq) => {
+    const rows = await qq<{ id: string; merged_into: string | null; deleted_at: Date | null }>(
+      'SELECT id, merged_into, deleted_at FROM lib_series WHERE id = ANY($1::text[]) ORDER BY id FOR UPDATE', [[u.from, u.into]]);
+    const from = rows.find((r) => r.id === u.from);
+    const into = rows.find((r) => r.id === u.into);
+    if (!from || !into || into.deleted_at || into.merged_into) return { why: 'gone' } as const;
+    if (from.merged_into !== u.into) return { why: 'moved' } as const;
+    // The copies kept once come back first, as rows of the survivor (where they were); the move below takes the absorbed
+    // series' own back with its other chapters.
+    // Every column the row had, `root` named first (libBooksRoot.test.ts: no lib_books insert takes its root by default).
+    const cols = u.copies?.length
+      ? (await qq<{ c: string }>(`SELECT column_name AS c FROM information_schema.columns
+                                  WHERE table_schema = current_schema() AND table_name = 'lib_books' AND is_generated = 'NEVER' AND column_name <> 'root'
+                                  ORDER BY ordinal_position`)).map((r) => `"${r.c}"`)
+      : [];
+    for (const c of u.copies ?? []) {
+      await qq(`INSERT INTO lib_books (root, ${cols.join(', ')})
+                SELECT r.root, ${cols.map((x) => `r.${x}`).join(', ')} FROM jsonb_populate_record(NULL::lib_books, $1::jsonb) r
+                ON CONFLICT DO NOTHING`, [JSON.stringify(c.row)]);
+      for (const p of c.progress ?? []) {
+        await qq(`INSERT INTO read_progress SELECT * FROM jsonb_populate_record(NULL::read_progress, $1::jsonb) ON CONFLICT DO NOTHING`, [JSON.stringify(p)]);
+      }
+      if (c.override) await qq(`INSERT INTO book_overrides SELECT * FROM jsonb_populate_record(NULL::book_overrides, $1::jsonb) ON CONFLICT DO NOTHING`, [JSON.stringify(c.override)]);
+    }
+    await qq('UPDATE lib_books SET series_id = $1 WHERE id = ANY($2::text[]) AND series_id = $3', [u.from, u.movedIds, u.into]);
+    for (const t of MERGE_BOOK_TABLES) {
+      await qq(`UPDATE ${t} SET series_id = $1 WHERE book_id = ANY($2::text[]) AND series_id = $3`, [u.from, u.movedIds, u.into]);
+    }
+    for (const t of MERGE_SERIES_TABLES) {
+      const had = u.snap.from[t.table] ?? [];
+      const before = new Set(u.snap.intoKeys[t.table] ?? []);
+      for (const r of had) {
+        // The survivor's row the merge added for this one (a key it did not have before) goes; the absorbed one's returns.
+        if (t.key.length && !before.has(keyOf(r, t.key))) {
+          await qq(`DELETE FROM ${t.table} WHERE series_id = $1 AND ${t.key.map((k, i) => `${k}::text = $${i + 2}`).join(' AND ')}`,
+            [u.into, ...t.key.map((k) => String(r[k]))]);
+        }
+        await qq(`INSERT INTO ${t.table} SELECT * FROM jsonb_populate_record(NULL::${t.table}, $1::jsonb) ON CONFLICT DO NOTHING`, [JSON.stringify(r)]);
+      }
+    }
+    await qq('UPDATE lib_series SET merged_into = NULL, work_id = $2 WHERE id = $1', [u.from, u.snap.workId]);
+    if (u.snap.workId && u.snap.workMembers.length) {
+      await qq('UPDATE lib_series SET work_id = $1 WHERE id = ANY($2::text[]) AND work_id IS NULL AND merged_into IS NULL', [u.snap.workId, u.snap.workMembers]);
+    }
+    if (u.snap.chain.length) await qq('UPDATE lib_series SET merged_into = $1 WHERE id = ANY($2::text[]) AND merged_into = $3', [u.from, u.snap.chain, u.into]);
+    await qq('UPDATE lib_series SET hidden_numbers = $2, removed_numbers = $3 WHERE id = $1', [u.into, u.snap.intoHidden, u.snap.intoRemoved]);
+    if (u.carried) await qq('DELETE FROM series_sources WHERE series_id = $1 AND source_id = $2', [u.into, u.carried]);
+    for (const id of [u.from, u.into]) {
+      await qq(
+        `UPDATE lib_series s SET books_count = c.n, latest_mtime = COALESCE(c.mt, 0)
+           FROM (SELECT count(*) n, max(mtime) mt FROM lib_books WHERE series_id = $1) c WHERE s.id = $1`, [id]);
+      await qq(
+        `UPDATE lib_series SET cover_book_id = (
+           SELECT id FROM lib_books WHERE series_id = $1 ORDER BY (pruned_at IS NOT NULL), number ASC, file ASC LIMIT 1
+         ) WHERE id = $1`, [id]);
+    }
+    return { ok: true } as const;
+  });
+  if ('why' in out) return out;
+  // The set-aside files, after the commit (filesystem work never holds a transaction): one that cannot go back leaves its
+  // row as a chapter whose file is missing -- fetchable again -- never a row claiming a file that is not there.
+  let filesBack = 0;
+  for (const c of u.copies ?? []) {
+    if (!c.aside) continue;
+    const r = await putBack(c.aside, c.file).catch(() => 'gone' as const);
+    if (r === 'ok') filesBack++;
+    else await tombstoneBooks([String(c.row.id)], 'missing').catch(() => {});
+  }
+  await logAudit('series.unmerge', {
+    userId, detail: { from: u.from, fromTitle: u.fromTitle, into: u.into, intoTitle: u.intoTitle, moved: u.movedIds.length, copies: (u.copies ?? []).length, filesBack },
+  }).catch(() => {});
+  return { ok: true, detail: { moved: u.movedIds.length, copies: (u.copies ?? []).length } };
 }
 
 /** What deleteChapterFiles answers: what it did, what it passed over and why, or the folder refusing writes. */
@@ -450,6 +608,11 @@ export async function deleteChapterFiles(
     /** 2026-12-08: the repair proposal an admin approved (lib/repairProposals.ts), for the audit line. */
     proposalId?: string;
     journal?: ChapterDeleteJournal;
+    /**
+     * 2026-12-14 (lib/repairJournal.ts): a Fix everything run's delete, or an approved proposal's, is undoable -- each file
+     * is MOVED into the download folder's .uchiyomi-undo/ instead of unlinked, and the change journaled under `undoable`.
+     */
+    undoable?: JournalCtx | null;
   },
 ): Promise<DeletedChapters> {
   const row = await getSeriesRow(id);
@@ -500,6 +663,8 @@ export async function deleteChapterFiles(
   }
   let applied = 0;
   let bytes = 0;
+  /** What Undo puts back: each chapter's file, and where it was set aside (null: it was already gone). */
+  const undoItems: Array<{ bookId: string; file: string; aside: string | null }> = [];
   for (const t of todo) {
     // ⚠️ A file the server may not look at (EACCES, an I/O error) is neither removed nor marked. Asked first, because
     // realContainedPath below answers null for it too (its lstat fails) and the skip read `outside_root`: the file is
@@ -526,10 +691,20 @@ export async function deleteChapterFiles(
       // This commit is the recovery boundary: after it, a new process knows this exact owned row/path may have been
       // unlinked. If the process dies before tombstoneBooks, startup reconciles the intent against disk and the row.
       await o.journal?.beforeUnlink(item);
-      try { await rm(t.abs, { recursive: true, force: true }); }
-      catch {
-        await recordSkip(t.id, 'unlink_failed', t.position, { root: DL_ROOT, file: t.rel }, st.size);
-        continue;
+      if (o.undoable) {
+        // Set aside, not removed: Undo this run moves it back (lib/repairJournal.ts). A file that could not be moved stays.
+        const aside = await moveAside(t.rel, bucketOf(o.undoable));
+        if (!aside) {
+          await recordSkip(t.id, 'unlink_failed', t.position, { root: DL_ROOT, file: t.rel }, st.size);
+          continue;
+        }
+        undoItems.push({ bookId: t.id, file: t.rel, aside });
+      } else {
+        try { await rm(t.abs, { recursive: true, force: true }); }
+        catch {
+          await recordSkip(t.id, 'unlink_failed', t.position, { root: DL_ROOT, file: t.rel }, st.size);
+          continue;
+        }
       }
       // A set-aside copy from a refetch the process died in (`<file>.refetch-bak` beside the landed file,
       // which reapStaleTemp deliberately leaves alone) must not outlive a deliberate delete of the file:
@@ -552,6 +727,7 @@ export async function deleteChapterFiles(
       // The folder is mounted and the file is already absent. The intent still precedes the destructive database
       // mark, so a crash during tombstoning has the same deterministic recovery path as a completed unlink.
       await o.journal?.beforeUnlink(item);
+      if (o.undoable) undoItems.push({ bookId: t.id, file: t.rel, aside: null });
     }
     // A file already gone -- its folder still there -- is still marked: the row was claiming bytes that
     // do not exist.
@@ -567,6 +743,12 @@ export async function deleteChapterFiles(
       `UPDATE lib_series SET cover_book_id = (
          SELECT id FROM lib_books WHERE series_id = $1 ORDER BY (pruned_at IS NOT NULL), number ASC, file ASC LIMIT 1
        ) WHERE id = $1`, [id]);
+  }
+  if (o.undoable && undoItems.length) {
+    await journalChange(o.undoable, 'delete', { seriesId: id, title: row?.title ?? null, items: undoItems }, {
+      seriesIds: [id], targets: { seriesId: id, bookIds: ids },
+      said: say('journal.delete', { title: row?.title ?? '', n: undoItems.length, seriesIds: [id] }),
+    });
   }
   await logAudit('series.chapters_delete', {
     userId: o.userId,

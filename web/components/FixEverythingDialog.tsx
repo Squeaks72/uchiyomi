@@ -36,6 +36,7 @@ import { StatusGlyph } from '@/components/StatusMark';
 import { ProgressRing } from '@/components/ProgressRing';
 import { Disclosure } from '@/components/settings';
 import { IcCheck, IcClock } from '@/components/icons';
+import { UndoRunButton } from '@/components/UndoRun';
 
 const NONE: ReadonlySet<string> = new Set();
 
@@ -146,7 +147,7 @@ function AskView({ af, checks, onClose }: { af: AutofixApi | null; checks: Healt
   };
   const lines = [
     tr('Replaces broken sources, fetches missing and broken chapters, and finds new sources, trying the most popular extensions first if it has to.'),
-    tr('Merges duplicate series, deletes chapters saved twice or numbered impossibly, and applies safe renumbering. These can’t be undone.'),
+    tr('Merges duplicate series, deletes chapters saved twice or numbered impossibly, and applies safe renumbering. Health can undo the whole run for two weeks.'),
     tr('What only you can fix is listed at the end.'),
   ];
   return (
@@ -318,6 +319,7 @@ function EndView({ af, run, onClose, onShowCheck }: {
               {tr('Run again')}
             </button>
           )}
+          <UndoRunButton runId={run.id} undo={run.undo} />
           <button type="button" onClick={close} className="btn-key" data-fix-close>{tr('Close')}</button>
         </div>
       }>

@@ -2742,6 +2742,34 @@ CREATE TABLE IF NOT EXISTS repair_proposals (
 CREATE INDEX IF NOT EXISTS repair_proposals_status ON repair_proposals (status, created_at DESC);
 CREATE INDEX IF NOT EXISTS repair_proposals_key ON repair_proposals (kind, target_key);
 CREATE UNIQUE INDEX IF NOT EXISTS repair_proposals_one_pending ON repair_proposals (kind, target_key) WHERE status = 'pending';
+
+-- The undo journal (2026-12-14, fork; lib/repairJournal.ts): every change a Fix everything run, or an approved repair
+-- proposal, made to the library -- a main source switched, a source turned off, editions linked, an extension kept, chapters
+-- deleted, two series merged, a series renumbered -- with what it takes to put it back (undo). "Undo this run" (run_id, the
+-- rows of no proposal) and a proposal's Undo (proposal_id) replay it newest first. Files a run deleted are moved under the
+-- download folder's .uchiyomi-undo/ instead (undo.aside), kept UNDO_DAYS; then the row reads 'expired'.
+-- target_key is the proposal dedupe key of the same change, so what was undone is not proposed or done again for a while.
+CREATE TABLE IF NOT EXISTS repair_journal (
+  id          bigserial PRIMARY KEY,
+  run_id      uuid,
+  proposal_id uuid,
+  at          timestamptz NOT NULL DEFAULT now(),
+  kind        text NOT NULL,
+  target_key  text,
+  series_ids  text[] NOT NULL DEFAULT '{}',
+  said        jsonb,
+  undo        jsonb NOT NULL DEFAULT '{}'::jsonb,
+  state       text NOT NULL DEFAULT 'done',
+  undone_at   timestamptz,
+  undone_by   uuid REFERENCES users(id) ON DELETE SET NULL,
+  result      jsonb
+);
+CREATE INDEX IF NOT EXISTS repair_journal_run ON repair_journal (run_id, id);
+CREATE INDEX IF NOT EXISTS repair_journal_proposal ON repair_journal (proposal_id) WHERE proposal_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS repair_journal_undone ON repair_journal (kind, target_key) WHERE state = 'undone';
+-- Whether the unattended nightly Fix everything only PROPOSES what needs an OK (merges, deletes, renumbers, main-source
+-- switches) -- the default -- or does it, journaled so Undo this run puts it back (2026-12-14, Admin -> Settings).
+ALTER TABLE server_settings ADD COLUMN IF NOT EXISTS nightly_proposals boolean NOT NULL DEFAULT true;
 `;
 
 // Serialises migrate() across processes. CREATE TABLE IF NOT EXISTS is not safe to run concurrently:

@@ -24,6 +24,7 @@ import {
 import type { HealthCheck, HealthHistoryRow, HealthReport } from '@/lib/types';
 import { stripProposals } from '@/lib/proposals';
 import { Proposals, useProposals } from '@/components/HealthProposals';
+import { UndoRunButton } from '@/components/UndoRun';
 
 /** Whether the server keeps Health's history (2026-12-02): a card carries `since` or `snoozedUntil`, null or not. */
 export const hasHistory = (checks: readonly HealthCheck[]): boolean => checks.some((c) => 'since' in c || 'snoozedUntil' in c);
@@ -240,6 +241,9 @@ export function LastNightStrip({ onShow }: { onShow: (id: string) => void }) {
           {plain.map((t, i) => <li key={`p${i}`} dir="auto">{t}</li>)}
         </ul>
       ) : !failed && <p className="mt-2 text-sm text-fog-300">{tr('It changed nothing.')}</p>)}
+      {fix && fix.status !== 'running' && (fix.undo?.done || fix.undo?.undone) ? (
+        <div className="mt-2" data-last-night-undo><UndoRunButton runId={fix.id} undo={fix.undo} /></div>
+      ) : null}
       <Proposals />
       {left.length > 0 && (
         <div className="mt-2" data-last-night-left>

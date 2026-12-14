@@ -26,6 +26,7 @@ import { useTicker } from '@/lib/ticker';
 import { HISTORY_DONE, autofixHeadline, autofixOfRecord, doneLines } from '@/lib/autofix';
 import type { RepairLiveRun, RepairRunRecord, RunStatus, RunTarget } from '@/lib/repairRun';
 import { TONE_TEXT, type Tone } from '@/lib/status';
+import { UndoRunButton } from '@/components/UndoRun';
 
 /** What the running run is doing, as one line: "Step 2 of 4 · Filling gaps · Searching other sources". */
 function runStep(run: RepairLiveRun): string {
@@ -119,6 +120,8 @@ function HistoryRow({ r }: { r: RepairRunRecord }) {
               r.ms != null ? tr('took {d}', { d: durationText(r.ms) }) : ''].filter(Boolean).join(' · ')}
           </p>
           {fix ? <AutofixLines r={r} /> : <p className="mt-0.5 break-words text-xs leading-relaxed text-fog-400">{recordLine(r)}</p>}
+          {/* 2026-12-14: what the run changed, put back (components/UndoRun.tsx); nothing when it changed nothing it can undo. */}
+          {fix && r.status !== 'running' && <div className="mt-1.5"><UndoRunButton runId={r.id} undo={r.undo} /></div>}
           {skips.map((k: any, i: number) => <p key={i} className="mt-0.5 text-xs text-amber-300/90">{skipLine(k)}</p>)}
         </div>
       </div>

@@ -99,6 +99,12 @@ import {
   type ProposalKind, type ProposalRow, type ProposalTargets,
 } from './repairProposals';
 import { alertProposals } from './healthAlerts';
+import {
+  record as journal, undoneLately, undoneSwitchSeries, purgeUndo, runJournal, proposalJournal, undoEntry, settleEntry, undoCounts,
+  type JournalCtx, type JournalRow,
+} from './repairJournal';
+import { renumberSnapshot } from './numbering';
+import { promoteProposal } from './findSources';
 import { englishOf } from './said';
 
 // ── the shapes on the wire (SP/v491/V0550-API.md §1) ──────────────────────────────────────────────────────────────
@@ -162,6 +168,15 @@ export interface AutofixRun {
   current?: { title?: string; seriesIds?: string[]; done?: number; of?: number; said?: Said };
   summary?: AutofixSummary;
   log?: Said[];
+  /** 2026-12-14 (lib/repairJournal.ts): a finished run's changes still undoable (`done`), undone, and in all. */
+  undo?: { done: number; undone: number; total: number };
+}
+
+/** A finished run with its undo counts. */
+async function withUndo(r: AutofixRun | null): Promise<AutofixRun | null> {
+  if (!r || r.status === 'running') return r;
+  const c = (await undoCounts([r.id]).catch(() => new Map())).get(r.id);
+  return c ? { ...r, undo: c } : r;
 }
 
 // ── the bounds ──────────────────────────────────────────────────────────────────────────────────────────────────
@@ -266,6 +281,11 @@ interface Run {
    */
   propose: boolean;
   proposals: Set<string>;
+  /**
+   * 2026-12-14 (lib/repairJournal.ts): what every change this run makes is journaled under, so "Undo this run" can put it
+   * back -- a run a person started as much as the nightly.
+   */
+  journal: JournalCtx;
 }
 
 let active: Run | null = null;
@@ -323,7 +343,14 @@ function busyWith(): AutofixBusy | null {
  * nightly's is SYSTEM_CTX, the background view that sees everything.
  */
 export function startAutofix(
-  by: string | null, o: { ctx?: ViewCtx; origin?: RunOrigin; log?: Log; req?: FastifyRequest } = {},
+  by: string | null, o: {
+    ctx?: ViewCtx; origin?: RunOrigin; log?: Log; req?: FastifyRequest;
+    /**
+     * Propose what needs an OK instead of doing it. Default: the nightly does (Admin -> Settings
+     * `nightly_proposals`, on unless switched off: server.ts reads it), a run a person starts does not.
+     */
+    propose?: boolean;
+  } = {},
 ): { runId: string } | { busy: AutofixBusy } {
   const busy = busyWith();
   if (busy) return { busy };
@@ -339,7 +366,8 @@ export function startAutofix(
     stop: false, card, log: o.log, budget: { left: AUTOFIX_SEARCHES }, engine: 'none', solver: 'none', timeUp: false,
     counts: {}, items: {}, counted: 0, replacedNames: [], replacing: [], keptPkgs: [], removedPkgs: [], installs: 0, installed: [], tried: [], noRoom: [], lines: [],
     finished: new Set(), cut: new Set(), numberingBusy: 0, restingAtEnd: new Map(), limitedRows: new Map(),
-    propose: (o.origin ?? (by ? 'manual' : 'nightly')) === 'nightly', proposals: new Set(),
+    propose: o.propose ?? (o.origin ?? (by ? 'manual' : 'nightly')) === 'nightly', proposals: new Set(),
+    journal: { runId: id },
   };
   active = a;
   // The audit line is written when the run ends, long after the request: its IP and user agent are taken now.
@@ -409,6 +437,8 @@ async function runAll(a: Run, from?: FastifyRequest): Promise<void> {
   await recordStart(a);
   // Proposals no one decided on in PROPOSAL_DAYS turn stale first: this run proposes again what still applies.
   if (a.propose) await expireProposals().catch(() => 0);
+  // Undo is offered for UNDO_DAYS: older changes expire, and their set-aside files go.
+  await purgeUndo().catch(() => null);
   const steps: Record<Exclude<AutofixPhase, 'recheck'>, (a: Run) => Promise<void>> = {
     preflight, scan, solver, sources, duplicates, numbering, chapters, extensions, files,
   };
@@ -559,7 +589,7 @@ async function liveView(a: Run): Promise<AutofixRun> {
  * them all, adult or not. A line from before v0.55.1 carries no ids to hold its title to, and keeps that rule: left out.
  */
 const TITLED = new Set(['autofix.item.linked', 'autofix.item.merged', 'autofix.item.notMerged', 'autofix.item.renumbered',
-  'autofix.item.notRenumbered', 'autofix.item.deleted']);
+  'autofix.item.notRenumbered', 'autofix.item.deleted', 'autofix.item.undoneLately']);
 /** The series a line or a "Now:" names: its `seriesIds`, else null -- written before v0.55.1, or naming none. */
 const namedBy = (ids: unknown): string[] | null =>
   (Array.isArray(ids) && ids.length > 0 && ids.every((x) => typeof x === 'string' && x !== '') ? (ids as string[]) : null);
@@ -616,7 +646,7 @@ export async function autofixState(): Promise<{ run: AutofixRun | null; last: Au
   const rows = await q<RunRow>(
     `SELECT r.id, r.started_at, r.finished_at, r.status, r.origin, u.username, r.result FROM repair_runs r LEFT JOIN users u ON u.id = r.by_user
       WHERE r.kind = 'autofix' AND r.status <> 'running' ORDER BY r.started_at DESC LIMIT 1`).catch(() => [] as RunRow[]);
-  return { run: a ? await liveView(a) : null, last: rows[0] ? fromRow(rows[0]) : null };
+  return { run: a ? await liveView(a) : null, last: rows[0] ? await withUndo(fromRow(rows[0])) : null };
 }
 
 /** GET /api/admin/health/autofix/:runId: one run, live or kept; null when no kept run has that id. */
@@ -627,7 +657,7 @@ export async function autofixRun(id: string): Promise<AutofixRun | null> {
   const row = await one<RunRow>(
     `SELECT r.id, r.started_at, r.finished_at, r.status, r.origin, u.username, r.result FROM repair_runs r LEFT JOIN users u ON u.id = r.by_user
       WHERE r.kind = 'autofix' AND r.id::text = $1`, [id]).catch(() => null);
-  return row ? fromRow(row) : null;
+  return row ? withUndo(fromRow(row)) : null;
 }
 
 // ── 1. preflight ─────────────────────────────────────────────────────────────────────────────────────────────────
@@ -799,7 +829,27 @@ async function sources(a: Run): Promise<void> {
     if (ignored.has(t.id)) continue;
     if (!(await waitSweep(a))) break;
     now(a, say('autofix.now.replacing', { name: t.name }));
-    const started = await startFind({ sourceId: t.id }, a.by, a.ctx, undefined, { mode: 'replace', turnOff: true, autofix: a.id, avoid: a.replacing });
+    // A series a person switched back (Undo, lib/repairJournal.ts) stays where they put it for a while: the Replace runs
+    // over the source's other series only. Reintroduce by replacing them all: "what was undone is not done again by
+    // itself" in repairUndo.int.test.ts finds the series moved again.
+    const back = await undoneSwitchSeries(t.id);
+    let within: string[] | undefined;
+    if (back.size) {
+      within = (await q<{ id: string }>(`SELECT s.id FROM lib_series s WHERE s.source_id = $1 AND ${visibleToAll('s')}`, [t.id]).catch(() => []))
+        .map((r) => r.id).filter((id) => !back.has(id));
+      if (!within.length) continue;
+    }
+    // The nightly asks first (2026-12-14): the same Replace as a review -- it searches and judges, switches nothing, turns
+    // nothing off -- and each series' best candidate becomes a proposal (proposeSwitches). Reintroduce by replacing here:
+    // "the nightly proposes its source switches and switches nothing" in repairUndo.int.test.ts finds the series moved.
+    if (a.propose) {
+      const started = await startFind({ sourceId: t.id }, a.by, a.ctx, undefined, { mode: 'replace', review: true, autofix: a.id, avoid: a.replacing, ...(within ? { within } : {}) });
+      if (!('runId' in started)) continue;
+      await findRunSettled();
+      await proposeSwitches(a, started.runId, t);
+      continue;
+    }
+    const started = await startFind({ sourceId: t.id }, a.by, a.ctx, undefined, { mode: 'replace', turnOff: true, autofix: a.id, avoid: a.replacing, ...(within ? { within } : {}) });
     if (!('runId' in started)) continue;
     await findRunSettled();
     const st = await findState({ runId: started.runId }).catch(() => null);
@@ -819,8 +869,25 @@ async function sources(a: Run): Promise<void> {
     if (halted(a)) break;
     if (await solverSpeaksFor(a, it.sourceId!)) continue;
     now(a, say('autofix.now.retiring', { name: it.title }));
-    const r = await retireSource(it.sourceId!, { how: 'off', userId: a.by, via: 'autofix', runId: a.id }).catch(() => null);
+    const r = await retireSource(it.sourceId!, { how: 'off', userId: a.by, via: 'autofix', runId: a.id, journal: a.journal }).catch(() => null);
     if (r && 'ok' in r) did(a, 'retired', 1, say('autofix.item.retired', { name: it.title }));
+  }
+}
+
+/**
+ * A Replace review's outcome as proposals: for each series it judged, the candidate it would make the main source
+ * (`promote`), as a `switch_source` proposal that remembers the review (approving it promotes through that review,
+ * findSources.ts promoteProposal, which checks it all again). A series with no candidate to promote is left as it is.
+ */
+async function proposeSwitches(a: Run, findRunId: string, from: { id: string; name: string }): Promise<void> {
+  const st = await findState({ runId: findRunId }).catch(() => null);
+  for (const res of st?.run?.results ?? []) {
+    const pick = res.proposals?.find((p) => p.promote) ?? null;
+    if (!pick) continue;
+    const title = res.title ?? (await one<{ title: string }>('SELECT title FROM lib_series WHERE id = $1', [res.seriesId]).catch(() => null))?.title ?? '';
+    await proposeAction(a, 'frozen-series', 'switch_source', { seriesId: res.seriesId, from: from.id, into: pick.sourceId },
+      say('proposal.switch', { title, from: from.name, to: pick.sourceName }),
+      { findRunId, title, fromName: from.name, toName: pick.sourceName, via: pick.kind ?? 'search', verdict: pick.verdict, ...(pick.amber ? { amber: pick.amber } : {}) });
   }
 }
 
@@ -938,6 +1005,9 @@ async function duplicates(a: Run): Promise<void> {
             userId: a.by, detail: { id: r.joiner.id, title: r.joiner.title, of: r.of.id, ofTitle: r.of.title, lang: r.lang, via: 'autofix', runId: a.id },
           });
           did(a, 'linked', 1, say('autofix.item.linked', { a: r.joiner.title, b: r.of.title, seriesIds: [r.joiner.id, r.of.id] }));
+          await journal(a.journal, 'link', { joiner: r.joiner.id, of: r.of.id, workId: r.workId }, {
+            seriesIds: [r.joiner.id, r.of.id], said: say('journal.link', { a: r.joiner.title, b: r.of.title, seriesIds: [r.joiner.id, r.of.id] }),
+          });
         }
         continue;
       }
@@ -994,13 +1064,15 @@ async function mergeCopies(a: Run, ids: readonly string[]): Promise<void> {
         say('proposal.merge', { from: other.title, into: keep.title }), { fromTitle: other.title, intoTitle: keep.title, chapters: other.books });
       continue;
     }
-    const r = await mergePair({ userId: a.by, runId: a.id }, other, keep);
+    // Undone lately (lib/repairJournal.ts): a person put these back apart, so the run leaves them so for a while.
+    if (await undoneLately('merge', { from: other.id, into: keep.id })) { note(a, say('autofix.item.undoneLately', { title: other.title, seriesIds: [other.id] })); continue; }
+    const r = await mergePair({ userId: a.by, runId: a.id, journal: a.journal }, other, keep);
     if (r === 'merged') did(a, 'merged', 1, say('autofix.item.merged', { from: other.title, into: keep.title, seriesIds: [other.id, keep.id] }));
   }
 }
 
 /** Who an irreversible action is done for: the run's admin (null: nobody pressed), the run, and the proposal approved. */
-interface ActCtx { userId: string | null; runId: string | null; proposalId?: string }
+interface ActCtx { userId: string | null; runId: string | null; proposalId?: string; journal: JournalCtx }
 const audited = (c: ActCtx) => ({ ...(c.runId ? { runId: c.runId } : {}), ...(c.proposalId ? { proposalId: c.proposalId } : {}) });
 
 /**
@@ -1023,7 +1095,9 @@ async function mergePair(c: ActCtx, other: Pick<Copy, 'id' | 'title'>, keep: Pic
   if (!claim) return 'busy';
   try {
     // Each chapter both had, kept once (v0.57.0, lib/extraCopies.ts): the run holds both folders, as the route does.
-    const r = await mergeSeries(other.id, keep.id, { keepOnce: { userId: c.userId, via: 'autofix', ...(c.runId ? { runId: c.runId } : {}) } });
+    const r = await mergeSeries(other.id, keep.id, {
+      keepOnce: { userId: c.userId, via: 'autofix', ...(c.runId ? { runId: c.runId } : {}) }, journal: c.journal,
+    });
     await logAudit('series.merge', {
       userId: c.userId, detail: { from: other.id, fromTitle: other.title, into: keep.id, intoTitle: keep.title, ...r, via: 'autofix', ...audited(c) },
     });
@@ -1077,11 +1151,32 @@ async function numbering(a: Run): Promise<void> {
         } else note(a, say('autofix.item.notRenumbered', { title: s.title, seriesIds: [s.id] }));
         continue;
       }
-      const r = await updateSeries(s.id, 0, { confirmRenumber: 'clean' }).catch(() => null);
-      if (r?.renumber?.state === 'applied') did(a, 'renumbered', 1, say('autofix.item.renumbered', { title: s.title, seriesIds: [s.id] }));
+      if (await undoneLately('renumber', { seriesId: s.id })) { note(a, say('autofix.item.undoneLately', { title: s.title, seriesIds: [s.id] })); continue; }
+      const r = await renumberNow({ userId: a.by, runId: a.id, journal: a.journal }, s.id, s.title);
+      if (r === 'applied') did(a, 'renumbered', 1, say('autofix.item.renumbered', { title: s.title, seriesIds: [s.id] }));
       else note(a, say('autofix.item.notRenumbered', { title: s.title, seriesIds: [s.id] }));
     }
   });
+}
+
+/**
+ * Apply a series' clean renumber through the check that applies a confirmed one, snapshotted first and journaled once
+ * applied, so Undo puts the old numbers back (numbering.ts revertRenumber): the manual run's path and an approved
+ * proposal's. Its settle state, or null when the check threw.
+ */
+async function renumberNow(c: ActCtx, seriesId: string, title: string): Promise<'applied' | 'busy' | 'other' | null> {
+  const snap = await renumberSnapshot(seriesId).catch(() => null);
+  const r = await updateSeries(seriesId, 0, { confirmRenumber: 'clean' }).catch(() => null);
+  if (!r) return null;
+  if (r.renumber?.state === 'applied') {
+    if (snap) {
+      await journal(c.journal, 'renumber', snap as unknown as Record<string, unknown>, {
+        seriesIds: [seriesId], targets: { seriesId }, said: say('journal.renumber', { title, seriesIds: [seriesId] }),
+      });
+    }
+    return 'applied';
+  }
+  return r.renumber?.state === 'busy' ? 'busy' : 'other';
 }
 
 /** A plan's fingerprint: every move, as from → to and its file. Two plans that would do the same thing print the same. */
@@ -1329,7 +1424,9 @@ async function tryPackage(a: Run, e: ExtensionInfo, lang: string, targets: Targe
     const byMain = new Map<string, Target[]>();
     const loose: Target[] = [];
     for (const t of targets) {
-      if (t.kind === 'frozen' && t.main) byMain.set(t.main, [...(byMain.get(t.main) ?? []), t]);
+      // The nightly that asks first (2026-12-14) never Replaces: every series follows the new source (a follow is an
+      // addition, undone by unfollowing), and a frozen one's switch onto it is proposed below.
+      if (t.kind === 'frozen' && t.main && !a.propose) byMain.set(t.main, [...(byMain.get(t.main) ?? []), t]);
       else loose.push(t);
     }
     for (const [main, list] of byMain) {
@@ -1367,12 +1464,17 @@ async function tryPackage(a: Run, e: ExtensionInfo, lang: string, targets: Targe
           const t = loose.find((x) => x.id === res.seriesId);
           if (t?.kind === 'frozen' && !takes) continue;
           carried.add(res.seriesId);
-          if (t?.kind === 'frozen') {
+          if (t?.kind === 'frozen' && a.propose) {
+            const fromName = t.main ? getSource(t.main)?.name ?? t.main : '';
+            await proposeAction(a, 'frozen-series', 'switch_source', { seriesId: t.id, ...(t.main ? { from: t.main } : {}), into: entry.sourceId },
+              say('proposal.switch', { title: t.title, from: fromName, to: e.name }),
+              { title: t.title, fromName, toName: e.name, via: 'follower', pkg: e.pkgName });
+          } else if (t?.kind === 'frozen') {
             // After the listing refresh the follow started (quietSeries): beside it the switch is refused `busy`.
             // Reintroduce by switching at once: "a frozen series with no main moves to the new source that carries it"
             // in autofixExtensions.int.test.ts finds Fir Lake still without one.
             if (await quietSeries(a, t.id)) {
-              await switchMainSource(t.id, entry.sourceId, { old: 'drop', ctx: a.ctx, userId: a.by, via: 'replace', runId: a.id }).catch(() => null);
+              await switchMainSource(t.id, entry.sourceId, { old: 'drop', ctx: a.ctx, userId: a.by, via: 'replace', runId: a.id, journal: a.journal }).catch(() => null);
             }
           } else if (t) {
             await held(async () => {
@@ -1428,6 +1530,7 @@ async function settle(a: Run, inst: Installed, missed: string[] = []): Promise<v
     await settleTrial(inst.pkg, { via: 'autofix', who: 'Fix everything', userId: a.by, runId: a.id, ids: inst.ids });
     a.keptPkgs.push({ name: inst.name, series: n });
     did(a, 'installed', 1, say('autofix.item.installed', { name: inst.name, n }));
+    await journal(a.journal, 'install', { pkg: inst.pkg, name: inst.name, ids: inst.ids }, { said: say('journal.install', { name: inst.name }) });
     return;
   }
   now(a, say('autofix.now.removing', { name: inst.name }));
@@ -1505,7 +1608,7 @@ async function deleteTwice(c: ActCtx, seriesId: string, ids: string[], earlierId
     // The folder is ours now: look once more, so a cleanup that ran between the first look and the claim cannot have
     // taken the copy this delete depends on.
     if (!(await wholeOnDisk([...new Set(earlierIds)]))) return 0;
-    const r = await deleteChapterFiles(seriesId, ids, { userId: c.userId, via: 'autofix', ...audited(c) });
+    const r = await deleteChapterFiles(seriesId, ids, { userId: c.userId, via: 'autofix', ...audited(c), undoable: c.journal });
     return 'applied' in r ? r.applied : 0;
   } finally { claim.release(); }
 }
@@ -1526,7 +1629,7 @@ async function deleteOdd(c: ActCtx, seriesId: string, ids: string[]): Promise<nu
     ? claimWriterFolders([row.folder], folderBusy, () => runsInside(seriesId) > 0) : null;
   if (!claim) return 'busy';
   try {
-    const r = await deleteChapterFiles(seriesId, ids, { userId: c.userId, via: 'autofix', ...audited(c) });
+    const r = await deleteChapterFiles(seriesId, ids, { userId: c.userId, via: 'autofix', ...audited(c), undoable: c.journal });
     return 'applied' in r ? r.applied : 0;
   } finally { claim.release(); }
 }
@@ -1548,7 +1651,8 @@ async function files(a: Run): Promise<void> {
           say('proposal.deleteTwice', { title: series.title, n: groups.length }), { title: series.title, earlierIds, chapters: groups.length });
         continue;
       }
-      const n = await deleteTwice({ userId: a.by, runId: a.id }, series.seriesId, ids, earlierIds);
+      if (await undoneLately('delete', { seriesId: series.seriesId, bookIds: ids })) continue;
+      const n = await deleteTwice({ userId: a.by, runId: a.id, journal: a.journal }, series.seriesId, ids, earlierIds);
       if (n !== 'busy' && n) did(a, 'deletedTwice', n, say('autofix.item.deleted', { title: series.title, n, seriesIds: [series.seriesId] }));
     }
     // Impossible numbers: the Health check's own findings (an ignored one is left), every such chapter of each series.
@@ -1564,7 +1668,8 @@ async function files(a: Run): Promise<void> {
           say('proposal.deleteOdd', { title: it.title, n: books.length }), { title: it.title });
         continue;
       }
-      const n = await deleteOdd({ userId: a.by, runId: a.id }, it.seriesId!, books);
+      if (await undoneLately('delete', { seriesId: it.seriesId!, bookIds: books })) continue;
+      const n = await deleteOdd({ userId: a.by, runId: a.id, journal: a.journal }, it.seriesId!, books);
       if (n !== 'busy' && n) did(a, 'deletedOdd', n, say('autofix.item.deleted', { title: it.title, n, seriesIds: [it.seriesId!] }));
     }
   });
@@ -1831,9 +1936,30 @@ export type ApplyOutcome =
  * the one to keep, a plan no longer the same, a chapter no longer eligible -- is `stale`, and nothing is done: never
  * something other than what was approved. `busy`: a download or a run owns a folder now; the row goes back to pending.
  */
-async function carryOut(p: ProposalRow, c: ActCtx): Promise<{ status: 'applied' | 'stale' | 'failed'; result: Record<string, unknown> } | 'busy'> {
+async function carryOut(p: ProposalRow, c: ActCtx, ctx: ViewCtx = SYSTEM_CTX): Promise<{ status: 'applied' | 'stale' | 'failed'; result: Record<string, unknown> } | 'busy'> {
   const stale = (why: string) => ({ status: 'stale' as const, result: { why } });
   const t = p.targets;
+  if (p.kind === 'switch_source') {
+    // 2026-12-14: a main-source switch the nightly proposed. Still on the source it was proposed off, or nothing is done.
+    if (!t.seriesId || !t.into) return stale('gone');
+    const s = await one<{ source_id: string | null }>(`SELECT s.source_id FROM lib_series s WHERE s.id = $1 AND ${visibleToAll('s')}`, [t.seriesId]).catch(() => null);
+    if (!s) return stale('gone');
+    if ((s.source_id ?? undefined) !== t.from) return stale(s.source_id === t.into ? 'fixed' : 'moved');
+    const findRunId = typeof p.details.findRunId === 'string' ? p.details.findRunId : null;
+    if (findRunId && c.userId) {
+      // Through the review that found it: its candidate checked again and followed if it was a search's, then switched.
+      const r = await promoteProposal(findRunId, t.seriesId, t.into, c.userId, ctx, c.journal);
+      if ('result' in r) return { status: 'applied', result: { switched: 1 } };
+      if (r.refused === 'busy' || r.refused === 'renumber_pending') return 'busy';
+      return stale(r.refused === 'moved' ? 'moved' : r.refused === 'not_found' ? 'gone' : r.refused === 'decided' ? 'fixed' : 'refused');
+    }
+    const r = await switchMainSource(t.seriesId, t.into, {
+      old: 'drop', ctx, userId: c.userId, via: 'review', ...(c.runId ? { runId: c.runId } : {}), expect: t.from ?? null, journal: c.journal,
+    });
+    if ('ok' in r) return { status: 'applied', result: { switched: 1 } };
+    if (r.refused === 'busy' || r.refused === 'renumber_pending') return 'busy';
+    return stale(r.refused === 'moved' ? 'moved' : r.refused === 'not_found' ? 'gone' : 'refused');
+  }
   if (p.kind === 'merge') {
     if (!t.from || !t.into) return stale('gone');
     const copies = await copiesOf([t.from, t.into]);
@@ -1862,10 +1988,11 @@ async function carryOut(p: ProposalRow, c: ActCtx): Promise<{ status: 'applied' 
     const plan = await planFor(s.id, s.mode).catch(() => null);
     if (!plan) return { status: 'failed', result: { why: 'source_unreachable' } };
     if (!plan.plan.clean || planPrint(plan.plan) !== p.details.plan) return stale('plan_changed');
-    const r = await updateSeries(s.id, 0, { confirmRenumber: 'clean' }).catch(() => null);
+    const title = String(p.details.title ?? '');
     // The renumber audits itself (series.renumber); applyProposal's repair.proposal line carries the run and the proposal.
-    if (r?.renumber?.state === 'applied') return { status: 'applied', result: { renumbered: 1 } };
-    if (r?.renumber?.state === 'busy') return 'busy';
+    const r = await renumberNow(c, s.id, title);
+    if (r === 'applied') return { status: 'applied', result: { renumbered: 1 } };
+    if (r === 'busy') return 'busy';
     return stale('plan_changed');
   }
   if (p.kind === 'delete_twice') {
@@ -1901,7 +2028,7 @@ async function carryOut(p: ProposalRow, c: ActCtx): Promise<{ status: 'applied' 
  * Refused `busy` beside a Fix everything, a repair, a Find or a sweep (as Fix everything itself is), and when a download
  * or a deletion owns the folder: the proposal stays pending.
  */
-export async function applyProposal(id: string, userId: string | null, o: { req?: FastifyRequest } = {}): Promise<ApplyOutcome> {
+export async function applyProposal(id: string, userId: string | null, o: { req?: FastifyRequest; ctx?: ViewCtx } = {}): Promise<ApplyOutcome> {
   const before = await getProposal(id).catch(() => null);
   if (!before) return { notFound: true };
   if (before.status !== 'pending') return { decided: before };
@@ -1912,10 +2039,11 @@ export async function applyProposal(id: string, userId: string | null, o: { req?
     const now = await getProposal(id).catch(() => null);
     return now ? { decided: now } : { notFound: true };
   }
-  const c: ActCtx = { userId, runId: p.run_id, proposalId: p.id };
+  const c: ActCtx = { userId, runId: p.run_id, proposalId: p.id, journal: { runId: p.run_id, proposalId: p.id } };
   let out: Awaited<ReturnType<typeof carryOut>>;
   try {
-    out = await held(() => carryOut(p, c));
+    // A switch runs through the review's own machinery, which waits on the cross-job lock itself: not held for it.
+    out = p.kind === 'switch_source' ? await carryOut(p, c, o.ctx) : await held(() => carryOut(p, c, o.ctx));
   } catch (e) {
     out = { status: 'failed', result: { why: 'error', error: String((e as Error)?.message || e).slice(0, 300) } };
   }
@@ -1950,7 +2078,7 @@ export async function dismissRepairProposal(id: string, userId: string | null, o
  * Approve several, one after another, oldest first: `ids`, or every pending one. Stops at the first `busy` -- the rest
  * stay pending -- and says what became of each it reached.
  */
-export async function approveProposals(ids: string[] | null, userId: string | null, o: { req?: FastifyRequest } = {}): Promise<{
+export async function approveProposals(ids: string[] | null, userId: string | null, o: { req?: FastifyRequest; ctx?: ViewCtx } = {}): Promise<{
   results: Array<{ id: string; status: string }>; busy?: AutofixBusy | 'folder';
 }> {
   const list = ids?.length ? [...new Set(ids)] : await pendingIds();
@@ -1961,4 +2089,68 @@ export async function approveProposals(ids: string[] | null, userId: string | nu
     results.push({ id, status: 'ok' in r ? r.proposal.status : 'notFound' in r ? 'not_found' : r.decided.status });
   }
   return { results };
+}
+
+// ── undo (2026-12-14, lib/repairJournal.ts) ───────────────────────────────────────────────────────────────────────────
+
+/** What an undo did: how many changes it put back, which it could not (and why), and how many were past UNDO_DAYS. */
+export interface UndoSummary { undone: number; failed: Array<{ id: string; kind: string; why: string }>; expired: number; total: number }
+
+/**
+ * Put back the changes in `rows`, newest first, each once: a run's ("Undo this run") or an approved proposal's. Refused
+ * `busy` beside a Fix everything, a repair, a Find or a sweep, as Fix everything itself is. Holds the cross-job lock
+ * while it works, so no sweep starts under a file being moved back. Each change is audited (repair.undo).
+ */
+async function undoRows(rows: JournalRow[], userId: string | null, o: { req?: FastifyRequest; runId?: string; proposalId?: string }): Promise<UndoSummary | { busy: AutofixBusy }> {
+  const busy = busyWith();
+  if (busy) return { busy };
+  const out: UndoSummary = { undone: 0, failed: [], expired: rows.filter((r) => r.state === 'expired').length, total: rows.length };
+  const todo = rows.filter((r) => r.state === 'done').reverse();
+  if (!todo.length) return out;
+  runtime.autofixing = true;
+  try {
+    await held(async () => {
+      for (const row of todo) {
+        let r: Awaited<ReturnType<typeof undoEntry>>;
+        try { r = await undoEntry(row, userId); }
+        catch (e) { r = { why: 'error', detail: { error: String((e as Error)?.message || e).slice(0, 300) } }; }
+        const ok = 'ok' in r;
+        const why = 'why' in r ? r.why : null;
+        if (!(await settleEntry(row.id, ok ? 'undone' : 'failed', userId, why ? { why, ...(r.detail ?? {}) } : { ...(r.detail ?? {}) }))) continue;
+        if (ok) out.undone++;
+        else out.failed.push({ id: row.id, kind: row.kind, why: (r as { why: string }).why });
+      }
+    });
+  } finally {
+    runtime.autofixing = false;
+  }
+  await logAudit('repair.undo', {
+    userId, req: o.req,
+    detail: { ...(o.runId ? { runId: o.runId } : {}), ...(o.proposalId ? { proposalId: o.proposalId } : {}), undone: out.undone, failed: out.failed, expired: out.expired },
+  }).catch(() => {});
+  if (out.undone) {
+    // Files came back and rows moved: the library and Health catch up now.
+    await persistScan().catch(() => {});
+    scheduleHealthSummaryRefresh();
+  }
+  return out;
+}
+
+/** "Undo this run": every change a Fix everything run made itself (not the proposals it left, which have their own Undo). */
+export async function undoRun(runId: string, userId: string | null, o: { req?: FastifyRequest } = {}): Promise<UndoSummary | { busy: AutofixBusy } | { notFound: true }> {
+  if (active?.id === runId) return { busy: 'autofix' };
+  const rows = await runJournal(runId).catch(() => [] as JournalRow[]);
+  if (!rows.length) {
+    const known = await one<{ id: string }>(`SELECT id::text AS id FROM repair_runs WHERE id::text = $1`, [runId]).catch(() => null);
+    if (!known) return { notFound: true };
+  }
+  return undoRows(rows, userId, { ...o, runId });
+}
+
+/** Undo an approved proposal: what approving it changed. The proposal stays `applied`, its changes read `undone`. */
+export async function undoProposal(proposalId: string, userId: string | null, o: { req?: FastifyRequest } = {}): Promise<UndoSummary | { busy: AutofixBusy } | { notFound: true }> {
+  const p = await getProposal(proposalId).catch(() => null);
+  if (!p) return { notFound: true };
+  const rows = await proposalJournal(proposalId).catch(() => [] as JournalRow[]);
+  return undoRows(rows, userId, { ...o, proposalId });
 }

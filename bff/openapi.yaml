@@ -9309,6 +9309,9 @@ paths:
                     type: string
                     enum: [repair, autofix]
                     description: Since v0.55.0, what the nightly runs (PATCH nightlyMode); `repair` unless set.
+                  nightlyProposals:
+                    type: boolean
+                    description: Since 2026-12-14 (fork), whether the nightly Fix everything only proposes what needs an OK; true unless set off.
                   hideNoticeShortOnly:
                     type: boolean
                     description: Since v0.55.3 (#147), the notice switches' rule (PATCH hideNoticeShortOnly); true unless set off.
@@ -9559,6 +9562,12 @@ paths:
                     or `autofix`, Health's Fix everything (POST /api/admin/health/autofix), as if an admin had pressed
                     it, with nobody's name on it. repairEnabled still switches the nightly off entirely. Read every
                     tick, so a change applies to the next run without a restart. GET answers it as `nightlyMode`.
+                nightlyProposals:
+                  type: boolean
+                  description: >-
+                    Since 2026-12-14 (fork): true (the default), a nightly Fix everything only PROPOSES its merges,
+                    deletes, renumbers and main-source switches for an admin's OK; false, it does them, each kept in the
+                    undo journal so Undo this run (POST /api/admin/repair/runs/{id}/undo) puts it back.
                 komgaGhostChapters:
                   description: >-
                     List the chapters this server does not hold on the Komga-compatible API: the ones the
@@ -15297,6 +15306,89 @@ paths:
           description: Not authenticated
         "403":
           description: "Forbidden: token scope, account permission or age limit"
+  /api/admin/repair/proposals/{id}/undo:
+    post:
+      tags:
+        - admin
+      summary: "Undo what approving one proposal changed (since 2026-12-14, fork)."
+      operationId: postApiAdminRepairProposalsIdUndo
+      description: >-
+        Requires an admin account and a token carrying the admin scope. Scopes only ever restrict. Puts back each change
+        the approval made (the undo journal, kept 14 days), newest first. `{ok, undone, failed: [{id, kind, why}],
+        expired, total}`. 409 `busy` beside a Fix everything, a repair, a Find or a sweep.
+      security:
+        - bearer: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: What was put back
+        "401":
+          description: Not authenticated
+        "403":
+          description: "Forbidden: token scope, account permission or age limit"
+        "404":
+          description: No such proposal
+        "409":
+          description: "`busy` (with `running`)"
+  /api/admin/repair/runs/{id}/journal:
+    get:
+      tags:
+        - admin
+      summary: "A Fix everything run's undo journal (since 2026-12-14, fork)."
+      operationId: getApiAdminRepairRunsIdJournal
+      description: >-
+        Requires an admin account and a token carrying the admin scope. Scopes only ever restrict. Every change the run
+        made itself, oldest first: `{content: [{id, kind, at, said, state, why}], undoDays}`. `kind` switch, source_off,
+        link, install, delete, merge or renumber; `state` done (still undoable), undone, failed (with `why`) or expired.
+        A line naming a series the admin may not see reads `proposal.hidden`.
+      security:
+        - bearer: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+        "403":
+          description: "Forbidden: token scope, account permission or age limit"
+        "404":
+          description: Not a run id
+  /api/admin/repair/runs/{id}/undo:
+    post:
+      tags:
+        - admin
+      summary: "Undo this run: put back every change a Fix everything run made (since 2026-12-14, fork)."
+      operationId: postApiAdminRepairRunsIdUndo
+      description: >-
+        Requires an admin account and a token carrying the admin scope. Scopes only ever restrict. Newest first, each
+        change once; one that cannot be put back any more (changed by hand since, a file fetched again) says why and the
+        rest go on. `{ok, undone, failed: [{id, kind, why}], expired, total}`. 409 `busy` beside a run.
+      security:
+        - bearer: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: What was put back
+        "401":
+          description: Not authenticated
+        "403":
+          description: "Forbidden: token scope, account permission or age limit"
+        "404":
+          description: No such run
+        "409":
+          description: "`busy` (with `running`)"
   /api/admin/trackers/relink:
     post:
       tags:

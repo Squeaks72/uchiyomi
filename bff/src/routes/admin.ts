@@ -144,6 +144,7 @@ import { ADAPTERS, PROVIDERS, LIST_STATUSES, TRACKER_LIST_MAX, type Provider, ty
 import { open as unseal } from '../lib/secretbox';
 import { findingOf, groupBySeries, recheckCheck, RECHECKABLE_CHECKS, runHealthChecks } from '../lib/health';
 import { autofixRun, autofixSeriesIds, autofixState, scrubAutofixRecord, scrubAutofixRun, startAutofix, stopAutofix } from '../lib/autofix';
+import { undoCounts } from '../lib/repairJournal';
 import { IGNORABLE_CHECKS, ignoreFinding, unignoreFinding } from '../lib/healthIgnore';
 import { readHealthReport, readHealthSummary, restoreHealthSummary, scheduleHealthSummaryRefresh, storeHealthSummary } from '../lib/healthSummary';
 import { decorateReport, HISTORY_DAYS, readHistory, snooze as snoozeHealth, snoozesOf, unsnooze } from '../lib/healthHistory';
@@ -775,7 +776,7 @@ export default async function adminRoutes(app: FastifyInstance) {
     const row = await one<any>(`SELECT ${SETTINGS_COLS} FROM server_settings WHERE id = 1`);
     // v0.55.0: what the nightly runs, `repair` (the safe repair) or `autofix` (Fix everything). Read apart from the
     // columns above and said as the contract names it; an unknown value reads as the default.
-    const mode = await one<{ m: string | null }>('SELECT nightly_mode AS m FROM server_settings WHERE id = 1').catch(() => null);
+    const mode = await one<{ m: string | null; p: boolean | null }>('SELECT nightly_mode AS m, nightly_proposals AS p FROM server_settings WHERE id = 1').catch(() => null);
     // v0.55.3 (#147): "Only hide short ones" -- the notice switches' rule (lib/noticeChapters.ts). Read apart and said
     // as the contract names it, as nightlyMode is; on unless the column says off.
     const shortOnly = await one<{ s: boolean | null }>('SELECT hide_notice_short_only AS s FROM server_settings WHERE id = 1').catch(() => null);
@@ -786,6 +787,8 @@ export default async function adminRoutes(app: FastifyInstance) {
       ...row,
       backup_keep: backups.keep,
       nightlyMode: mode?.m === 'autofix' ? 'autofix' : 'repair',
+      // 2026-12-14: the nightly Fix everything proposes what needs an OK (on unless the column says off).
+      nightlyProposals: mode?.p !== false,
       hideNoticeShortOnly: shortOnly?.s !== false,
       // Panel detection (lib/panelJob.ts): what is switched on and when, in the shape PATCH takes it.
       panels: await panelSettings(),
@@ -900,6 +903,11 @@ export default async function adminRoutes(app: FastifyInstance) {
        * every tick, so a change applies to the next run without a restart.
        */
       nightlyMode: z.enum(['repair', 'autofix']).optional(),
+      /**
+       * 2026-12-14 (lib/repairJournal.ts): a nightly Fix everything only PROPOSES its merges, deletes, renumbers and
+       * main-source switches (true, the default), or does them -- each journaled, so Undo this run puts it back (false).
+       */
+      nightlyProposals: z.boolean().optional(),
       // Ghost chapters on the Komga surface (lib/komgaGhosts.ts). Affects nothing this server stores and
       // nothing the web app shows: it widens one API's chapter list so the trackers behind it can count.
       komgaGhostChapters: z.boolean().optional(),
@@ -1101,6 +1109,7 @@ export default async function adminRoutes(app: FastifyInstance) {
     if (b.repairHour !== undefined) { await q('UPDATE server_settings SET repair_hour = $1, updated_at = now() WHERE id = 1', [b.repairHour]); runtime.rearmRepair?.(); }
     if (b.unmappedRecycleDays !== undefined) await q('UPDATE server_settings SET unmapped_recycle_days = $1, updated_at = now() WHERE id = 1', [b.unmappedRecycleDays]);
     if (b.nightlyMode !== undefined) await q('UPDATE server_settings SET nightly_mode = $1, updated_at = now() WHERE id = 1', [b.nightlyMode]);
+    if (b.nightlyProposals !== undefined) await q('UPDATE server_settings SET nightly_proposals = $1, updated_at = now() WHERE id = 1', [b.nightlyProposals]);
     // The scheduler is re-armed at once, so the change applies to the NEXT run rather than the one after: the
     // timer used to re-read the hour only when it fired (server.ts, the backup block says why).
     if (b.backupHour !== undefined) { await q('UPDATE server_settings SET backup_hour = $1, updated_at = now() WHERE id = 1', [b.backupHour]); runtime.rearmBackup?.(); }
@@ -1481,12 +1490,15 @@ export default async function adminRoutes(app: FastifyInstance) {
     // the series it names, held to them as its own routes hold it (lib/autofix.ts scrubAutofixRecord), since Recent
     // repairs reads it from here.
     const named = await nameable(req, content.flatMap((r) => (r.kind === 'autofix' ? autofixSeriesIds(r.result) : [])));
+    // 2026-12-14 (lib/repairJournal.ts): a Fix everything run's changes still to undo, for its "Undo this run".
+    const undo = await undoCounts(content.filter((r) => r.kind === 'autofix').map((r) => r.id)).catch(() => new Map());
     return {
       content: content.map((r) => ({
         ...r,
         target: scrubTarget(r.target, ok),
         result: r.kind === 'autofix' ? scrubAutofixRecord(r.result, noNotes, named) : scrubResult(r.result, ok),
         ...(noNotes ? { notes: null } : {}),
+        ...(undo.get(r.id) ? { undo: undo.get(r.id) } : {}),
       })),
     };
   });

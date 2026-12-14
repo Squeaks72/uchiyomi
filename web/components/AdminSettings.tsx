@@ -729,6 +729,13 @@ function MaintenanceSection({ data, save }: { data: any; save: Save }) {
             is a server that repairs. */}
         <NightlyModeRow mode={nightlyModeOf(data)} off={data.repair_enabled === false}
           onPick={(m) => save(m === 'off' ? { repairEnabled: false } : { repairEnabled: true, nightlyMode: m })} />
+        {/* 2026-12-14 (bff lib/repairJournal.ts): with Fix everything at night, whether it asks before the changes that need
+            an OK. On by default (`nightly_proposals NOT NULL DEFAULT true`), which `!== false` reads as. */}
+        {data.repair_enabled !== false && (
+          <SwitchRow id="nightly-proposals" keepHelp label={tr('Ask before merges, deletes and source switches')} on={data.nightlyProposals !== false}
+            help={tr('For Fix everything at night. On: it does the rest itself and leaves these for your OK on Health. Off: it does them too. Either way, Health can undo every run for two weeks.')}
+            onChange={(next) => save({ nightlyProposals: next })} />
+        )}
         {data.repair_enabled !== false && (
           <SelectRow id="repair-hour" label={tr('Repair runs at')} value={data.repair_hour == null ? 'any' : String(data.repair_hour)}
             help={tr('Pick an hour so it runs overnight, local time. Without one it repeats every 24 hours from when the last run finished, which drifts through the day. Shown under Tasks.')}
@@ -790,7 +797,7 @@ export function NightlyModeRow({ mode, off, onPick }: { mode: NightlyMode; off: 
             {tr('Safe repair: retries, short chapters, gaps and the Cloudflare helper; nothing is deleted or merged.')}
           </span>
           <span className={`block ${local === 'autofix' ? 'text-fog-300' : ''}`} data-nightly-help="autofix">
-            {tr('Fix everything: also replaces sources and installs extensions; the merges, deletes and renumbers it finds wait for your OK on Health.')}
+            {tr('Fix everything: also installs extensions and does what it can undo; merges, deletes, renumbers and source switches wait for your OK on Health.')}
           </span>
         </>
       )}>

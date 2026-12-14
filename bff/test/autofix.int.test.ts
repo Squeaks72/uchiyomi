@@ -976,7 +976,7 @@ test('the nightly runs Fix everything when Settings chose it, and the safe repai
   // Reintroduce by dropping the `nightly_mode` branch from the repair tick: the first two assertions fail.
   const { readFileSync } = await import('node:fs');
   const src = readFileSync(join(__dirname, '..', 'src', 'server.ts'), 'utf8');
-  const tick = src.slice(src.indexOf('SELECT repair_enabled, nightly_mode FROM server_settings'), src.indexOf('setRepairNext(Date.now() + next)'));
+  const tick = src.slice(src.indexOf('SELECT repair_enabled, nightly_mode, nightly_proposals FROM server_settings'), src.indexOf('setRepairNext(Date.now() + next)'));
   assert.ok(tick.length > 0, 'the tick reads the nightly choice with the switch, every time');
   assert.match(tick, /nightly_mode === 'autofix'[\s\S]*startAutofix\(null, \{ origin: 'nightly'/, 'and starts Fix everything, as nobody, when it is chosen');
   // 2026-12-02: with the backup gate's reason when the safe repair runs in place of Fix everything (healthRound2.int.test.ts).
@@ -1003,7 +1003,7 @@ test('a nightly Fix everything runs the repair steps it does not drive itself (v
   assert.deepEqual([...new Set(driven)].sort(), [...AUTOFIX_REPAIR_STEPS].sort(), 'every step a run drives is listed, and only those');
   assert.deepEqual([...AUTOFIX_REPAIR_STEPS, ...AFTER_NIGHTLY_AUTOFIX].sort(), [...REPAIR_STEPS].sort(), 'between them, every step');
   const src = readFileSync(join(__dirname, '..', 'src', 'server.ts'), 'utf8');
-  const tick = src.slice(src.indexOf('SELECT repair_enabled, nightly_mode FROM server_settings'), src.indexOf('setRepairNext(Date.now() + next)'));
+  const tick = src.slice(src.indexOf('SELECT repair_enabled, nightly_mode, nightly_proposals FROM server_settings'), src.indexOf('setRepairNext(Date.now() + next)'));
   assert.match(tick, /await autofixSettled\(\);\s*(\/\/[^\n]*\n\s*)*const rest = runRepair\(app\.log, \{ only: \[\.\.\.AFTER_NIGHTLY_AUTOFIX\] \}\);\s*const restResult[^\n]*rest \? await rest/,
     'after the nightly Fix everything settles, the rest of the repair runs');
 });

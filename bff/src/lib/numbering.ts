@@ -1103,3 +1103,122 @@ export async function stampAddNumbering(where: { id: string } | { folder: string
   );
   if (d.rows) for (const r of rows) await savePostNumbers(q, r.id, sourceId, d.rows, d.stored ?? []);
 }
+
+// ---- undoing a renumber (2026-12-14, lib/repairJournal.ts) ---------------------------------------------------------
+//
+// A renumber Fix everything applied (a manual run, or an approved proposal) is journaled with a snapshot of everything its
+// commit changes -- every chapter's number, file and title, the number overrides, the read marks, the posting numbers,
+// the floor and the archive's boundary, the hidden numbers and the numbering columns -- taken just before the apply.
+// Undo renames the files back (the same two phases as an apply, so two files that traded numbers never meet), then puts
+// every row back from the snapshot in one transaction. The series is held for its renumber review again, as it was.
+
+/** Everything a renumber's commit changes, as it was before (renumberSnapshot). */
+export interface RenumberSnapshot {
+  seriesId: string;
+  title: string;
+  folder: string;
+  books: Array<{ id: string; root: string | null; file: string; number: number; title: string | null; source_chapter_id: string | null }>;
+  overrides: Array<Record<string, unknown>>;
+  marks: Array<Record<string, unknown>>;
+  posts: Array<Record<string, unknown>>;
+  archive: { boundary: number | null; floor_at_start: number | null } | null;
+  series: Record<string, unknown>;
+}
+
+const SNAP_SERIES_COLS = 'numbering, numbering_by, numbering_source, numbering_pending, numbering_changed_at, chapter_floor, hidden_numbers, removed_numbers';
+
+/** The snapshot of a series, read just before a renumber is applied. Null when there is no such series. */
+export async function renumberSnapshot(seriesId: string): Promise<RenumberSnapshot | null> {
+  const s = await one<{ title: string; folder: string; series: Record<string, unknown> }>(
+    `SELECT title, folder, jsonb_build_object(${SNAP_SERIES_COLS.split(', ').map((c) => `'${c}', ${c}`).join(', ')}) AS series
+       FROM lib_series WHERE id = $1`, [seriesId]);
+  if (!s) return null;
+  const books = await q<RenumberSnapshot['books'][number]>(
+    'SELECT id, root, file, number::float8 AS number, title, source_chapter_id FROM lib_books WHERE series_id = $1', [seriesId]);
+  const overrides = (await q<{ r: Record<string, unknown> }>(
+    'SELECT to_jsonb(o) AS r FROM book_overrides o WHERE o.book_id = ANY($1::text[])', [books.map((b) => b.id)])).map((r) => r.r);
+  const marks = (await q<{ r: Record<string, unknown> }>('SELECT to_jsonb(m) AS r FROM listing_progress m WHERE series_id = $1', [seriesId])).map((r) => r.r);
+  const posts = (await q<{ r: Record<string, unknown> }>('SELECT to_jsonb(p) AS r FROM series_post_numbers p WHERE series_id = $1', [seriesId])).map((r) => r.r);
+  const archive = await one<{ boundary: number | null; floor_at_start: number | null }>(
+    'SELECT boundary::float8 AS boundary, floor_at_start::float8 AS floor_at_start FROM archive_queue WHERE series_id = $1', [seriesId]);
+  return { seriesId, title: s.title, folder: s.folder, books, overrides, marks, posts, archive: archive ?? null, series: s.series };
+}
+
+/**
+ * Put a series back as its snapshot was: files renamed back, rows restored. Refused -- nothing changes -- while a renumber,
+ * a download or a check is inside it (`busy`), when it is gone, or when a file would land on one that is there now and no
+ * move vacates (`occupied`). A chapter deleted since stays deleted; one added since keeps its number.
+ */
+export async function revertRenumber(snap: RenumberSnapshot): Promise<{ ok: true; detail?: Record<string, unknown> } | { why: string }> {
+  const s = await one<{ folder: string; plan: unknown; deleted_at: Date | null; merged_into: string | null }>(
+    'SELECT folder, renumber_plan AS plan, deleted_at, merged_into FROM lib_series WHERE id = $1', [snap.seriesId]);
+  if (!s || s.deleted_at || s.merged_into) return { why: 'gone' };
+  if (s.plan || renumberRunning(snap.seriesId) || folderBusy(s.folder) || runsInside(snap.seriesId) > 0) return { why: 'busy' };
+  const now = new Map((await q<{ id: string; root: string | null; file: string }>(
+    'SELECT id, root, file FROM lib_books WHERE series_id = $1', [snap.seriesId])).map((b) => [b.id, b]));
+  const keep = snap.books.filter((b) => now.has(b.id));
+  const tag = `.unrenumber-${randomBytes(6).toString('hex')}`;
+  const moves = keep
+    .filter((b) => b.root && now.get(b.id)!.root === b.root && now.get(b.id)!.file !== b.file)
+    .map((b) => ({ id: b.id, from: containedPath(b.root!, now.get(b.id)!.file), to: containedPath(b.root!, b.file), root: b.root!, toRel: b.file }));
+  if (moves.some((m) => !m.from || !m.to)) return { why: 'outside' };
+  const vacated = new Set(moves.map((m) => m.from!));
+  for (const m of moves) if (!vacated.has(m.to!) && await exists(m.to!)) return { why: 'occupied' };
+  const unmark = markFolder(s.folder);
+  if (!unmark) return { why: 'busy' };
+  running.set(snap.seriesId, (running.get(snap.seriesId) ?? 0) + 1);
+  try {
+    await withScansHeld(async () => {
+      const done: typeof moves = [];
+      try {
+        for (const m of moves) {
+          if (!(await exists(m.from!))) continue;
+          await renameRetry(m.from!, m.from! + tag);
+          done.push(m);
+        }
+      } catch (e) {
+        for (const m of done.reverse()) await renameRetry(m.from! + tag, m.from!).catch(() => {});
+        throw e;
+      }
+      for (const m of done) await renameRetry(m.from! + tag, m.to!);
+      await tx(async (qq) => {
+        if (moves.length) await qq('UPDATE lib_books SET file = file || $2 WHERE id = ANY($1)', [moves.map((m) => m.id), tag]);
+        for (const b of keep) {
+          await qq('UPDATE lib_books SET number = $2, file = $3, title = $4, source_chapter_id = $5, updated_at = now() WHERE id = $1',
+            [b.id, b.number, b.file, b.title, b.source_chapter_id]);
+        }
+        await qq('DELETE FROM book_overrides WHERE book_id = ANY($1::text[])', [keep.map((b) => b.id)]);
+        for (const r of snap.overrides) {
+          if (!now.has(String(r.book_id))) continue;
+          await qq('INSERT INTO book_overrides SELECT * FROM jsonb_populate_record(NULL::book_overrides, $1::jsonb) ON CONFLICT DO NOTHING', [JSON.stringify(r)]);
+        }
+        await qq('DELETE FROM listing_progress WHERE series_id = $1', [snap.seriesId]);
+        for (const r of snap.marks) {
+          await qq('INSERT INTO listing_progress SELECT * FROM jsonb_populate_record(NULL::listing_progress, $1::jsonb) ON CONFLICT DO NOTHING', [JSON.stringify(r)]);
+        }
+        await qq('DELETE FROM series_post_numbers WHERE series_id = $1', [snap.seriesId]);
+        for (const r of snap.posts) {
+          await qq('INSERT INTO series_post_numbers SELECT * FROM jsonb_populate_record(NULL::series_post_numbers, $1::jsonb) ON CONFLICT DO NOTHING', [JSON.stringify(r)]);
+        }
+        if (snap.archive) {
+          await qq('UPDATE archive_queue SET boundary = $2, floor_at_start = $3 WHERE series_id = $1', [snap.seriesId, snap.archive.boundary, snap.archive.floor_at_start]);
+        }
+        const cols = SNAP_SERIES_COLS.split(', ');
+        await qq(
+          `UPDATE lib_series s SET ${cols.map((c) => `${c} = r.${c}`).join(', ')}, renumber_plan = NULL
+             FROM jsonb_populate_record(NULL::lib_series, $2::jsonb) r WHERE s.id = $1`, [snap.seriesId, JSON.stringify(snap.series)]);
+        // The listing is written again by the next check, in the old numbers; the failures were counted against the new.
+        await qq('DELETE FROM series_listing WHERE series_id = $1', [snap.seriesId]);
+        await qq('DELETE FROM chapter_failures WHERE series_id = $1', [snap.seriesId]);
+      });
+    });
+  } finally {
+    unmark();
+    const left = (running.get(snap.seriesId) ?? 1) - 1;
+    if (left > 0) running.set(snap.seriesId, left);
+    else running.delete(snap.seriesId);
+  }
+  await logAudit('series.renumber_undo', { detail: { id: snap.seriesId, title: snap.title, renamed: moves.length, rows: keep.length } }).catch(() => {});
+  scheduleHealthSummaryRefresh();
+  return { ok: true, detail: { renamed: moves.length } };
+}

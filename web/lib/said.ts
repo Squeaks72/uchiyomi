@@ -972,8 +972,9 @@ const WORDS: Record<string, (p: P) => string | null> = {
     ? tr('Deleted 1 chapter of “{title}”', { title: titled(p, 'title') })
     : tr('Deleted {n} chapters of “{title}”', { n: num(p, 'n'), title: titled(p, 'title') })),
   'autofix.item.proposed': (p) => (num(p, 'n') === 1
-    ? tr('Left 1 change that cannot be undone for your OK')
-    : tr('Left {n} changes that cannot be undone for your OK', { n: num(p, 'n') })),
+    ? tr('Left 1 change for your OK')
+    : tr('Left {n} changes for your OK', { n: num(p, 'n') })),
+  'autofix.item.undoneLately': (p) => tr('Left “{title}” as it is: you undid this change lately', { title: titled(p, 'title') }),
   // A repair proposal's own sentence (bff lib/repairProposals.ts): what approving it does.
   'proposal.merge': (p) => tr('Merge “{from}” into “{into}”: its chapters move over and “{from}” is removed', { from: titled(p, 'from'), into: titled(p, 'into') }),
   'proposal.renumber': (p) => (num(p, 'n') === 1
@@ -985,7 +986,22 @@ const WORDS: Record<string, (p: P) => string | null> = {
   'proposal.deleteOdd': (p) => (num(p, 'n') === 1
     ? tr('Delete 1 chapter with an impossible number from “{title}”', { title: titled(p, 'title') })
     : tr('Delete {n} chapters with an impossible number from “{title}”', { n: num(p, 'n'), title: titled(p, 'title') })),
+  'proposal.switch': (p) => (p.from
+    ? tr('Move “{title}” from {from} to {to}', { title: titled(p, 'title'), from: str(p, 'from'), to: str(p, 'to') })
+    : tr('Make {to} the main source of “{title}”', { title: titled(p, 'title'), to: str(p, 'to') })),
   'proposal.hidden': () => tr('A change to a series your settings hide'),
+  // One change in the undo journal (bff lib/repairJournal.ts).
+  'journal.switch': (p) => (p.from
+    ? tr('Moved “{title}” from {from} to {to}', { title: titled(p, 'title'), from: str(p, 'from'), to: str(p, 'to') })
+    : tr('Made {to} the main source of “{title}”', { title: titled(p, 'title'), to: str(p, 'to') })),
+  'journal.sourceOff': (p) => tr('Turned {name} off', { name: str(p, 'name') }),
+  'journal.link': (p) => tr('Linked “{a}” and “{b}” as language editions', { a: titled(p, 'a'), b: titled(p, 'b') }),
+  'journal.install': (p) => tr('Installed {name}', { name: str(p, 'name') }),
+  'journal.delete': (p) => (num(p, 'n') === 1
+    ? tr('Deleted 1 chapter of “{title}”', { title: titled(p, 'title') })
+    : tr('Deleted {n} chapters of “{title}”', { n: num(p, 'n'), title: titled(p, 'title') })),
+  'journal.merge': (p) => tr('Merged “{from}” into “{into}”', { from: titled(p, 'from'), into: titled(p, 'into') }),
+  'journal.renumber': (p) => tr('Renumbered “{title}”', { title: titled(p, 'title') }),
   // Why a part of the run was passed over; a reason this build does not know leaves the line in the server's English.
   'autofix.item.skipped': (p) => {
     switch (p.why) {
@@ -1055,8 +1071,8 @@ const WORDS: Record<string, (p: P) => string | null> = {
   'autofix.needs.files': (p) => (num(p, 'n') === 1 ? tr('1 chapter file cannot be read') : tr('{n} chapter files cannot be read', { n: num(p, 'n') })),
   // 2026-12-08: what an unattended nightly left for an OK instead of doing (bff lib/repairProposals.ts).
   'autofix.needs.proposals': (p) => (num(p, 'n') === 1
-    ? tr('1 change that cannot be undone waits for your OK')
-    : tr('{n} changes that cannot be undone wait for your OK', { n: num(p, 'n') })),
+    ? tr('1 change waits for your OK')
+    : tr('{n} changes wait for your OK', { n: num(p, 'n') })),
 
   'autofix.clears.cooldown': (p) => tr('{name} is cooling down', { name: str(p, 'name') }),
   'autofix.clears.sweep': (p) => (num(p, 'n') === 1

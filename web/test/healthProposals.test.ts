@@ -60,7 +60,7 @@ test('the list: N wait, each with its sentence, Approve and Dismiss; Approve all
   assert.match(two, /2 changes wait for your OK/);
   assert.match(two, /data-proposals-approve-all[^>]*>Approve all</);
   assert.match(two, /Delete the later copy of 1 chapter saved twice in “Walk”; the complete copy stays/);
-  assert.match(two, /can’t be undone/, 'it says why it asks');
+  assert.match(two, /asks before changes like these\. What you approve can be undone for two weeks\./, 'it says why it asks, and that it can be undone');
   // While a decision goes out, every key waits, and the one pressed says so.
   const busy = html([prop(), prop({ id: 'p2' })], [], 'p1');
   assert.match(busy, /data-proposal-approve="p1"[^>]*disabled=""[^>]*>Working…</);

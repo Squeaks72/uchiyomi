@@ -126,7 +126,7 @@ test('Safe repair is the default and first; Fix it for me keeps its three lines,
   assert.match(html, /text-amber-300" data-fix-line="2"/, 'the line that cannot be undone is not in the warning colour');
   for (const l of [
     'Replaces broken sources, fetches missing and broken chapters, and finds new sources, trying the most popular extensions first if it has to.',
-    'Merges duplicate series, deletes chapters saved twice or numbered impossibly, and applies safe renumbering. These can’t be undone.',
+    'Merges duplicate series, deletes chapters saved twice or numbered impossibly, and applies safe renumbering. Health can undo the whole run for two weeks.',
     'What only you can fix is listed at the end.',
   ]) assert.ok(html.includes(l), `Fix it for me does not say: ${l}`);
   assert.ok(html.includes('Fix the safe things only (retries, short chapters, gaps), and decide the rest card by card. Nothing is deleted or merged.'));
@@ -392,7 +392,7 @@ test('the nightly choice: Off, Safe repair or Fix everything, saved as it is pic
   // What each choice does is said beside it, the one in force brighter, so what Fix everything may do is read before it is
   // picked -- and a nightly Fix everything is never described as "nothing is deleted or merged". Since 2026-12-08 the
   // unattended one proposes its merges, deletes and renumbers (bff lib/repairProposals.ts), and the help says where they wait.
-  assert.match(row, /data-nightly-help="autofix">\s*\{tr\('Fix everything: also replaces sources and installs extensions; the merges, deletes and renumbers it finds wait for your OK on Health\./);
+  assert.match(row, /data-nightly-help="autofix">\s*\{tr\('Fix everything: also installs extensions and does what it can undo; merges, deletes, renumbers and source switches wait for your OK on Health\./);
 });
 
 /* ================================================================ Free a slot */
