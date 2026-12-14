@@ -72,8 +72,16 @@ function explain(e: unknown, fallback: string): never {
 
 /* ============================== Signed in as ============================== */
 
+/** The longest name the server keeps (bff routes/personal.ts cuts a longer one). */
+export const DISPLAY_NAME_MAX = 40;
+
+/** A name as the server will store it: trimmed and cut to DISPLAY_NAME_MAX; '' is no name, which the server ignores. */
+export function cleanDisplayName(raw: string): string {
+  return raw.trim().slice(0, DISPLAY_NAME_MAX);
+}
+
 function IdentitySection({ config, ready }: { config: AuthConfig | undefined; ready: boolean }) {
-  const { user, isAdmin } = useAuth();
+  const { user, isAdmin, setDisplayName } = useAuth();
   const provider = config?.oidc?.enabled ? config.oidc.name : '';
   const qc = useQueryClient();
   const toast = useToast();
@@ -83,6 +91,21 @@ function IdentitySection({ config, ready }: { config: AuthConfig | undefined; re
   const curId = useId();
   const nextId = useId();
   const valid = !!cur && next.length >= 8;
+  // Your name (the fork's, d2525f1e; lost in the v0.86.0 squash, restored 2026-12-14): the name Home greets you by and
+  // other members see. PUT /api/settings { displayName } stores it on the users row (bff routes/personal.ts), trimmed and
+  // cut to 40; before this only an admin (creating the account) or a profile's manager could set it. Its own autosave
+  // status, so a saved name never shows as the password's tick or the other way round.
+  const nameSave = useAutosave();
+  const [name, setName] = useState(user?.displayName ?? '');
+  const nameId = useId();
+  const nameNext = cleanDisplayName(name);
+  const nameChanged = nameNext !== '' && nameNext !== user?.displayName;
+  const saveName = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!nameChanged) return;
+    const ok = await nameSave.run(async () => { await api('/api/settings', { method: 'PUT', json: { displayName: nameNext } }); });
+    if (ok) { setDisplayName(nameNext); setName(nameNext); }
+  };
   // Back from Link to … (bff routes/auth.ts /auth/oidc/link): how it went, said once the provider's name is known, and
   // gone from the address.
   const linkSaid = useRef(false);
@@ -125,6 +148,15 @@ function IdentitySection({ config, ready }: { config: AuthConfig | undefined; re
           <span className="ms-auto shrink-0 rounded bg-accent/20 px-1.5 py-0.5 text-xs font-semibold text-accent">{tr('Admin')}</span>
         )}
       </div>
+
+      <Row stacked label={tr('Your name')} status={nameSave.status}>
+        <form onSubmit={saveName} className="flex gap-2" data-own-name>
+          <label htmlFor={nameId} className="sr-only">{tr('Your name')}</label>
+          <input id={nameId} value={name} maxLength={DISPLAY_NAME_MAX} onChange={(e) => setName(e.target.value)} autoComplete="name"
+            placeholder={tr('What should Home call you?')} className="field min-w-0 flex-1" />
+          <button type="submit" disabled={!nameChanged || nameSave.status.kind === 'saving'} className="btn-accent px-4 py-2 text-sm disabled:opacity-50">{tr('Save')}</button>
+        </form>
+      </Row>
 
       {/* v0.63.0 (#208): linked to the provider, or a way to link -- how an account that already exists moves to SSO before
           the server turns SSO-only mode on. A link, not a request: the server reads this browser's session. */}
