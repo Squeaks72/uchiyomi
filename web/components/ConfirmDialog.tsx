@@ -10,6 +10,7 @@
 import { refusalBody, requestFailure } from '@/lib/refusals';
 import { coarsePointer } from '@/lib/touch';
 import { useEffect, useId, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { t as tr } from '@/lib/i18n';
 import { saidText } from '@/lib/said';
 import { confirmsTitle } from '@/lib/confirmTitle';
@@ -80,7 +81,11 @@ export function Modal({
   // 667. Below `lg` (where BottomNav.tsx hides itself) the backdrop keeps the bar's band free and the panel
   // is capped at the viewport minus that band and the top padding (7.5 rem = 5.5 + 1 + 1); from `lg` up it
   // is the centred 88vh dialog it always was. The same 5.5 rem the Sheet's `overBottomNav` uses.
-  return (
+  //
+  // In a portal on <body> (2026-12-14): rendered where it was opened, the dialog lived inside `main`, whose `z-[1]` is a
+  // stacking context of its own, so the sticky desktop top bar (z-40, main's sibling) painted over the top of every tall
+  // dialog -- the add dialog's title and ✕ sat under the search field. On <body> its z-50 is the page's.
+  const dialog = (
     <div className={`fixed inset-0 z-50 grid place-items-center ${BACKDROP_CLS} p-4 pb-[calc(5.5rem+env(safe-area-inset-bottom))] lg:pb-4`} data-shell-modal onClick={onClose}>
       <div
         ref={ref}
@@ -101,6 +106,7 @@ export function Modal({
       </div>
     </div>
   );
+  return typeof document === 'undefined' ? dialog : createPortal(dialog, document.body);
 }
 
 export function ConfirmDialog({
