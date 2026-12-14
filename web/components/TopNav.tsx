@@ -20,7 +20,9 @@ export function TopNav({ onSearchFocus }: { onSearchFocus?: () => void }) {
   // a request at a dead network, and the browser harness counts every console error.
   const { data: upd } = useQuery({ queryKey: ['updates'], queryFn: () => api<{ content: any[] }>('/api/updates'), staleTime: 120000, enabled: !offline });
   const updCount = upd?.content?.length ?? 0;
-  // See-through over a page's art at the top of the window (lib/overArt.ts), glass once the page scrolls.
+  // See-through over a page's art at the top of the window (lib/overArt.ts), glass once the page scrolls. 95%, not 80%
+  // (2026-12-14): effects are off for everyone (html.reduce-effects kills the blur), and at 80% unblurred the page's text
+  // read straight through the bar beside the search field.
   const overArt = useChromeOverArt();
   const scrolled = useScrolledPast(24);
   const clear = overArt && !scrolled;
@@ -32,7 +34,7 @@ export function TopNav({ onSearchFocus }: { onSearchFocus?: () => void }) {
   // 1024 and 1280 px in de and ru. 65 px tall: the 40 px keys, py-3 and the border (--topbar-h).
   return (
     <header data-topbar data-clear={clear || undefined}
-      className={`sticky top-0 z-40 hidden border-b transition-colors duration-300 lg:block ${clear ? 'border-transparent bg-transparent' : 'border-ink-800/70 bg-ink-950/80 backdrop-blur-xl'}`}>
+      className={`sticky top-0 z-40 hidden border-b transition-colors duration-300 lg:block ${clear ? 'border-transparent bg-transparent' : 'border-ink-800/70 bg-ink-950/95 backdrop-blur-xl'}`}>
       <div className="shell flex items-center gap-3 py-3 xl:gap-6">
         <button type="button" onClick={onSearchFocus} title={tr('Search…')} aria-label={tr('Search…')}
           className="flex min-w-0 max-w-xl flex-1 @container items-center justify-center gap-2 overflow-hidden rounded-xl border border-ink-700 bg-ink-850/80 px-3.5 py-2 text-start transition hover:border-accent/50">
