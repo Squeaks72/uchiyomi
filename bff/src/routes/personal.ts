@@ -7,6 +7,7 @@ import { q, one, tx } from '../lib/db';
 // backend-agnostic content client: the owned library in owned mode, Komga otherwise. The old direct
 // `lib/komga` import silently nulled every series lookup here after the owned-library cutover.
 import { content as komga } from '../lib/backend';
+import { seriesByIdsFor } from '../lib/byIds';
 import { viewCtxFor, seriesVisible, visible, browsable, browsableIds, Params, type ViewCtx, hideAdult, sourceAllowedFor, visibleToAll } from '../lib/visibility';
 import { getSource } from '../lib/sources';
 import { startBulkNewest, bulkNewestState } from '../lib/bulkNewest';
@@ -308,7 +309,7 @@ export default async function personalRoutes(app: FastifyInstance) {
     ).map((r) => r.series_id);
     // Favourite ids come from another table, so they inherit no predicate: filter before resolving.
     const shown = await browsableIds(ids, vc(req));
-    const series = (await Promise.all(ids.filter((id) => shown.has(id)).map((id) => komga.series(vc(req), id).catch(() => null)))).filter(Boolean);
+    const series = await seriesByIdsFor(vc(req), ids.filter((id) => shown.has(id))).catch(() => [] as any[]);
     // Enriched like every other series listing. Without this the favourites rail was the one place in the app
     // that got raw DTOs: no rating, no new-chapter count, no cover colour, and an unread badge showing the
     // total chapter count.

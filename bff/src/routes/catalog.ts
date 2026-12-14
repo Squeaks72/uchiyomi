@@ -17,6 +17,7 @@ import { adultOk } from '../lib/anilistRelated';
 import { linkSeriesWith } from '../lib/trackers';
 import { logAudit } from '../lib/audit';
 import { content as komga, NATIVE_PROGRESS, OWNED } from '../lib/backend';
+import { booksByIdsFor, seriesByIdsFor } from '../lib/byIds';
 import { UnsupportedFilter, owned } from '../lib/ownedCatalog';
 import { cleanDescription } from '../lib/htmlText';
 import { viewCtxFor, SYSTEM_CTX, type ViewCtx, hideAdult, browsableIds, browsable, Params, adultFilterConfigured, adultHidingOn, seriesVisible } from '../lib/visibility';
@@ -328,11 +329,12 @@ export default async function catalogRoutes(app: FastifyInstance) {
     let deck: any[] = [];
     if (kinds.includes('new') || kinds.includes('continue')) {
       const picks = await onDeckPicks(uid, vc(req), { window: 'recent', limit: 40 }).catch(() => [] as DeckPick[]);
-      const books = (await Promise.all(picks.map((r) => komga.book(vc(req), r.bookId).catch(() => null)))).filter((b) => b && !b.pruned) as any[];
+      // One query for every pick (lib/byIds.ts), not one per chapter.
+      const books = (await booksByIdsFor(vc(req), picks.map((r) => r.bookId)).catch(() => [] as any[])).filter((b) => b && !b.pruned) as any[];
       deck = overlay(books, await userProgress(uid, books.map((b) => b.id)));
     }
     const resolveSeries = async (ids: string[]) => new Map(
-      (await Promise.all(ids.map((id) => komga.series(vc(req), id).catch(() => null)))).filter(Boolean).map((s: any) => [s.id as string, s]));
+      (await seriesByIdsFor(vc(req), ids).catch(() => [] as any[])).map((s: any) => [s.id as string, s]));
 
     const cand: Record<Kind, { id: string; chapter?: ReturnType<typeof chapterOf> }[]> = { new: [], continue: [], picks: [], recent: [] };
     if (kinds.includes('new')) {

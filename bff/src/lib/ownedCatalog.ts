@@ -975,3 +975,7 @@ export const owned = {
   bookThumbPath: (id: string) => `/img/lib/books/${encodeURIComponent(id)}/thumb`,
   bookPagePath: (id: string, n: number) => `/img/lib/books/${encodeURIComponent(id)}/page/${n}`,
 };
+
+// Fork (2026-12-14): what lib/byIds.ts needs to read many series or chapters in one query with exactly the sources and DTOs
+// owned.series / owned.book use one at a time. Kept as one appended line so a rebase onto upstream rarely touches it.
+export const byIdInternals = { seriesSrc, booksSrc, SERIES_COLS, SERIES_TITLE_SQL, SERIES_TITLE_JOIN, seriesDto, bookDto };
