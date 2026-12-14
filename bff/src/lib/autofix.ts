@@ -85,8 +85,7 @@ import { storeHealthSummary, scheduleHealthSummaryRefresh } from './healthSummar
 import { mergeRefusal, mergeSeries, MergeConflictError, deleteChapterFiles, getSeriesRow, keepOrder, type KeepFacts } from './libraryAdmin';
 import { claimWriterFolders } from './bulkNewest';
 import { linkPair } from './editions';
-import { haveNumbers } from './libraryNumbers';
-import { atHiddenNumber } from './noticeChapters';
+import { haveNumbers, pastLimitBooks } from './libraryNumbers';
 import { effectiveLang, seriesLanguage } from './seriesLang';
 import { sameLanguage } from './lang';
 import { titleMatch } from './autoFollow';
@@ -1512,10 +1511,8 @@ async function oddBooks(seriesId: string): Promise<string[] | null> {
   const have = await haveNumbers(seriesId).catch(() => [] as number[]);
   const limit = impossibleLimit(have);
   if (limit === null) return null;
-  return (await q<{ id: string }>(
-    `SELECT b.id FROM lib_books b LEFT JOIN book_overrides o ON o.book_id = b.id
-      WHERE b.series_id = $1 AND b.pruned_at IS NULL AND COALESCE(o.number, b.number) > $2
-        AND NOT ${atHiddenNumber('b')}`, [seriesId, limit]).catch(() => [])).map((b) => b.id);
+  // The outliers card's own rows (libraryNumbers pastLimitBooks): never a year-numbered annual it does not name.
+  return (await pastLimitBooks(seriesId, limit).catch(() => [])).map((b) => b.id);
 }
 
 /** Delete these chapters, holding the series' folder: the manual run's path and an approved proposal's. */

@@ -894,6 +894,61 @@ test('an impossible chapter number is offered for deletion, unless it was renumb
   }
 });
 
+const S_ANNUAL = 's_health_annual';
+const S_ANNUAL_COMIC = 's_health_annual_comic';
+
+/**
+ * 2026-12-14: Absolute Wonder Woman's "#Annual 2026", chapter 2026 among 1 to 26, was on this card. Western comics
+ * number annuals and specials by year: a year-like number named Annual/Special, or on a comic run, is no finding --
+ * and never in Fix everything's delete either (the same pastLimitBooks). A garbage number beside it still is, and a
+ * year-like number with no annual signal on a manga still is. Reintroduce by dropping yearNumberedIssue from
+ * pastLimitBooks (lib/libraryNumbers.ts): "the annual is not reported" fails.
+ */
+test('a year-numbered annual is no impossible number, a garbage number beside it still is', { skip: DSN ? false : 'set TEST_DATABASE_URL to run' }, async () => {
+  const { migrate } = await import('../src/lib/migrate');
+  const { q } = await import('../src/lib/db');
+  const { runHealthChecks } = await import('../src/lib/health');
+  const { pastLimitBooks, impossibleLimit, haveNumbers } = await import('../src/lib/libraryNumbers');
+  await migrate();
+  const year = new Date().getUTCFullYear();
+  await q('DELETE FROM lib_series WHERE id = ANY($1)', [[S_ANNUAL, S_ANNUAL_COMIC]]);
+  await q(`INSERT INTO lib_series (id, source, title, folder) VALUES ($1,'test','Annual Fixture',$1)`, [S_ANNUAL]);
+  await q(`INSERT INTO lib_series (id, source, title, folder) VALUES ($1,'test','Annual Comic Fixture',$1)`, [S_ANNUAL_COMIC]);
+  await q(`INSERT INTO comic_series (series_id, names, run_year) VALUES ($1, '{"Annual Comic Fixture"}', 2024)`, [S_ANNUAL_COMIC]);
+  const add = (s: string, n: number, name: string | null) => q(
+    `INSERT INTO lib_books (id, series_id, source, file, title, chapter_name, number, pages) VALUES ($1,$2,'test',$3,$4,$5,$6,20)`,
+    [`b_${s}_${n}`, s, `/test/${s}/${n}.cbz`, `Chapter ${n}`, name, n]);
+  for (const n of [1, 2, 3, 4, 5]) { await add(S_ANNUAL, n, `#${n}`); await add(S_ANNUAL_COMIC, n, `#${n}`); }
+  await add(S_ANNUAL, year, `#Annual ${year}`);
+  await add(S_ANNUAL_COMIC, year, null); // a comic run's year issue needs no word for it
+  const card = async () => {
+    const c = (await runHealthChecks()).checks.find((x: any) => x.id === 'outliers');
+    await assertSaid([c]);
+    return (title: string) => c.items.find((i: any) => i.title === title);
+  };
+  try {
+    let find = await card();
+    assert.equal(find('Annual Fixture'), undefined, 'the annual is not reported');
+    assert.equal(find('Annual Comic Fixture'), undefined, 'nor a comic run\'s year-numbered issue');
+    const gaps = (await runHealthChecks()).checks.find((x: any) => x.id === 'chapter-gaps').items.find((i: any) => i.title === 'Annual Fixture');
+    assert.equal(gaps, undefined, 'and the annual is no reason to look for chapters 6 to the year before it');
+
+    await add(S_ANNUAL, 9999, 'Chapter 9999');
+    find = await card();
+    assert.deepEqual(find('Annual Fixture')?.bookIds, [`b_${S_ANNUAL}_9999`], 'the garbage number beside it is, alone');
+    const limit = impossibleLimit(await haveNumbers(S_ANNUAL));
+    assert.deepEqual((await pastLimitBooks(S_ANNUAL, limit!)).map((b) => b.id), [`b_${S_ANNUAL}_9999`],
+      'Fix everything deletes what the card names, never the annual');
+
+    await q('DELETE FROM lib_books WHERE id = ANY($1)', [[`b_${S_ANNUAL}_9999`]]);
+    await q(`UPDATE lib_books SET chapter_name = NULL WHERE id = $1`, [`b_${S_ANNUAL}_${year}`]);
+    find = await card();
+    assert.deepEqual(find('Annual Fixture')?.numbers, [year], 'a bare year-like number on a manga is still impossible');
+  } finally {
+    await q('DELETE FROM lib_series WHERE id = ANY($1)', [[S_ANNUAL, S_ANNUAL_COMIC]]);
+  }
+});
+
 const S_TWICE = 's_health_twice';
 
 /**

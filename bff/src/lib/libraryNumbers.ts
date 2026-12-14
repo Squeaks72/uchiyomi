@@ -44,7 +44,7 @@
 // than a hand-written copy of them.
 import { q, one } from './db';
 import { heldBooks } from './chapterCleanup';
-import { bookHiddenNumber, hiddenNumbersActive, listedNoticeHidden, noticesActive } from './noticeChapters';
+import { atHiddenNumber, bookHiddenNumber, hiddenNumbersActive, listedNoticeHidden, noticesActive } from './noticeChapters';
 import { rangeEnd } from './chapterRanges';
 
 /**
@@ -129,6 +129,45 @@ export function impossibleLimit(numbers: readonly number[]): number | null {
   const med = median(nums);
   const limit = Math.max(med * 4, med + 500);
   return nums[nums.length - 1] > limit ? limit : null;
+}
+
+/** The words a chapter is named by when it is an annual or special, which western comics number by year. */
+const YEAR_ISSUE_WORDS = /\b(annuals?|specials?|one[- ]?shots?|yearbook)\b/i;
+
+/**
+ * A chapter past the impossible-number limit that is a year-numbered issue, not a scraping accident (2026-12-14):
+ * Absolute Wonder Woman's "#Annual 2026" is chapter 2026 among 1 to 26. Western comics number annuals and specials by
+ * year, so a whole number from 1900 to next year is one when the series is a western comic (a comic run, or typed
+ * 'comic') or the chapter's own name says annual / special / one-shot / yearbook. Anything else past the limit --
+ * 9999, 10000, a manga's bare "Chapter 2024" -- is still impossible. It stays out of the gap count either way
+ * (plausibleNumbers is unchanged): the annual is no reason to look for issues 27 to 2025.
+ */
+export function yearNumberedIssue(
+  number: number, names: ReadonlyArray<string | null | undefined>, comic: boolean, now: Date = new Date(),
+): boolean {
+  if (!Number.isInteger(number) || number < 1900 || number > now.getUTCFullYear() + 1) return false;
+  return comic || names.some((n) => !!n && YEAR_ISSUE_WORDS.test(n));
+}
+
+/**
+ * A series' chapters past its impossible-number limit: the outliers card's rows and the ones Fix everything deletes,
+ * one definition so the delete never takes a chapter the card did not name. Same override rule as haveNumbers, and
+ * `pruned_at IS NULL` (a deleted one is the fix, not a finding), never at a number an admin hid (#240), never a
+ * year-numbered issue (yearNumberedIssue). Highest first.
+ */
+export async function pastLimitBooks(seriesId: string, limit: number): Promise<Array<{ id: string; number: number }>> {
+  const rows = await q<{ id: string; number: number; title: string | null; chapter_name: string | null; comic: boolean }>(
+    `SELECT b.id, COALESCE(o.number, b.number)::float8 AS number, COALESCE(o.title, b.title) AS title, b.chapter_name,
+            (ls.series_type = 'comic' OR EXISTS (SELECT 1 FROM comic_series c WHERE c.series_id = b.series_id)) AS comic
+       FROM lib_books b JOIN lib_series ls ON ls.id = b.series_id LEFT JOIN book_overrides o ON o.book_id = b.id
+      WHERE b.series_id = $1 AND b.pruned_at IS NULL AND COALESCE(o.number, b.number) > $2
+        AND NOT ${atHiddenNumber('b')}
+      ORDER BY 2 DESC`,
+    [seriesId, limit],
+  );
+  return rows
+    .filter((r) => !yearNumberedIssue(Number(r.number), [r.title, r.chapter_name], r.comic === true))
+    .map((r) => ({ id: r.id, number: Number(r.number) }));
 }
 
 /**

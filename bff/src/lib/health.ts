@@ -32,7 +32,7 @@ import { CHAPTER_RETRY_CAP } from './updater';
 import { finishDownloadsOn, REFUSAL_RETRY_CAP } from './finishDownloads';
 import { diagnose, currentError, type DiagnosisCode } from './sourceDiagnosis';
 import { currentFailures, isRateLimit, openFailures, stageLines, type Stage, type StageLine, type Stages } from './sourceEvidence';
-import { haveNumbers, impossibleLimit, listedWholeNumbers, median, plausibleNumbers } from './libraryNumbers';
+import { haveNumbers, impossibleLimit, listedWholeNumbers, median, pastLimitBooks, plausibleNumbers } from './libraryNumbers';
 import { atHiddenNumber } from './noticeChapters';
 import { specialName } from './specialChapters';
 import { slowStreakNow } from './sourceHealth';
@@ -1728,9 +1728,9 @@ async function outlierChapters(held: HeldSeries[], ctx: IgnoreCtx = noIgnores())
   const items: Array<HealthItem & { members?: string[] }> = [];
   let readFailed = false;
   for (const r of rows) {
-    // The rows behind the numbers, so the Delete chip can name them. Same override rule as haveNumbers
-    // (the same COALESCE, spelled out only because HAVE_SQL answers with numbers and a delete needs ids),
-    // and one deliberate difference: `pruned_at IS NULL`, not `heldBooks`.
+    // The rows behind the numbers, so the Delete chip can name them (libraryNumbers pastLimitBooks, shared with Fix
+    // everything's delete). Same override rule as haveNumbers, and one deliberate difference: `pruned_at IS NULL`,
+    // not `heldBooks`.
     //
     // ⚠️ The two checks mean different things by a tombstone, and this is the one place it shows. For a GAP
     // a deliberate deletion is HELD -- the bytes went on purpose and the sweep must not fetch them back. For
@@ -1738,15 +1738,9 @@ async function outlierChapters(held: HeldSeries[], ctx: IgnoreCtx = noIgnores())
     // mean the Delete chip could never clear the thing it was pressed on, which is precisely the complaint
     // this release started from ("a renumber or a delete does not clear the finding"). A series whose only
     // out-of-range chapters are already deleted therefore drops out of the check entirely.
-    const books = await q<{ id: string; number: number }>(
-      `SELECT b.id, COALESCE(o.number, b.number)::float8 AS number
-         FROM lib_books b LEFT JOIN book_overrides o ON o.book_id = b.id
-        WHERE b.series_id = $1 AND b.pruned_at IS NULL AND COALESCE(o.number, b.number) > $2
-          -- Not a chapter at a number an admin hid (#240): haveNumbers leaves it out, and so does the Delete chip.
-          AND NOT ${atHiddenNumber('b')}
-        ORDER BY 2 DESC`,
-      [r.s.id, r.limit],
-    ).catch(() => { readFailed = true; return [] as Array<{ id: string; number: number }>; });
+    // A year-numbered annual or special (libraryNumbers yearNumberedIssue) is no finding: "#Annual 2026" among 1 to 26.
+    const books = await pastLimitBooks(r.s.id, r.limit)
+      .catch(() => { readFailed = true; return [] as Array<{ id: string; number: number }>; });
     if (!books.length) continue;
     items.push({
       seriesId: r.s.id,
