@@ -25,6 +25,7 @@ import { logAudit } from '../lib/audit';
 import { ssoOnly } from '../lib/authMode';
 import { MAX_MANAGED_PROFILES, freeUsername, inheritRestrictions, placeholderPasswordHash, profileKind, profileRefusal } from '../lib/profiles';
 import { noticeBook } from '../lib/noticeChapters';
+import { statsDay, type StatsDayRow } from '../lib/statsDay';
 import { devicesOf, hourIn, lastDays, loadTimeline, summarize, validTz, yearRange } from '../lib/readingTime';
 import { listFor, ownListFor, listsFor, listItems, kindOf, ownerOf, type ListRow } from '../lib/lists';
 import { smartQuery, parseQuery } from '../lib/smartLists';
@@ -965,6 +966,35 @@ export default async function personalRoutes(app: FastifyInstance) {
    * incognito reads are not in reading_events, so they are in none of it. Reintroduce `WHERE true` for browsable():
    * "a hidden 18+ series never appears" in readingInsights.int.test.ts lists it.
    */
+  // Everything read on one UTC day -- the day a Reading studio heatmap block stands for -- grouped by series (the fork's,
+  // 909f5def; lost in the 10-16 squash when the Studio was rebuilt from #249, restored 2026-12-14). `chaptersCompleted`
+  // counts each finished chapter once, as the block's number does (/api/stats byDay, #264). Through browsable(), as
+  // History is: a day never names a series the reader can no longer see. Notice chapters are left out, as everywhere.
+  app.get('/api/stats/day', async (req, reply) => {
+    const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).safeParse((req.query as Record<string, string>).date);
+    if (!date.success || Number.isNaN(Date.parse(`${date.data}T00:00:00Z`))) return reply.code(400).send({ error: 'bad_date' });
+    const dp = new Params();
+    const dctx = vc(req);
+    const uid = dp.add(userIdOf(req));
+    const day = dp.add(date.data);
+    const rows = await q<StatsDayRow>(
+      `SELECT e.series_id, COALESCE(NULLIF(o.title, ''), s.title) AS series_title, e.book_id, COALESCE(b.title, '') AS book_title,
+              b.number, bool_or(e.completed) AS completed, max(e.page)::int AS pages,
+              min(e.created_at) AS first_at, max(e.created_at) AS last_at
+         FROM reading_events e
+         JOIN lib_books b ON b.id = e.book_id
+         JOIN lib_series s ON s.id = e.series_id AND ${browsable('s', dctx, dp)}
+         LEFT JOIN series_overrides o ON o.series_id = s.id
+        WHERE e.user_id = ${uid}
+          AND (e.created_at AT TIME ZONE 'UTC')::date = ${day}::date
+          AND NOT ${noticeBook('b.id')}
+        GROUP BY e.series_id, s.title, o.title, e.book_id, b.title, b.number
+        ORDER BY min(e.created_at)`,
+      dp.values as any[],
+    );
+    return statsDay(date.data, rows);
+  });
+
   app.get('/api/stats/insights', async (req) => ({...await insightsFor(userIdOf(req), vc(req)), externalReads:await externalReaderCounts(userIdOf(req))}));
 
   /**

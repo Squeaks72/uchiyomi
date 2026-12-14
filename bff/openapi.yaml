@@ -7156,6 +7156,34 @@ paths:
                         prevMonth: { type: integer }
         "401":
           description: Not authenticated
+  /api/stats/day:
+    get:
+      tags:
+        - personal
+      summary: Everything the caller read on one UTC day (a Reading studio heatmap block), grouped by series.
+      operationId: getApiStatsDay
+      description: >-
+        Fork. One row per chapter touched that day, first touched first, under its series: `completed` when it was
+        finished that day, `page` the furthest page reached (0-based), and when it was first and last read.
+        `chaptersCompleted` counts each finished chapter once, as the heatmap's `byDay` does; `chaptersTouched` counts
+        every chapter opened. Only series the caller can see, without notice chapters.
+      parameters:
+        - name: date
+          in: query
+          required: true
+          description: The UTC day as YYYY-MM-DD.
+          schema:
+            type: string
+            pattern: '^\d{4}-\d{2}-\d{2}$'
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: "`{date, chaptersCompleted, chaptersTouched, series: [{seriesId, title, firstAt, chapters: [{bookId, title, number, completed, page, firstAt, lastAt}]}]}`"
+        "400":
+          description: Not a valid date
+        "401":
+          description: Not authenticated
   /api/stats/time:
     get:
       tags:

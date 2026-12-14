@@ -1771,7 +1771,7 @@ GET    /api/stats                 GET    /api/wrapped
 GET    /api/favorites/ids         PUT    /api/keep-reading/:seriesId
 GET    /api/ignored-titles        PUT    /api/ignored-titles
 GET    /api/stats/time            GET    /api/series/:id/reading-pace
-GET    /api/stats/insights
+GET    /api/stats/insights        GET    /api/stats/day
 GET    /api/settings              PUT    /api/settings
 GET    /api/collections           POST   /api/collections
 GET    /api/collections/:id       PATCH  /api/collections/:id

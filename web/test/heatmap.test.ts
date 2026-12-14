@@ -42,7 +42,7 @@ test('the strip opens on the newest weeks, at the left in Arabic, and only the S
   assert.match(src, /el\.scrollLeft = rtl \? -el\.scrollWidth : el\.scrollWidth;/);
   assert.match(src, /\}, \[rtl, weeks\]\);/, 'the strip scrolls back to the end on every refetch, or never after the language changes');
   const you = readFileSync(join(__dirname, '../components/ProfileYou.tsx'), 'utf8');
-  assert.match(you, /<Heatmap values=\{counts\} start=\{series\[0\]\.day\} scroll \/>/);
+  assert.match(you, /<Heatmap values=\{counts\} start=\{series\[0\]\.day\} scroll onPick=\{setPicked\} \/>/);
   assert.equal((you.match(/<Heatmap /g) ?? []).length, 2, 'the Studio draws one heatmap per range');
   assert.match(you, /enabled: !all,/, 'All time still asks for the reading time it does not show');
 });

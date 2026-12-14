@@ -31,8 +31,14 @@ const ROOM = 3;
  * month over the first week of each.
  *
  * **RTL reverses the weeks, not the drawing.** Mirroring the `<g>` would mirror the month labels with it.
+ *
+ * **Picking** (the fork's, 909f5def; lost in the 10-16 squash when the Studio was rebuilt from #249, restored
+ * 2026-12-14): `onPick` makes every day a button that hands back its ISO date -- the Reading studio opens that day's
+ * reading (GET /api/stats/day). With `onPick` the chart is a group of buttons rather than one image, each named by its
+ * date and count. (The fork also wrote each day's count on its block; #249's rebuild dropped that on purpose -- 3-7 px
+ * glyphs on a phone -- and the owner chose to keep it out, 2026-12-14: a tap on the day says the count.)
  */
-export function Heatmap({ values, start, max: maxIn, label, scroll = false }: {
+export function Heatmap({ values, start, max: maxIn, label, scroll = false, onPick }: {
   /** Dense: one entry per day, index 0 is `start`. */
   values: number[];
   /** ISO date (YYYY-MM-DD) of `values[0]`, read as UTC. */
@@ -44,6 +50,8 @@ export function Heatmap({ values, start, max: maxIn, label, scroll = false }: {
   label?: string;
   /** Fixed-size cells in a sideways scroller, with year and month ticks, opened on the newest weeks. */
   scroll?: boolean;
+  /** Makes every day a button that hands back its ISO date (YYYY-MM-DD). */
+  onPick?: (day: string) => void;
 }) {
   const rtl = useRtl();
   const { cells, weeks, max, months, years } = useMemo(() => {
@@ -95,7 +103,7 @@ export function Heatmap({ values, start, max: maxIn, label, scroll = false }: {
   }, [rtl, weeks]);
 
   const svg = (
-    <svg width={scroll ? w : '100%'} height={scroll ? h + top : undefined} viewBox={`0 ${-top} ${w} ${h + top}`} role="img"
+    <svg width={scroll ? w : '100%'} height={scroll ? h + top : undefined} viewBox={`0 ${-top} ${w} ${h + top}`} role={onPick ? 'group' : 'img'}
       className="block overflow-visible"
       aria-label={label ?? tr('{n} days of reading, {t} chapters in total', { n: values.length, t: total })}>
       {years.map((k) => (
@@ -107,6 +115,12 @@ export function Heatmap({ values, start, max: maxIn, label, scroll = false }: {
       {cells.map((c) => {
         // The zero cell is a grid line, not a value: a faint fill that never reaches the accent ramp.
         const t = c.v === 0 ? 0 : 0.18 + 0.82 * Math.min(1, c.v / max);
+        const day = fmt(c.at);
+        const pick = onPick ? {
+          role: 'button', tabIndex: 0, className: 'cursor-pointer', 'aria-label': `${day} — ${c.v}`,
+          onClick: () => onPick(day),
+          onKeyDown: (e: React.KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onPick(day); } },
+        } : {};
         return (
           <rect
             key={c.at}
@@ -115,9 +129,11 @@ export function Heatmap({ values, start, max: maxIn, label, scroll = false }: {
             width={CELL}
             height={CELL}
             rx={3}
+            data-day={day}
+            {...pick}
             fill={c.v === 0 ? 'rgb(255 255 255 / 0.06)' : `rgb(var(--accent) / ${t.toFixed(3)})`}
           >
-            <title>{`${fmt(c.at)} — ${c.v}`}</title>
+            <title>{`${day} — ${c.v}`}</title>
           </rect>
         );
       })}
@@ -131,3 +147,4 @@ export function Heatmap({ values, start, max: maxIn, label, scroll = false }: {
     </div>
   );
 }
+

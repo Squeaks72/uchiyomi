@@ -1,11 +1,13 @@
 'use client';
 import { useState } from 'react';
+import { LoadingBlock, Sheet } from '@/components/ui';
 import { useReducedMotion } from 'framer-motion';
 import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import { IcChevronRight } from '@/components/icons';
 import { Heatmap } from '@/components/charts/Heatmap';
+import { seriesHref } from '@/lib/healthLinks';
 import { Pace } from '@/components/charts/Pace';
 import { Bars } from '@/components/charts/Bars';
 import { Columns } from '@/components/charts/Columns';
@@ -184,6 +186,8 @@ export function StudioCard({ span = '' }: { span?: string }) {
   // over the window), so it asks /api/stats for the strip and nothing else.
   const [days, setDays] = useState<number | 'all'>(90);
   const all = days === 'all';
+  // The heatmap day opened in DaySheet (below): a tap on a block, or Enter on it.
+  const [picked, setPicked] = useState<string | null>(null);
   const { data, isLoading } = useQuery({
     queryKey: ['stats', days],
     queryFn: () => api<Stats>(`/api/stats?days=${days}`),
@@ -237,7 +241,8 @@ export function StudioCard({ span = '' }: { span?: string }) {
             {data?.first_read_at && series.length > 0
               && ` · ${tr('since {date}', { date: dayText(Math.max(Date.parse(data.first_read_at), Date.parse(series[0].day)), true) })}`}
           </p>
-          {series.length > 0 && <Heatmap values={counts} start={series[0].day} scroll />}
+          {series.length > 0 && <Heatmap values={counts} start={series[0].day} scroll onPick={setPicked} />}
+          <p className="mt-1.5 text-xs text-fog-500">{tr('Tap a day to see everything you read.')}</p>
         </div>
       ) : (
         <div className="space-y-5">
@@ -267,7 +272,8 @@ export function StudioCard({ span = '' }: { span?: string }) {
             <p className="mb-1.5 text-xs uppercase tracking-widest text-fog-500">
               {bookCountText(data?.windowChapters ?? total)}
             </p>
-            {series.length > 0 && <Heatmap values={counts} start={series[0].day} />}
+            {series.length > 0 && <Heatmap values={counts} start={series[0].day} onPick={setPicked} />}
+            <p className="mt-1.5 text-xs text-fog-500">{tr('Tap a day to see everything you read.')}</p>
           </div>
           <div>
             <p className="mb-1 text-xs uppercase tracking-widest text-fog-500">{tr('Pace')}</p>
@@ -292,6 +298,62 @@ export function StudioCard({ span = '' }: { span?: string }) {
           )}
         </div>
       )}
+      {picked && <DaySheet day={picked} onClose={() => setPicked(null)} />}
     </div>
+  );
+}
+
+/* ============================ One heatmap day ============================ */
+
+interface DayChapter { bookId: string; title: string; number: number | null; completed: boolean; page: number; firstAt: string; lastAt: string }
+export interface DayPayload { date: string; chaptersCompleted: number; chaptersTouched: number; series: { seriesId: string; title: string; firstAt: string; chapters: DayChapter[] }[] }
+
+/** A chapter's line in the day sheet: its own name, else "Chapter 12"; and "Finished" or the page it got to (1-based). */
+export function dayChapterText(c: DayChapter): { name: string; state: string } {
+  const name = c.title || (c.number != null ? tr('Chapter {n}', { n: c.number }) : '');
+  return { name, state: c.completed ? tr('Finished') : tr('Page {n}', { n: c.page + 1 }) };
+}
+
+/**
+ * Everything read on one heatmap day (the fork's, 909f5def; restored 2026-12-14): each series, the chapters in it,
+ * whether each was finished, and when -- GET /api/stats/day. The day is the heatmap's own, a UTC day, so it is named in
+ * UTC too; the times beside the chapters are the reader's own clock.
+ */
+function DaySheet({ day, onClose }: { day: string; onClose: () => void }) {
+  const { data, isLoading, isError } = useQuery({ queryKey: ['stats-day', day], queryFn: () => api<DayPayload>(`/api/stats/day?date=${encodeURIComponent(day)}`) });
+  const time = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  const title = new Date(`${day}T12:00:00Z`).toLocaleDateString([], { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC' });
+  return (
+    <Sheet title={title} onClose={onClose} overBottomNav>
+      <div className="pb-4" data-stats-day>
+        {isLoading ? <LoadingBlock className="h-32" /> : isError ? <p className="text-sm text-fog-400">{tr('Could not load')}</p> : !data?.series.length ? (
+          <p className="py-6 text-center text-sm text-fog-500">{tr('Nothing read on this day.')}</p>
+        ) : (
+          <>
+            <p className="mb-3 text-xs text-fog-400">
+              {tr('{done} finished, {total} opened.', { done: data.chaptersCompleted, total: data.chaptersTouched })}
+            </p>
+            <ul className="space-y-4">
+              {data.series.map((g) => (
+                <li key={g.seriesId}>
+                  <Link href={seriesHref(g.seriesId)} onClick={onClose} className="text-sm font-semibold text-fog-100 hover:text-accent">{g.title}</Link>
+                  <ul className="mt-1.5 space-y-1">
+                    {g.chapters.map((c) => {
+                      const line = dayChapterText(c);
+                      return (
+                        <li key={c.bookId} className="flex items-center justify-between gap-3 rounded-lg border border-ink-700/70 bg-ink-850/50 px-3 py-1.5 text-xs">
+                          <span className="min-w-0 truncate text-fog-200">{line.name}</span>
+                          <span className="shrink-0 tabular-nums text-fog-500">{line.state} · {time(c.lastAt)}</span>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+      </div>
+    </Sheet>
   );
 }
