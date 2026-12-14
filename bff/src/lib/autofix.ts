@@ -76,7 +76,7 @@ import { switchMainSource } from './mainSource';
 import { carries, standingOf, standingRows, standingsOf, EXTENSION_OFF, EXTENSION_OFF_BY, type StandingRow } from './sourceStanding';
 import { currentFailures } from './sourceEvidence';
 import {
-  runHealthChecks, recheckCheck, sourceTrouble, frozenSeries, duplicateSeries, savedTwiceGroups, impossibleLimit, gapsAnswered, plausibleNumbers,
+  runHealthChecks, recheckCheck, sourceTrouble, frozenSeries, FINISHED_AND_HELD, duplicateSeries, savedTwiceGroups, impossibleLimit, gapsAnswered, plausibleNumbers,
   type HealthCheck, type HealthItem, type HealthReport, type StoredGaps,
 } from './health';
 import { gapsOf, splitAtFloor } from './fill';
@@ -845,7 +845,11 @@ function configCause(a: Run, m: MainFacts): string | null {
 /** Every visible series' main source that cannot update it -- off, failing, or not loaded -- with its facts. */
 async function mainFacts(a: Run): Promise<MainFacts[]> {
   const mains = await q<{ source_id: string; n: number }>(
-    `SELECT s.source_id, count(*)::int AS n FROM lib_series s WHERE s.source_id IS NOT NULL AND ${visibleToAll('s')} GROUP BY s.source_id`,
+    // Not a series with nothing left to update (lib/health.ts FINISHED_AND_HELD): Health does not list it as frozen, so a
+    // source whose every series is finished and whole is no Replace target. Reintroduce by dropping the clause:
+    // "a source whose series are all finished and held is not Replaced" in autofix.int.test.ts finds it Replaced.
+    `SELECT s.source_id, count(*)::int AS n FROM lib_series s
+      WHERE s.source_id IS NOT NULL AND ${visibleToAll('s')} AND NOT ${FINISHED_AND_HELD('s')} GROUP BY s.source_id`,
   ).catch(() => []);
   if (!mains.length) return [];
   const ids = mains.map((m) => m.source_id);

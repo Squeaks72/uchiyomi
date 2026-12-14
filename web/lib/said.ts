@@ -363,6 +363,7 @@ const WORDS: Record<string, (p: P) => string | null> = {
   'frozen.live': (p) => (num(p, 'n') === 1 ? tr('1 series has no working source') : tr('{n} series have no working source', { n: num(p, 'n') })),
   'frozen.none': () => tr('Every series has a working source'),
   'frozen.covered': (p) => (num(p, 'n') === 1 ? tr('1 lost its primary but still follows another') : tr('{n} lost their primary but still follow another', { n: num(p, 'n') })),
+  'frozen.finished': (p) => (num(p, 'n') === 1 ? tr('1 finished series has every chapter and needs no source') : tr('{n} finished series have every chapter and need no source', { n: num(p, 'n') })),
   'frozen.engineNote': () => tr('Series that came from extensions wait for the extension engine; Admin → Sources shows how to bring it back.'),
   'frozen.note': () => tr('These read fine, but nothing can fetch new chapters for them and "find missing chapters" will not offer their own source. Switch the source back on, re-add the extension, or re-point the series at a source that carries it.'),
   'frozen.noSource': (p) => (num(p, 'n') === 1 ? tr('1 chapter; no source recorded') : tr('{n} chapters; no source recorded', { n: num(p, 'n') })),

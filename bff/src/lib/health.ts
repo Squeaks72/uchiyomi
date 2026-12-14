@@ -1123,6 +1123,31 @@ async function chapterFailures(ctx: IgnoreCtx = noIgnores()): Promise<HealthChec
 }
 
 /**
+ * v0.111 (fork, 2026-12-14): a series with nothing left to update -- finished, and every chapter its source lists is
+ * held as a file. Its source failing costs it nothing, so "Series that can no longer update" does not list it and Fix
+ * everything does not Replace a source for it. Live: 34 one-gallery HentaiFox doujinshi listed because the site's
+ * image host was failing, each already whole on disk.
+ * Finished is the series' own status (an override first; Completed, Publishing finished, Cancelled... as komgaStatus
+ * reads ENDED or ABANDONED), or AniList/MangaDex saying finished with a total the held chapters reach -- an original
+ * that ended while its translation still runs is not finished by that alone. Held is narrow on purpose: at least one
+ * listed chapter, and every listed number inside a live (not pruned) book.
+ * Reintroduce by dropping the `NOT finished_held` read in frozenSeries: "a finished series holding every listed chapter
+ * is not frozen" in health.int.test.ts finds it listed.
+ */
+export const FINISHED_AND_HELD = (s: string): string => `(
+  (upper(regexp_replace(trim(COALESCE(NULLIF((SELECT fo.status FROM series_overrides fo WHERE fo.series_id = ${s}.id), ''), ${s}.status, '')), '[[:space:]_-]+', ' ', 'g'))
+     IN ('COMPLETED', 'COMPLETE', 'FINISHED', 'PUBLISHING FINISHED', 'ENDED', 'CANCELLED', 'CANCELED', 'DROPPED', 'ABANDONED')
+   OR (NULLIF((SELECT fo.status FROM series_overrides fo WHERE fo.series_id = ${s}.id), '') IS NULL
+       AND EXISTS (SELECT 1 FROM series_official fx WHERE fx.series_id = ${s}.id AND upper(fx.status) IN ('FINISHED', 'COMPLETED')
+                     AND fx.total IS NOT NULL
+                     AND fx.total <= (SELECT max(COALESCE(fb.number_end, fb.number)) FROM lib_books fb WHERE fb.series_id = ${s}.id AND fb.pruned_at IS NULL))))
+  AND EXISTS (SELECT 1 FROM series_listing fl WHERE fl.series_id = ${s}.id)
+  AND NOT EXISTS (SELECT 1 FROM series_listing fl WHERE fl.series_id = ${s}.id
+                    AND NOT EXISTS (SELECT 1 FROM lib_books fb WHERE fb.series_id = ${s}.id AND fb.pruned_at IS NULL
+                                      AND fl.number BETWEEN fb.number AND COALESCE(fb.number_end, fb.number)))
+)`;
+
+/**
  * Series whose source no longer exists, so the updater and the fill can never reach them.
  *
  * `updateSeries` returns `unrouted` for these every night and the sweep prints the count and discards it.
@@ -1155,7 +1180,7 @@ export async function frozenSeries(
   }
   const rows = await q<{
     id: string; title: string; source_id: string | null; books_count: number; switched_off: boolean; still_enabled: boolean;
-    engine_name: string | null;
+    engine_name: string | null; finished_held: boolean;
   }>(
     // A source that is still installed but switched off (by hand, or by hiding its language) is a different
     // finding from one that is gone: the fix is a button, not a reinstall.
@@ -1164,7 +1189,8 @@ export async function frozenSeries(
             EXISTS (SELECT 1 FROM suwayomi_sources ss WHERE 'sw:' || ss.source_id = ls.source_id AND ss.enabled) AS still_enabled,
             -- The engine's name for an extension source that is not registered now (sourceLabel): over the limit, switched
             -- off, or waiting for the engine -- the sources of this check that read as sw:2522… otherwise.
-            (SELECT sn.name FROM suwayomi_sources sn WHERE 'sw:' || sn.source_id = ls.source_id LIMIT 1) AS engine_name
+            (SELECT sn.name FROM suwayomi_sources sn WHERE 'sw:' || sn.source_id = ls.source_id LIMIT 1) AS engine_name,
+            ${FINISHED_AND_HELD('ls')} AS finished_held
        FROM lib_series ls
       WHERE ls.auto_update AND ${visibleToAll('ls')}
         AND (ls.source_id IS NULL OR ls.source_series_id IS NULL OR ls.source_id NOT IN (SELECT source_id FROM suwayomi_sources WHERE enabled)
@@ -1178,7 +1204,9 @@ export async function frozenSeries(
   // `|| stalled(r)`): "a series whose loaded main is off or failing" in health.int.test.ts finds the series on the
   // switched-off main absent.
   const stalled = (r: typeof rows[number]): Standing | undefined => (r.source_id && !unrouted(r) ? down.get(r.source_id) : undefined);
-  const affected = rows.filter((r) => unrouted(r) || stalled(r));
+  // Finished and whole on disk (FINISHED_AND_HELD): nothing is left to update, whatever its source does. Counted, not listed.
+  const finished = rows.filter((r) => r.finished_held && (unrouted(r) || stalled(r))).length;
+  const affected = rows.filter((r) => !r.finished_held && (unrouted(r) || stalled(r)));
   // A series whose primary cannot update it but which follows another source that CAN still updates: the updater
   // merges the followers' lists, so a dead primary costs it nothing but that one listing. Reported as reference, not as
   // a fault -- and since v0.54.0 with Replace, which makes that follower the main source. A follower counts only while
@@ -1303,6 +1331,7 @@ export async function frozenSeries(
     ...summaryOf([
       stuck ? say('frozen.live', { n: stuck }) : say('frozen.none'),
       covered.length > 0 && say('frozen.covered', { n: covered.length }),
+      finished > 0 && say('frozen.finished', { n: finished }),
       ignoredPart(ignored),
     ]),
     ...noteOf([

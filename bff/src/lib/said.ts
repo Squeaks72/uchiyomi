@@ -223,6 +223,8 @@ const EN = {
   'frozen.live': ({ n }: { n: number }) => `${n} series ${s(n, 'has', 'have')} no working source`,
   'frozen.none': () => 'Every series has a working source',
   'frozen.covered': ({ n }: { n: number }) => `${n} lost ${s(n, 'its', 'their')} primary but still follow${s(n, 's', '')} another`,
+  // v0.111 (fork): finished series already whole on disk, left off the list (lib/health.ts FINISHED_AND_HELD).
+  'frozen.finished': ({ n }: { n: number }) => `${n} finished series ${s(n, 'has', 'have')} every chapter and need${s(n, 's', '')} no source`,
   'frozen.engineNote': () => 'Series that came from extensions wait for the extension engine; Admin → Sources shows how to bring it back.',
   'frozen.note': () =>
     'These read fine, but nothing can fetch new chapters for them and "find missing chapters" will not offer ' +

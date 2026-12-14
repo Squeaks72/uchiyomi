@@ -55,8 +55,10 @@ const HELD = 'af-held';
 // Natomanga): rate-limited, its cooldown over, the main of a series with a chapter that failed on it. af-ratefail failed
 // a Test at its chapter list and is rate-limited, in a cooldown; it passes its Test now.
 const LIMIT = 'af-limit', ERR = 'af-err', NATO = 'af-nato', RATEFAIL = 'af-ratefail';
-const SOURCES = [MAIN, GOOD, DEAD, UNUSED, COOL, DOWN, WEB, CF, HELD, LIMIT, ERR, NATO, RATEFAIL];
-const BROKEN = new Set([DEAD, UNUSED, DOWN, CF, HELD]);
+// v0.111 (fork): af-fin fails, and is the main of one finished series that holds every chapter it lists.
+const FIN = 'af-fin';
+const SOURCES = [MAIN, GOOD, DEAD, UNUSED, COOL, DOWN, WEB, CF, HELD, LIMIT, ERR, NATO, RATEFAIL, FIN];
+const BROKEN = new Set([DEAD, UNUSED, DOWN, CF, HELD, FIN]);
 /** source -> title -> numbers it lists. */
 const catalog = new Map<string, Map<string, number[]>>();
 /** `${source}::${title}::${n}` -> pages its page list has (default 3). */
@@ -111,7 +113,7 @@ const S = {
   twicePartial: 's_af_twicepartial', held: 's_af_held', limit: 's_af_limit', err: 's_af_err', nato: 's_af_nato',
   dupA: 's_af_dupa', dupB: 's_af_dupb', dupC: 's_af_dupc', dupD: 's_af_dupd', edA: 's_af_eda', edB: 's_af_edb',
   numClean: 's_af_numclean', numTracker: 's_af_numtracker', paused: 's_af_paused', cf: 's_af_cf',
-  againA: 's_af_againa', againB: 's_af_againb', againOdd: 's_af_againodd', unread: 's_af_unread',
+  againA: 's_af_againa', againB: 's_af_againb', againOdd: 's_af_againodd', unread: 's_af_unread', fin: 's_af_fin',
 };
 const ALL = Object.values(S);
 const T: Record<keyof typeof S, string> = {
@@ -120,7 +122,7 @@ const T: Record<keyof typeof S, string> = {
   twicePartial: 'Fix Twice Partial', held: 'Fix Held', limit: 'Fix Limit', err: 'Fix Err', nato: 'Fix Nato',
   dupA: 'Fix Twin', dupB: 'Fix Twin', dupC: 'Fix Alpha', dupD: 'Totally Unrelated', edA: 'Fix Edition', edB: 'Fix Edicion',
   numClean: 'Istrevelia', numTracker: 'Istrevelia', paused: 'Fix Paused', cf: 'Fix Cloudflare',
-  againA: 'Fix Again', againB: 'Fix Again', againOdd: 'Fix Again Odd', unread: 'Fix Unreadable',
+  againA: 'Fix Again', againB: 'Fix Again', againOdd: 'Fix Again Odd', unread: 'Fix Unreadable', fin: 'Fix Finished',
 };
 const folderOf = (k: keyof typeof S) => `T!af/${k}`;
 
@@ -1004,4 +1006,35 @@ test('a nightly Fix everything runs the repair steps it does not drive itself (v
   const tick = src.slice(src.indexOf('SELECT repair_enabled, nightly_mode FROM server_settings'), src.indexOf('setRepairNext(Date.now() + next)'));
   assert.match(tick, /await autofixSettled\(\);\s*(\/\/[^\n]*\n\s*)*const rest = runRepair\(app\.log, \{ only: \[\.\.\.AFTER_NIGHTLY_AUTOFIX\] \}\);\s*const restResult[^\n]*rest \? await rest/,
     'after the nightly Fix everything settles, the rest of the repair runs');
+});
+
+/**
+ * v0.111 (fork, 2026-12-14): a finished series that holds every chapter its source lists has nothing left to update
+ * (lib/health.ts FINISHED_AND_HELD): Health does not list it as frozen, and Fix everything does not Replace its failing
+ * source for it. The owner's 34 one-gallery HentaiFox doujinshi, each whole on disk, while the site's image host failed.
+ * Reintroduce by dropping the FINISHED_AND_HELD clause from mainFacts in lib/autofix.ts: af-fin is Replaced and Fix
+ * Finished moves to af-good, which carries it.
+ */
+test('a source whose series are all finished and held is not Replaced', { skip }, async () => {
+  catalog.get(GOOD)!.set(T.fin, [1]);
+  await seedSeries('fin', { source: FIN });
+  // Finished as the admin's override says it: the run's scan rewrites lib_series.status from the files' ComicInfo, which
+  // this fixture's archive does not carry.
+  await q(`INSERT INTO series_overrides (series_id, status) VALUES ($1, 'Completed')
+           ON CONFLICT (series_id) DO UPDATE SET status = EXCLUDED.status`, [S.fin]);
+  await seedBook('fin', 1, { src: FIN });
+  await seedListing('fin', FIN, [1]);
+  await q(`INSERT INTO source_health (source_id, status, stages) VALUES ($1,'ok',$2::jsonb)
+           ON CONFLICT (source_id) DO UPDATE SET status = 'ok', stages = EXCLUDED.stages`, [FIN, failedAt('chapters')]);
+  const { frozenSeries } = await import('../src/lib/health');
+  const { noIgnores } = await import('../src/lib/healthIgnore');
+  assert.equal((await frozenSeries(noIgnores(), 'up', { all: true })).items.find((i) => i.seriesId === S.fin), undefined,
+    'PREMISE: Health does not list it as frozen');
+  const started = autofix.startAutofix(adminId);
+  assert.ok('runId' in started);
+  await autofix.autofixSettled();
+  const runs = await q(`SELECT 1 FROM source_find_runs WHERE scope->>'autofix' = $1 AND scope->>'mode' = 'replace' AND scope->>'sourceId' = $2`,
+    [started.runId, FIN]);
+  assert.deepEqual(runs, [], 'no Replace is started on a source whose every series is finished and held');
+  assert.equal((await seriesRow(S.fin)).source_id, FIN, 'and the series stays on it');
 });

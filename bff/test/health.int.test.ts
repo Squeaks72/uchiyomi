@@ -244,6 +244,69 @@ test('manual uploads follow the monitoring switch for source health checks', { s
 });
 
 /**
+ * v0.111 (fork, 2026-12-14): a finished series that holds every chapter its source lists has nothing left to update, so
+ * its source failing is not a frozen series (lib/health.ts FINISHED_AND_HELD). Live: 34 one-gallery HentaiFox doujinshi,
+ * each whole on disk, listed because the site's image host failed. Narrow on purpose: one listed chapter not held, a
+ * pruned file, no listing at all, or a status that is not finished keeps it listed.
+ * Reintroduce by dropping the `NOT finished_held` read in frozenSeries: the first assertion finds it listed.
+ */
+test('a finished series holding every listed chapter is not frozen', { skip: DSN ? false : 'set TEST_DATABASE_URL to run' }, async () => {
+  const { migrate } = await import('../src/lib/migrate');
+  const { q } = await import('../src/lib/db');
+  const { frozenSeries } = await import('../src/lib/health');
+  const { noIgnores } = await import('../src/lib/healthIgnore');
+  await migrate();
+  const id = 's_health_finished_held';
+  await q('DELETE FROM lib_series WHERE id = $1', [id]);
+  const listed = async (n: number) => q(
+    `INSERT INTO series_listing (series_id, number, source_id, chosen) VALUES ($1, $2, 'missing-finished-source', '{}'::jsonb)`, [id, n]);
+  const check = () => frozenSeries(noIgnores(), 'up', { all: true });
+  const finding = async () => (await check()).items.find((i) => i.seriesId === id);
+  try {
+    await q(`INSERT INTO lib_series (id, source, title, folder, auto_update, status, source_id, source_series_id, books_count)
+      VALUES ($1, 'test', 'Finished Held Fixture', $1, true, 'Completed', 'missing-finished-source', '1', 2)`, [id]);
+    for (const n of [1, 2]) {
+      await q(`INSERT INTO lib_books (id, series_id, source, file, title, number, pages) VALUES ($1, $2, 'test', $3, $4, $5, 20)`,
+        [`b_${id}_${n}`, id, `/test/${id}/${n}.cbz`, `Chapter ${n}`, n]);
+    }
+    assert.ok(await finding(), 'PREMISE: with no listing it is frozen -- nothing says what the source has');
+    await listed(1); await listed(2);
+    assert.equal(await finding(), undefined, 'a finished series holding every listed chapter is not frozen');
+    const c = await check();
+    assert.ok(c.summarySaid?.some((p: any) => p.code === 'frozen.finished' && p.params?.n >= 1), 'and the summary counts it');
+
+    await q('UPDATE lib_books SET pruned_at = now() WHERE id = $1', [`b_${id}_2`]);
+    assert.ok(await finding(), 'a listed chapter whose file is gone keeps it frozen');
+    await q('UPDATE lib_books SET pruned_at = NULL WHERE id = $1', [`b_${id}_2`]);
+
+    await listed(3);
+    assert.ok(await finding(), 'a listed chapter not held keeps it frozen');
+    await q('DELETE FROM series_listing WHERE series_id = $1 AND number = 3', [id]);
+    // A book spanning numbers holds each of them.
+    await listed(1.5);
+    await q('UPDATE lib_books SET number_end = 1.5 WHERE id = $1', [`b_${id}_1`]);
+    assert.equal(await finding(), undefined, 'a listed number inside a ranged book is held');
+
+    await q(`UPDATE lib_series SET status = 'Ongoing' WHERE id = $1`, [id]);
+    assert.ok(await finding(), 'an ongoing series holding every chapter is still frozen: more may come');
+    await q(`INSERT INTO series_overrides (series_id, status) VALUES ($1, 'Publishing finished')
+             ON CONFLICT (series_id) DO UPDATE SET status = EXCLUDED.status`, [id]);
+    assert.equal(await finding(), undefined, "the admin's status override decides first");
+    await q(`UPDATE series_overrides SET status = NULL WHERE series_id = $1`, [id]);
+
+    await q(`UPDATE lib_series SET status = NULL WHERE id = $1`, [id]);
+    await q(`INSERT INTO series_official (series_id, total, status, source) VALUES ($1, 5, 'FINISHED', 'anilist')`, [id]);
+    assert.ok(await finding(), 'AniList finished with chapters beyond what is held is still frozen');
+    await q(`UPDATE series_official SET total = 2 WHERE series_id = $1`, [id]);
+    assert.equal(await finding(), undefined, 'AniList finished, and the held chapters reach its total: nothing left');
+  } finally {
+    await q('DELETE FROM series_official WHERE series_id = $1', [id]).catch(() => {});
+    await q('DELETE FROM series_overrides WHERE series_id = $1', [id]).catch(() => {});
+    await q('DELETE FROM lib_series WHERE id = $1', [id]);
+  }
+});
+
+/**
  * A series whose primary is gone but which follows a source that is loaded still updates -- the updater
  * merges the followers' lists -- so it is not frozen, and calling it frozen would send the operator to
  * repair something that is fetching chapters every night. It is listed for reference instead, because a

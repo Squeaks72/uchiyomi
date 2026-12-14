@@ -235,6 +235,8 @@ const IRREGULAR_PAIRS: Record<string, string> = {
   'Tried once, at {time} · next try {when}': 'Tried {n} times since {time} · next try {when}',
   // v0.49.1, Health's own sentences (lib/said.ts): two or three words agree with the count.
   '1 lost its primary but still follows another': '{n} lost their primary but still follow another',
+  // v0.111 (fork), Health's finished series left off "Series that can no longer update": two verbs agree.
+  '1 finished series has every chapter and needs no source': '{n} finished series have every chapter and need no source',
   'left out 1 folder or file it could not read': 'left out {n} folders or files it could not read',
   // v0.55.1, Health's chapters waiting for a site's pause (lib/said.ts failures.waiting): three words agree.
   '1 chapter waits for a site that asked for a pause, and is tried again by itself': '{n} chapters wait for a site that asked for a pause, and are tried again by themselves',
