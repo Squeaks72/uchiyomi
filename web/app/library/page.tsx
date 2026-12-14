@@ -16,6 +16,7 @@ import { triggerRefresh } from '@/lib/refresh';
 import { useToast } from '@/components/Toast';
 import { Modal, ConfirmDialog, msgOf } from '@/components/ConfirmDialog';
 import { MoveToLibrary } from '@/components/MoveToLibrary';
+import { BulkGenresModal } from '@/components/BulkGenres';
 import { currentSelectionLibrary, moveSeriesToLibrary } from '@/lib/moveLibrary';
 import { refusalBody, requestFailure } from '@/lib/refusals';
 import { invalidateBrowsing } from '@/lib/browseKeys';
@@ -148,6 +149,8 @@ function LibraryInner() {
   const [more, setMore] = useState(false);
   // v0.51.0: Find other sources asks first whether to follow automatically or review first.
   const [finding, setFinding] = useState(false);
+  // Edit genres (the admin's, a row of More; fork 2129f964, restored 2026-12-14): components/BulkGenres.tsx.
+  const [editingGenres, setEditingGenres] = useState(false);
   // The Fetch newest job as last polled, while it runs: what the bar's label counts up with.
   const [fetching, setFetching] = useState<{ done: number; total: number } | null>(null);
   // Set while a Fetch newest run is being followed: calling it stops the polling (the bar's Cancel chip).
@@ -878,6 +881,10 @@ function LibraryInner() {
                   className="block w-full rounded-lg px-2.5 py-2.5 text-start text-sm text-fog-100 hover:bg-ink-800/60">
                   {tr('Find other sources')}
                 </button>
+                <button onClick={() => { setMore(false); setEditingGenres(true); }} data-genres-selected
+                  className="block w-full rounded-lg px-2.5 py-2.5 text-start text-sm text-fog-100 hover:bg-ink-800/60">
+                  {tr('Edit genres')}
+                </button>
                 {/* Monitoring is "Auto-update new chapters" (Edit details → New chapters) for the whole selection. */}
                 <button onClick={() => { setMore(false); void monitorSelected(true); }} data-monitor-selected
                   className="block w-full rounded-lg px-2.5 py-2.5 text-start text-sm text-fog-100 hover:bg-ink-800/60">
@@ -900,6 +907,7 @@ function LibraryInner() {
           </div>
         </Sheet>
       )}
+      {editingGenres && <BulkGenresModal seriesIds={[...picked]} onClose={() => setEditingGenres(false)} onDone={() => { qc.invalidateQueries({ queryKey: ['genre-names'] }); settle(); }} />}
       {finding && <FindStartDialog onClose={() => setFinding(false)} onStart={(review) => { setFinding(false); void findSelected(review); }} />}
       {removing && (
         <ConfirmDialog
