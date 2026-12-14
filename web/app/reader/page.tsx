@@ -2888,8 +2888,8 @@ function ReaderInner() {
           <>
             <header
               className="pointer-events-none absolute inset-x-0 top-0 z-40 flex items-center gap-2 [&>*]:pointer-events-auto bg-linear-to-b from-black/90 via-black/55 to-transparent pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] pb-8 landscape:pb-3 pt-[max(0.9rem,calc(env(safe-area-inset-top)+0.55rem))] before:pointer-events-none before:absolute before:inset-x-0 before:bottom-full before:h-16 before:bg-black/90">
-              <button onClick={back} className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-black/70 text-white backdrop-blur">
-                <IcChevronLeft width={22} height={22} />
+              <button onClick={back} aria-label={tr('Back')} title={tr('Back')} className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-black/70 text-white backdrop-blur">
+                <IcChevronLeft aria-hidden width={22} height={22} />
               </button>
               {/* Tapping the title is the route to the series while reading, and the chevron is the whole
                   affordance -- without it this reads as inert as it used to. BOTH lines are inside the link
@@ -2993,6 +2993,7 @@ function ReaderInner() {
                   {chapterPageCount ? `${pageInChapter}/${chapterPageCount}` : `${current + 1}/${total}`}
                 </button>
                 <input type="range" min={chapRange.lo} max={chapRange.hi} value={Math.min(Math.max(current, chapRange.lo), chapRange.hi)}
+                  aria-label={tr('Page')}
                   onPointerDown={() => setScrubbing(true)}
                   // Let go of focus after a drag: a slider that keeps it owns Space and the arrows, so in the
                   // webtoon column Space stopped scrolling until the controls hid. Tab still reaches it.
