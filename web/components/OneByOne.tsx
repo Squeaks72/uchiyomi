@@ -112,6 +112,9 @@ export function OneByOne({ sourceId, name, onClose, onBack }: {
       ? api(`/api/admin/series/${encodeURIComponent(last.seriesId)}/attach-source`, { json: { source: last.from.source, sourceSeriesId: last.from.sourceSeriesId, as: 'main', old: 'drop', force: true } })
       : api(`/api/admin/series/${encodeURIComponent(last.seriesId)}/main-source`, { json: { sourceId, old: 'drop' } });
     await back;
+    // Its listing again through the source it is back on: the switch's own refresh can find the series still busy with
+    // the move's, and leave the old source's chapter rows missing until the next check.
+    void api(`/api/admin/series/${encodeURIComponent(last.seriesId)}/check`, { json: {} }).catch(() => {});
     setMoved((m) => m.filter((x) => x !== last.seriesId));
     setCurrentId(last.seriesId);
     setStage('series');
@@ -355,7 +358,10 @@ function SeriesStep({ title, queue, s, saved, save, position, total, movedCount,
           <Img src={img.seriesThumb(s.id)} alt="" className="h-24 w-16 shrink-0 rounded" />
           <div className="min-w-0 flex-1">
             <p className="line-clamp-3 text-sm leading-snug text-fog-50" dir="auto">{s.title}</p>
-            {s.author && <p className="mt-0.5 truncate text-xs text-fog-400" dir="auto">{tr('by {author}', { author: s.author })}</p>}
+            {/* The library may not know who made it; the server then asked its source's page (bff lib/oneByOne.ts). */}
+            {(s.author ?? answer.data?.series.author) && (
+              <p className="mt-0.5 truncate text-xs text-fog-400" dir="auto">{tr('by {author}', { author: (s.author ?? answer.data?.series.author)! })}</p>
+            )}
             <p className="mt-0.5 text-xs text-fog-400">{chaptersLine(s.chapters, s.latest)}</p>
             {s.files > 0 && <p className="text-xs text-fog-500">{s.files === 1 ? tr('1 chapter downloaded') : tr('{n} chapters downloaded', { n: numberText(s.files) })}</p>}
           </div>
