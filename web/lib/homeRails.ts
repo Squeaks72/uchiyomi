@@ -13,18 +13,21 @@
 // HOME_RAILS puts it, so a rail added in a later release turns up on everyone's Home, shown, in its own place.
 //
 // Pure, so the rules are unit-tested (test/homeRails.test.ts) rather than looked for in a browser.
-import { keys } from './i18n';
+import { keys, t as tr } from './i18n';
 
 // 2026-12-02: `newEpisodes` is the followed series' new chapters now and says so; `favorites` is "Following" (Follow merged
 // Favourite and Subscribe). The keys stay: they are stored.
+// `rated` (2026-12-14): the fork's "Because you rated…" rail (db8e5e1e, lost in the 10-13 squash), last in LABELS so the
+// indexes above stay where they were; HOME_RAILS puts it after Because you read.
 const LABELS = keys('Keep reading', 'For you', 'Because you read…', 'New in series you follow', 'Following', 'Your lists',
-  'Pick back up', 'Recently added', 'Most popular in your library', 'Hidden gems', 'Top 10 in your library');
+  'Pick back up', 'Recently added', 'Most popular in your library', 'Hidden gems', 'Top 10 in your library', 'Because you rated…');
 
 /** Every rail Home can draw, in the owner's order. `label` is a keys() entry: rendered as tr(label). */
 export const HOME_RAILS = [
   { key: 'continue', label: LABELS[0] },
   { key: 'forYou', label: LABELS[1] },
   { key: 'because', label: LABELS[2] },
+  { key: 'rated', label: LABELS[11] },
   { key: 'newEpisodes', label: LABELS[3] },
   { key: 'favorites', label: LABELS[4] },
   { key: 'lists', label: LABELS[5] },
@@ -123,4 +126,21 @@ export function keepReadingLimit(saved: unknown): number {
 /** The cards Keep reading draws: the first `limit` of them, or all when `limit` is 0. */
 export function keepReadingCards<T>(cards: ReadonlyArray<T>, limit: number): T[] {
   return limit > 0 ? cards.slice(0, limit) : [...cards];
+}
+
+/** The series GET /api/ratings/loved names (the last one given 4 or 5 stars), as Because you rated's seed. */
+export interface LovedSeries { id: string; name: string; stars: number }
+
+/**
+ * Because you rated's seed: the loved series, unless it is the one Because you read is already about (`readSeedId`) --
+ * two rails of the same similar series under two titles is one rail too many.
+ */
+export function ratedSeed(loved: LovedSeries | null | undefined, readSeedId: string | null | undefined): LovedSeries | null {
+  return loved && loved.id !== readSeedId ? loved : null;
+}
+
+/** "Because you rated X 5 stars", or 4. */
+export function ratedTitle(seed: LovedSeries): string {
+  const title = `\u2068${seed.name}\u2069`;
+  return seed.stars >= 5 ? tr('Because you rated {title} 5 stars', { title }) : tr('Because you rated {title} 4 stars', { title });
 }

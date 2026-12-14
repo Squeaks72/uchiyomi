@@ -69,7 +69,7 @@ test('the page rates through the panel\'s hook, which clears, rolls back and say
   assert.match(hook, /const before = qc\.getQueryData<Series>\(key\)\?\.yomi\?\.rating \?\? null;\s*const next = nextRating\(before, tapped\);/, 'the tap does not go through nextRating');
   assert.match(hook, /const \{ path, init \} = ratingRequest\(seriesId, next\);/);
   assert.match(hook, /await api\(path, init\);/);
-  assert.match(hook, /for \(const k of \[\['library'\], \['home'\]\]\) qc\.invalidateQueries\(\{ queryKey: k \}\);/, 'the Library and Home keep the old rating');
+  assert.match(hook, /for \(const k of \[\['library'\], \['home'\], \['loved'\]\]\) qc\.invalidateQueries\(\{ queryKey: k \}\);/, 'the Library, Home and its Because you rated rail keep the old rating');
   assert.match(hook, /catch \{\s*if \(ticket\.current === mine\) put\(before\);\s*toast\(tr\('Could not save your rating'\), 'error'\);/, 'a refusal is swallowed again');
   // The star the tap lands on is the one handed over: a star is a button that rates by its own number.
   assert.match(src, /onClick=\{\(\) => \{ setPreview\(null\); onRate\(n\); \}\}/);

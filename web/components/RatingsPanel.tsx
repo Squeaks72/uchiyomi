@@ -45,7 +45,7 @@ export function useSeriesRating(seriesId: string): (tapped: number) => void {
     queue.current = queue.current.then(async () => {
       try {
         await api(path, init);
-        for (const k of [['library'], ['home']]) qc.invalidateQueries({ queryKey: k });
+        for (const k of [['library'], ['home'], ['loved']]) qc.invalidateQueries({ queryKey: k });
       } catch {
         if (ticket.current === mine) put(before);
         toast(tr('Could not save your rating'), 'error');

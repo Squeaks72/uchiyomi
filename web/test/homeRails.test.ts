@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'fs';
 import { join } from 'path';
 import {
-  HOME_RAILS, HOME_RAIL_KEYS, LISTS_RAIL, moveRail, orderRails, railsSetting, setRailHidden, shownRails,
+  HOME_RAILS, HOME_RAIL_KEYS, LISTS_RAIL, moveRail, orderRails, railsSetting, ratedSeed, ratedTitle, setRailHidden, shownRails,
 } from '../lib/homeRails';
 
 const ROOT = join(__dirname, '..');
@@ -22,10 +22,10 @@ test("the registry is the owner's order, one entry per rail Home draws", () => {
   // Moved here from v610Small.test.ts (and v580Ratings.test.ts), which read the order off app/page.tsx: Home now draws
   // its rails in the reader's order, and THIS is the order everybody who never chose gets. Reorder it and this fails.
   assert.deepEqual(keysOf(HOME_RAILS), [
-    'continue', 'forYou', 'because', 'newEpisodes', 'favorites', 'lists', 'pickUp', 'recentlyAdded', 'popular', 'gems', 'top10',
+    'continue', 'forYou', 'because', 'rated', 'newEpisodes', 'favorites', 'lists', 'pickUp', 'recentlyAdded', 'popular', 'gems', 'top10',
   ]);
   assert.deepEqual(HOME_RAILS.map((r) => r.label), [
-    'Keep reading', 'For you', 'Because you read…', 'New in series you follow', 'Following', 'Your lists', 'Pick back up',
+    'Keep reading', 'For you', 'Because you read…', 'Because you rated…', 'New in series you follow', 'Following', 'Your lists', 'Pick back up',
     'Recently added', 'Most popular in your library', 'Hidden gems', 'Top 10 in your library',
   ]);
   assert.equal(new Set(D).size, D.length, 'a key is in the registry twice');
@@ -60,8 +60,8 @@ test('a rail the saved order has never heard of goes where the defaults put it, 
   // at the end and not hidden. Reintroduce "append the missing ones": `newEpisodes` lands last and this fails.
   const saved = { order: D.filter((k) => k !== 'newEpisodes').reverse(), hidden: [] };
   const keys = keysOf(orderRails(saved, D));
-  // Reversed, its default predecessor `because` is near the end, and it goes right after that.
-  assert.equal(keys.indexOf('newEpisodes'), keys.indexOf('because') + 1);
+  // Reversed, its default predecessor `rated` is near the end, and it goes right after that.
+  assert.equal(keys.indexOf('newEpisodes'), keys.indexOf('rated') + 1);
   // With no placed predecessor at all, it goes first.
   assert.deepEqual(keysOf(orderRails({ order: ['gems'] }, ['a', 'gems', 'b'] as const)), ['a', 'gems', 'b']);
   assert.deepEqual(keysOf(orderRails({ order: ['b', 'gems'] }, ['a', 'gems', 'b'] as const)), ['a', 'b', 'gems']);
@@ -102,6 +102,7 @@ test('Home draws its rails by key, in the reader\'s order, and a hidden rail ask
   assert.match(home, /queryKey: \['foryou'\][^\n]*enabled: on\('forYou'\) \}\);/);
   assert.match(home, /queryKey: \['trending'\][^\n]*enabled: on\('top10'\) \}\);/);
   assert.match(home, /enabled: !!seed\?\.id && on\('because'\),/);
+  assert.match(home, /enabled: !!lovedSeed\?\.id && on\('rated'\),/);
   // Whichever rail is first sits closer to the greeting, as Keep reading always did.
   assert.match(home, /<div className="\[&>section:first-child\]:pt-4">/);
   assert.doesNotMatch(home.slice(home.indexOf('const rail ='), home.indexOf('return (\n    <PullToRefresh')), /<section className="pt-4"/,
@@ -140,4 +141,25 @@ test('the account keeps homeRails: the settings PUT stores any key a newer clien
   const route = read('../bff/src/routes/personal.ts');
   assert.match(route, /const body = z\.record\(z\.string\(\), z\.any\(\)\)\.safeParse\(req\.body \?\? \{\}\);/);
   assert.match(route, /ON CONFLICT \(user_id\) DO UPDATE SET data = app_settings\.data \|\| EXCLUDED\.data/);
+});
+
+test('Because you rated: the series last given 4 or 5 stars seeds a rail (fork db8e5e1e, restored 2026-12-14)', () => {
+  // FORK-LOSS-AUDIT row 5: GET /api/ratings/loved had no caller. Remove the rail and the registry test above fails too.
+  const loved = { id: 's1', name: 'Blue Period', stars: 5 };
+  assert.deepEqual(ratedSeed(loved, 's2'), loved);
+  assert.equal(ratedSeed(loved, 's1'), null, 'the same series as Because you read is one rail too many');
+  assert.equal(ratedSeed(null, 's1'), null);
+  assert.equal(ratedSeed(undefined, undefined), null);
+  assert.deepEqual(ratedSeed(loved, null), loved);
+  assert.equal(ratedTitle(loved), 'Because you rated \u2068Blue Period\u2069 5 stars');
+  assert.equal(ratedTitle({ ...loved, stars: 4 }), 'Because you rated \u2068Blue Period\u2069 4 stars');
+
+  const home = code(read('app/page.tsx'));
+  assert.match(home, /api<\{ series: \{ id: string; name: string; stars: number \} \| null \}>\('\/api\/ratings\/loved'\)/);
+  assert.match(home, /const lovedSeed = ratedSeed\(loved\?\.series, seed\?\.id\);/);
+  assert.match(home, /queryFn: \(\) => api<\{ content: Series\[\] \}>\(`\/api\/series\/\$\{lovedSeed!\.id\}\/similar`\)/);
+  // A new rating moves the rail.
+  assert.match(read('components/RatingsPanel.tsx'), /\[\['library'\], \['home'\], \['loved'\]\]/);
+  // The route is still there.
+  assert.match(read('../bff/src/routes/personal.ts'), /app\.get\('\/api\/ratings\/loved'/);
 });

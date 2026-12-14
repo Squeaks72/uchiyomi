@@ -31,7 +31,7 @@ import { sortValue } from '@/lib/sortValue';
 import { relativeTime } from '@/lib/format';
 import { homeIdsOf, type ListRow } from '@/lib/lists';
 import { useListsAll } from '@/components/SaveListDialog';
-import { HOME_RAIL_KEYS, keepReadingCards, keepReadingLimit, shownRails, type HomeRailKey } from '@/lib/homeRails';
+import { HOME_RAIL_KEYS, keepReadingCards, keepReadingLimit, ratedSeed, ratedTitle, shownRails, type HomeRailKey } from '@/lib/homeRails';
 import { HomeCustomize } from '@/components/HomeCustomize';
 import { ShuffleKey } from '@/components/ShuffleKey';
 import { FavoritesManage } from '@/components/FavoritesSheet';
@@ -142,6 +142,22 @@ export default function HomePage() {
     staleTime: 600000,
   });
 
+  // "Because you rated X" (the fork's, db8e5e1e; restored 2026-12-14): the series this reader last gave four or five stars
+  // (GET /api/ratings/loved, visible series only), when it is not the series Because you read is already about.
+  const { data: loved } = useQuery({
+    queryKey: ['loved'],
+    queryFn: () => api<{ series: { id: string; name: string; stars: number } | null }>('/api/ratings/loved'),
+    staleTime: 600000,
+    enabled: on('rated'),
+  });
+  const lovedSeed = ratedSeed(loved?.series, seed?.id);
+  const { data: becauseRated } = useQuery({
+    queryKey: ['because', lovedSeed?.id ?? 'none'],
+    queryFn: () => api<{ content: Series[] }>(`/api/series/${lovedSeed!.id}/similar`),
+    enabled: !!lovedSeed?.id && on('rated'),
+    staleTime: 600000,
+  });
+
   // Auto-scan Komga on open so new Suwayomi chapters surface, then refetch -- only when a scan actually ran. A refused
   // one (rate limited, already running) found nothing new, and refetching anyway rebuilt every rail of Home 1.8 s
   // after each visit, mid-scroll on a phone; the query's own staleTime already refetches a stale Home on arrival.
@@ -197,6 +213,16 @@ export default function HomePage() {
             <SectionTitle>{tr('Because you read {title}', { title: `⁨${seed.name}⁩` })}</SectionTitle>
             <ScrollRail label={tr('Because you read {title}', { title: `⁨${seed.name}⁩` })} className={CARD_RAIL}>
               {because!.content.map((s) => <SeriesCard key={s.id} series={s} />)}
+            </ScrollRail>
+          </section>
+        );
+      case 'rated':
+        // Because you rated X 5 (or 4) stars: more like the series last given four or five stars.
+        return lovedSeed && (becauseRated?.content?.length ?? 0) > 0 && (
+          <section className="rail-section pt-8" data-home-rated>
+            <SectionTitle>{ratedTitle(lovedSeed)}</SectionTitle>
+            <ScrollRail label={ratedTitle(lovedSeed)} className={CARD_RAIL}>
+              {becauseRated!.content.map((s) => <SeriesCard key={s.id} series={s} />)}
             </ScrollRail>
           </section>
         );
