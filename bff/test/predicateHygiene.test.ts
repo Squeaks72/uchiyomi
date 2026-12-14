@@ -85,6 +85,16 @@ const REVIEWED = [
     why:'reconcile(): gathers every live series as a CANDIDATE answer, then each request keeps only ids browsableIds() passes for its own reader',
   },
   {
+    file:'lib/oneByOne.ts', kind:'predicate',
+    source:'FROM lib_series s WHERE s.source_id = ANY($1) AND s.deleted_at IS NULL AND s.merged_into IS NULL GROUP BY s.source_id`',
+    why:'One by one (admin-only routes/oneByOne.ts): the share of each source\'s live series that list few chapters, a ranking fact; only counts per source, no series id or title reaches anyone',
+  },
+  {
+    file:'lib/oneByOne.ts', kind:'predicate',
+    source:'LEFT JOIN series_overrides o ON o.series_id = s.id WHERE s.id = $1 AND s.deleted_at IS NULL AND s.merged_into IS NULL`, [seriesId]);',
+    why:'seriesFactsFor: one named series for the admin-only One by one step, whose route checks seriesVisible() for the caller first; a lifecycle check',
+  },
+  {
     file:'lib/discoverIdentity.ts', kind:'viewer',
     source:'visibleIds(ids, {...ctx,libraryIds:null,maxAgeRating:null,hideAdultLibraries:false})',
     why:'shared duplicate facts keep legacy scope while real caller identity remains mandatory for private ownership; disclosed IDs/names still use request nameability',
