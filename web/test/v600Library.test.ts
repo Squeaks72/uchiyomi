@@ -417,7 +417,7 @@ test('the toolbar sticks under the top bar, the filter panel clears it, and the 
   // 65 px: the 40 px keys, py-3 and the border, which is --topbar-h. The bar is see-through over a page's art (lib/overArt.ts)
   // and keeps its border's width there, transparent.
   const bar = read('components/TopNav.tsx');
-  assert.match(bar, /className=\{`sticky top-0 z-40 hidden border-b [^`]*lg:block \$\{clear \? 'border-transparent bg-transparent' : 'border-ink-800\/70 bg-ink-950\/80 backdrop-blur-xl'\}`\}>\s*<div className="shell flex items-center gap-3 py-3 xl:gap-6">/,
+  assert.match(bar, /className=\{`sticky top-0 z-40 hidden border-b [^`]*lg:block \$\{clear \? 'border-transparent bg-transparent' : 'border-ink-800\/70 bg-ink-950\/95 backdrop-blur-xl'\}`\}>\s*<div className="shell flex items-center gap-3 py-3 xl:gap-6">/,
     'the top bar changed height: 65 px is its 40 px keys, py-3 and the border');
   assert.match(read('app/globals.css'), /--rail-w: 4\.5rem; --topbar-h: 65px;/, '--topbar-h is not the bar\'s 65 px');
   // The filter panel is filters only; the order is the toolbar's.
