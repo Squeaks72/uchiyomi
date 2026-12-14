@@ -23,6 +23,7 @@ import { seriesOfMainSource, mainSourceCounts } from './findScope';
 import { healthAll } from './sourceHealth';
 import { languageFits } from './seriesLang';
 import { candidateRank, shortTitle, shortVerdict, searchTerm, type ShortDoubt, type ShortTitle } from './shortMatch';
+import { MIN_HAVE } from './fill';
 
 /** Results looked up per source: the best few by title, more when a person typed the words. */
 const LOOKUPS = 3;
@@ -87,8 +88,11 @@ export async function oneByOneQueue(sourceId: string, ctx: ViewCtx): Promise<{
 
 /**
  * The sources a person may look on: loaded, within their age reach, switched on and not cooling down, in the replaced
- * source's language or every language. Best first: the replaced source's kind (18+ or not) first, then the ones more of
- * the library already reads from, then by name; the first SUGGESTED of the same language are suggested.
+ * source's language or every language. Best first: the replaced source's kind (18+ or not) first; then, for a source
+ * whose series are mostly short (a gallery site: one chapter an entry), the sources whose series in the library are
+ * mostly short too -- a manga aggregator rarely carries a gallery; then the ones more of the library already reads from,
+ * then by name. The first SUGGESTED are suggested, of the replaced source's kind, and of its language unless short-ness
+ * picked them (a gallery site in every language files each gallery under its own language).
  */
 async function targetsFor(sourceId: string, ctx: ViewCtx): Promise<OneByOneTarget[]> {
   const from = getSource(sourceId);
@@ -101,14 +105,23 @@ async function targetsFor(sourceId: string, ctx: ViewCtx): Promise<OneByOneTarge
   const all = listSources().filter((s) => s.id !== sourceId && sourceAllowedFor(s, ctx.maxAgeRating) && !resting(s.id)
     && languageFits(s.id, { lang: from?.lang ?? '', sameBaseSibling: false }, { mixed: true }));
   const uses = await mainSourceCounts(all.map((s) => s.id), ctx);
+  // The share of each source's series (as their main source) that list under MIN_HAVE numbers.
+  const shortShare = new Map((await q<{ source_id: string; n: number; short: number }>(
+    `SELECT s.source_id, count(*)::int AS n,
+            count(*) FILTER (WHERE (SELECT count(DISTINCT l.number) FROM series_listing l WHERE l.series_id = s.id) < $2)::int AS short
+       FROM lib_series s WHERE s.source_id = ANY($1) AND s.deleted_at IS NULL AND s.merged_into IS NULL GROUP BY s.source_id`,
+    [[sourceId, ...all.map((s) => s.id)], MIN_HAVE]).catch(() => [])).map((r) => [r.source_id, Number(r.n) ? Number(r.short) / Number(r.n) : 0]));
+  const gallery = (shortShare.get(sourceId) ?? 0) >= 0.5;
+  const galleryLike = (id: string) => gallery && (shortShare.get(id) ?? 0) >= 0.5;
   const adult = !!from?.isNsfw;
   const ranked = all
     .map((s) => ({ id: s.id, name: s.name, lang: s.lang ?? null, adult: !!s.isNsfw, uses: uses.get(s.id) ?? 0 }))
-    .sort((a, b) => Number(a.adult !== adult) - Number(b.adult !== adult) || b.uses - a.uses
+    .sort((a, b) => Number(a.adult !== adult) - Number(b.adult !== adult)
+      || Number(galleryLike(b.id)) - Number(galleryLike(a.id)) || b.uses - a.uses
       || a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true }));
   let n = 0;
   return ranked.map((t) => {
-    const suggested = n < SUGGESTED && t.adult === adult && (t.lang === from?.lang || !from?.lang);
+    const suggested = n < SUGGESTED && t.adult === adult && (galleryLike(t.id) || t.lang === from?.lang || !from?.lang);
     if (suggested) n++;
     return { ...t, suggested };
   });
@@ -140,6 +153,20 @@ const directLookup: Lookup = async (src, id) => {
   return { series, chapters: chapters ?? [] };
 };
 
+/** How long the series' own source may take to say who made it, when the library does not know. */
+const AUTHOR_MS = 8_000;
+
+/**
+ * Who made the series, when the library does not say: asked of its main source (a gallery site often gives no author at
+ * the add, and has one on its page). Never stored; null when the source cannot say or does not answer in AUTHOR_MS.
+ */
+export async function authorFromMain(sourceId: string | null, sourceSeriesId: string | null): Promise<string | null> {
+  const src = sourceId ? getSource(sourceId) : null;
+  if (!src || !sourceSeriesId) return null;
+  const s = await bounded(src.getSeries(sourceSeriesId), budgetFor(src, AUTHOR_MS)).catch(() => null);
+  return s?.author?.trim() || null;
+}
+
 /** What the step shows of the series itself, and what the verdict reads. */
 export async function seriesFactsFor(seriesId: string): Promise<{
   id: string; title: string; author: string | null; altTitles: string[]; numbers: number[]; sourceId: string | null; sourceSeriesId: string | null;
@@ -151,7 +178,9 @@ export async function seriesFactsFor(seriesId: string): Promise<{
   const numbers = (await q<{ number: number }>('SELECT DISTINCT number FROM series_listing WHERE series_id = $1', [seriesId]))
     .map((r) => Number(r.number)).filter((n) => Number.isFinite(n));
   return {
-    id: seriesId, title: row.title, author: row.author?.trim() || null, altTitles: await altTitlesFor(seriesId).catch(() => []),
+    id: seriesId, title: row.title,
+    author: row.author?.trim() || await authorFromMain(row.source_id, row.source_series_id).catch(() => null),
+    altTitles: await altTitlesFor(seriesId).catch(() => []),
     numbers, sourceId: row.source_id, sourceSeriesId: row.source_series_id,
   };
 }

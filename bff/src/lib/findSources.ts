@@ -112,7 +112,7 @@ import { MIN_COVERAGE } from './fill';
 import { carries, standingsOf, type Standing } from './sourceStanding';
 import { wantQuiet } from './finishDownloads';
 import { followerLimit } from './followLimit';
-import { candidatesOnSource } from './oneByOne';
+import { authorFromMain, candidatesOnSource } from './oneByOne';
 
 /** How long one series may spend searching and judging before what is left of it is `not_tried`. */
 export const FIND_SERIES_WALL_MS = 90_000;
@@ -881,8 +881,11 @@ async function findShort(
   replacing: { dead: ReadonlyArray<{ sourceId: string; name: string }>; dropped: Array<{ sourceId: string; name: string }> },
   end: (why: FindWhy | undefined, asked: boolean) => { result: FindResult; asked: boolean },
 ): Promise<{ result: FindResult; asked: boolean }> {
-  const ours = { title, altTitles: await altTitlesFor(s.id, SEARCH_NAMES), author: (await one<{ author: string | null }>(
-    'SELECT author FROM lib_series WHERE id = $1', [s.id]))?.author ?? null, numbers };
+  const own = await one<{ author: string | null; source_id: string | null; source_series_id: string | null }>(
+    'SELECT author, source_id, source_series_id FROM lib_series WHERE id = $1', [s.id]);
+  // No author stored: its main source may say on its page (a gallery site gives none at the add), if it still answers.
+  const author = own?.author?.trim() || await authorFromMain(own?.source_id ?? null, own?.source_series_id ?? null).catch(() => null);
+  const ours = { title, altTitles: await altTitlesFor(s.id, SEARCH_NAMES), author, numbers };
   const deadline = Date.now() + wallMs;
   const left = () => deadline - Date.now();
   let asked = false, answered = false, cut = false;
