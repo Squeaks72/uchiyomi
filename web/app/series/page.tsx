@@ -1650,7 +1650,9 @@ function SeriesInner() {
       await deleteDownload(bookId,actor);
       setDownloaded((s) => { const n = new Set(s); n.delete(bookId); return n; });
     } else {
-      await downloadChapter(bookId,undefined,actor);
+      try { await downloadChapter(bookId,undefined,actor); }
+      // The row's key swallows what it is handed: say it here, or a failed save looks like a key that does nothing.
+      catch (e) { toast(tr('Could not save this chapter offline.'), 'error'); throw e; }
       setDownloaded((s) => new Set(s).add(bookId));
     }
   };
@@ -2587,7 +2589,7 @@ function SeriesInner() {
                     </button>
                   )}
                   {!archiving && mayArchive && numbers.length > 0 && (
-                    <button type="button" onClick={archiveSlowly} disabled={acting} data-archive-slowly className="btn-key h-7 shrink-0 px-2.5 text-xs pointer-coarse:h-10">
+                    <button type="button" onClick={archiveSlowly} disabled={acting} data-archive-slowly title={archiveWhy()} className="btn-key h-7 shrink-0 px-2.5 text-xs pointer-coarse:h-10">
                       <IcHourglass width={14} height={14} />{tr('Archive slowly')}
                     </button>
                   )}

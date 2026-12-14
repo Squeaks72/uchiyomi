@@ -321,7 +321,9 @@ async function saveChapter(bookId:string,actor:string,onProgress?: (done:number,
 
   assertActor(actor);
   let done = 0;
-  const attempt=crypto.randomUUID();
+  // Not crypto.randomUUID(): it exists only in a secure context, and on the plain-http LAN address (http://timnode:3000)
+  // every Save offline threw here and did nothing (2026-12-14). The id only keeps two attempts' staged pages apart.
+  const attempt=crypto.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
   const staged=(number:number)=>`${actor}:${bookId}:pending:${attempt}:${number}`;
   const cleanup=async()=>{for(let n=0;n<done;n++)await d.delete('pages',staged(manifest.pages[n].number)).catch(()=>{});};
   try {
