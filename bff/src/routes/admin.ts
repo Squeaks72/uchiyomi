@@ -144,6 +144,7 @@ import { open as unseal } from '../lib/secretbox';
 import { findingOf, groupBySeries, recheckCheck, RECHECKABLE_CHECKS, runHealthChecks } from '../lib/health';
 import { autofixRun, autofixSeriesIds, autofixState, scrubAutofixRecord, scrubAutofixRun, startAutofix, stopAutofix } from '../lib/autofix';
 import { undoCounts } from '../lib/repairJournal';
+import { handJournal, isHandKind, settleHand } from '../lib/handUndo';
 import { IGNORABLE_CHECKS, ignoreFinding, unignoreFinding } from '../lib/healthIgnore';
 import { readHealthReport, readHealthSummary, restoreHealthSummary, scheduleHealthSummaryRefresh, storeHealthSummary } from '../lib/healthSummary';
 import { decorateReport, HISTORY_DAYS, readHistory, snooze as snoozeHealth, snoozesOf, unsnooze } from '../lib/healthHistory';
@@ -1489,7 +1490,8 @@ export default async function adminRoutes(app: FastifyInstance) {
     // repairs reads it from here.
     const named = await nameable(req, content.flatMap((r) => (r.kind === 'autofix' ? autofixSeriesIds(r.result) : [])));
     // 2026-12-14 (lib/repairJournal.ts): a Fix everything run's changes still to undo, for its "Undo this run".
-    const undo = await undoCounts(content.filter((r) => r.kind === 'autofix').map((r) => r.id)).catch(() => new Map());
+    // Since the same day, an action pressed on one Health card too (lib/handUndo.ts, kind `hand:<action>`).
+    const undo = await undoCounts(content.filter((r) => r.kind === 'autofix' || isHandKind(r.kind)).map((r) => r.id)).catch(() => new Map());
     return {
       content: content.map((r) => ({
         ...r,
@@ -2668,13 +2670,21 @@ export default async function adminRoutes(app: FastifyInstance) {
     ),
   }));
 
+  /**
+   * 2026-12-14 (lib/handUndo.ts): Health's cards send `undoable: true` on a Merge, a Delete chapters and a Keep one of each,
+   * and their card-wide keys one `group` id for all their calls. Undoable, the change is journaled (lib/repairJournal.ts),
+   * its files set aside in .uchiyomi-undo/ rather than deleted, and the answer carries `undo: {runId, done, ...}` -- the
+   * run Recent repairs lists it under, and POST /api/admin/repair/runs/:id/undo puts it back. Without it, as before.
+   */
+  const HAND_UNDO = { undoable: z.boolean().optional(), group: z.string().uuid().optional() };
+
   // Merge :id INTO the series named in the body. Chapters and everything a user owns move across, and since v0.57.0 a
   // chapter both had is kept once -- the kept series' copy, what was read of the other moving onto it, the other's file
   // deleted from the download folder or set aside elsewhere (lib/extraCopies.ts). The answer says how many
   // (`duplicates`), and how many numbers stayed twice (`keptBoth`: a bookmark in the other copy, a file not reachable).
   app.post('/api/admin/series/:id/merge', async (req, reply) => {
     const { id } = req.params as { id: string };
-    const b = z.object({ into: z.string().min(1).max(64) }).safeParse(req.body);
+    const b = z.object({ into: z.string().min(1).max(64), ...HAND_UNDO }).safeParse(req.body);
     if (!b.success) return reply.code(400).send({ error: 'bad_request', message: 'Which series should it merge into?' });
     // lib/libraryAdmin.ts mergeRefusal (v0.55.0): the checks in one place, which Fix everything's merges ask too.
     // Two language editions of one work are two languages' chapters (v0.52.0): merged, the list would hold both under
@@ -2701,13 +2711,16 @@ export default async function adminRoutes(app: FastifyInstance) {
     const claim = claimSeriesWriter([id, into.id], [from.folder, into.folder]);
     if (!claim) return reply.code(409).send({ error: 'busy', message: 'Another task is changing one of those series.' });
     try {
-      const r = await mergeSeries(id, into.id, { keepOnce: { userId: userIdOf(req), req } });
+      const startedAt = Date.now();
+      const journal = b.data.undoable ? await handJournal(b.data.group) : null;
+      const r = await mergeSeries(id, into.id, { keepOnce: { userId: userIdOf(req), req }, journal });
       await logAudit('series.merge', {
         userId: userIdOf(req),
-        detail: { from: id, fromTitle: from.title, into: into.id, intoTitle: into.title, ...r },
+        detail: { from: id, fromTitle: from.title, into: into.id, intoTitle: into.title, ...r, ...(journal ? { runId: journal.runId } : {}) },
         req,
       });
-      return r;
+      const undo = journal ? await settleHand(journal, { action: 'merge', userId: userIdOf(req) ?? null, seriesId: into.id, startedAt }) : null;
+      return { ...r, ...(undo ? { undo } : {}) };
     } catch (e) {
       if (e instanceof MergeConflictError) {
         return reply.code(409).send({
@@ -3094,7 +3107,7 @@ export default async function adminRoutes(app: FastifyInstance) {
    */
   app.post('/api/admin/series/:id/chapters/delete', async (req, reply) => {
     const { id } = req.params as { id: string };
-    const b = z.object({ bookIds: z.array(z.string().min(1).max(64)).min(1).max(500) }).safeParse(req.body);
+    const b = z.object({ bookIds: z.array(z.string().min(1).max(64)).min(1).max(500), ...HAND_UNDO }).safeParse(req.body);
     if (!b.success) return reply.code(400).send({ error: 'bad_request' });
     const row = await getSeriesRow(id);
     if (!row) return reply.code(404).send({ error: 'not_found' });
@@ -3103,9 +3116,12 @@ export default async function adminRoutes(app: FastifyInstance) {
     const claim = claimSeriesWriter([id], [row.folder]);
     if (!claim) return reply.code(409).send({ error: 'busy', message: 'Another task is changing that series.' });
     try {
-      const r = await deleteChapterFiles(id, b.data.bookIds, { userId: userIdOf(req), req });
+      const startedAt = Date.now();
+      const journal = b.data.undoable ? await handJournal(b.data.group) : null;
+      const r = await deleteChapterFiles(id, b.data.bookIds, { userId: userIdOf(req), req, undoable: journal, ...(journal?.runId ? { runId: journal.runId } : {}) });
       if ('refused' in r) return reply.code(409).send({ error: 'refused', message: r.refused.reason, fix: r.refused.fix });
-      return { ok: true, applied: r.applied, bytes: r.bytes, skipped: r.skipped };
+      const undo = journal ? await settleHand(journal, { action: 'delete', userId: userIdOf(req) ?? null, seriesId: id, startedAt }) : null;
+      return { ok: true, applied: r.applied, bytes: r.bytes, skipped: r.skipped, ...(undo ? { undo } : {}) };
     } finally { claim.release(); }
   });
 
@@ -3130,14 +3146,19 @@ export default async function adminRoutes(app: FastifyInstance) {
    */
   app.post('/api/admin/series/:id/chapters/keep-once', async (req, reply) => {
     const { id } = req.params as { id: string };
+    const b = z.object(HAND_UNDO).safeParse(req.body ?? {});
+    if (!b.success) return reply.code(400).send({ error: 'bad_request' });
     const row = await getSeriesRow(id);
     if (!row) return reply.code(404).send({ error: 'not_found' });
     if (row.deleted_at || row.merged_into) return reply.code(409).send({ error: 'gone', message: 'That series was deleted or merged into another.' });
     const claim = claimSeriesWriter([id], [row.folder]);
     if (!claim) return reply.code(409).send({ error: 'busy', message: 'Another task is changing that series.' });
     try {
-      const r = await keepOneOfEach(id, { userId: userIdOf(req), req });
-      return { ok: true, removed: r.removed, deleted: r.deleted, bytes: r.bytes, setAside: r.setAside, left: r.left };
+      const startedAt = Date.now();
+      const journal = b.data.undoable ? await handJournal(b.data.group) : null;
+      const r = await keepOneOfEach(id, { userId: userIdOf(req), req, undoable: journal });
+      const undo = journal ? await settleHand(journal, { action: 'keep_once', userId: userIdOf(req) ?? null, seriesId: id, startedAt }) : null;
+      return { ok: true, removed: r.removed, deleted: r.deleted, bytes: r.bytes, setAside: r.setAside, left: r.left, ...(undo ? { undo } : {}) };
     } finally { claim.release(); }
   });
 

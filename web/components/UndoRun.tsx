@@ -11,8 +11,8 @@ import { useToast } from '@/components/Toast';
 import { REPAIR_RUNS_KEY } from '@/lib/useRepairRun';
 import { AUTOFIX_KEY } from '@/lib/useAutofixRun';
 import {
-  journalLine, journalPlan, undoable, undoResultText, undoRunLabel,
-  type JournalEntry, type UndoCounts, type UndoResult,
+  journalLine, journalPlan, undoable, undoHandLabel, undoResultText, undoRunLabel,
+  type HandUndo, type JournalEntry, type UndoCounts, type UndoResult,
 } from '@/lib/undo';
 
 /** Everything a page shows about runs and proposals is read again after an undo. */
@@ -25,6 +25,8 @@ function useAfterUndo() {
     void qc.invalidateQueries({ queryKey: ['admin-health'] });
     void qc.invalidateQueries({ queryKey: ['health-summary'] });
     void qc.invalidateQueries({ queryKey: ['repair-journal'] });
+    // A merge split again, chapters back: the library's lists too.
+    for (const k of [['library'], ['home'], ['series']]) void qc.invalidateQueries({ queryKey: k });
   };
 }
 
@@ -42,7 +44,11 @@ function useJournal(runId: string, on: boolean) {
  * "Undo this run (N changes)" under a Fix everything run that changed something it can still put back; nothing when
  * there is nothing to undo. The confirmation lists the changes, newest first -- the order they are put back in.
  */
-export function UndoRunButton({ runId, undo, className = '' }: { runId: string; undo: UndoCounts | null | undefined; className?: string }) {
+export function UndoRunButton({ runId, undo, className = '', hand = false }: {
+  runId: string; undo: UndoCounts | null | undefined; className?: string;
+  /** 2026-12-14: the run of an action pressed on one Health card (bff lib/handUndo.ts): "Undo", "Undo this change?". */
+  hand?: boolean;
+}) {
   const n = undoable(undo);
   const toast = useToast();
   const after = useAfterUndo();
@@ -67,14 +73,16 @@ export function UndoRunButton({ runId, undo, className = '' }: { runId: string; 
   return (
     <>
       <button type="button" className={`btn-key ${className}`} data-undo-run={runId} disabled={busy} onClick={() => setAsking(true)}>
-        {busy ? tr('Working…') : undoRunLabel(n)}
+        {busy ? tr('Working…') : hand ? undoHandLabel(n) : undoRunLabel(n)}
       </button>
       {asking && (
         <ConfirmDialog
-          title={tr('Undo this run?')}
+          title={hand ? (n === 1 ? tr('Undo this change?') : tr('Undo these changes?')) : tr('Undo this run?')}
           body={(
             <div className="space-y-2" data-undo-plan>
-              <p>{tr('Each change is put back, newest first. One that was changed since is left as it is, and says why. Chapters it fetched and fixes it made stay.')}</p>
+              <p>{hand
+                ? tr('Each change is put back, newest first. One that was changed since is left as it is, and says why.')
+                : tr('Each change is put back, newest first. One that was changed since is left as it is, and says why. Chapters it fetched and fixes it made stay.')}</p>
               {todo.length > 0 && (
                 <ul className="max-h-60 space-y-1 overflow-y-auto text-sm text-fog-200" data-lenis-prevent>
                   {todo.map((e) => <li key={e.id} dir="auto">{journalLine(e)}</li>)}
@@ -128,4 +136,37 @@ export function UndoProposalButton({ id, undo, text }: { id: string; undo: UndoC
       )}
     </>
   );
+}
+
+/**
+ * After a Merge, Delete chapters or Keep one of each pressed on a Health card (2026-12-14, bff lib/handUndo.ts): its
+ * notice carries an Undo key, right there -- the row it was pressed on leaves the page when Health answers again, so the
+ * key could not stay on the row. Pressing it puts the change back at once, without asking: it is the change just made,
+ * named in the notice. Later, Recent repairs lists it with the same Undo for two weeks. An answer with no undo (an older
+ * server, or nothing changed) is said as before, without the key.
+ */
+export function useUndoNotice() {
+  const toast = useToast();
+  const after = useAfterUndo();
+  return (text: string, undo: HandUndo | null) => {
+    if (!undo) { toast(text, 'success'); return; }
+    toast(text, 'success', {
+      key: `undo:${undo.runId}`,
+      duration: 15_000,
+      action: {
+        label: tr('Undo'),
+        run: () => {
+          void (async () => {
+            try {
+              const r = await api<UndoResult>(`/api/admin/repair/runs/${encodeURIComponent(undo.runId)}/undo`, { method: 'POST', json: {} });
+              const said = undoResultText(r);
+              toast(said.text, said.tone);
+            } catch (e) {
+              toast(msgOf(e, tr('Could not undo this change')), 'error');
+            } finally { after(); }
+          })();
+        },
+      },
+    });
+  };
 }

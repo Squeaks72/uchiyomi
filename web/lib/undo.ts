@@ -32,7 +32,7 @@ export function journalLine(e: Pick<JournalEntry, 'said' | 'kind'>): string {
   const fallback: Record<string, () => string> = {
     switch: () => tr('A main source switched'), source_off: () => tr('A source turned off'), link: () => tr('Editions linked'),
     install: () => tr('An extension installed'), delete: () => tr('Chapters deleted'), merge: () => tr('Two series merged'),
-    renumber: () => tr('A series renumbered'),
+    renumber: () => tr('A series renumbered'), keep_once: () => tr('Chapters saved twice kept once'),
   };
   return saidText(e.said, (fallback[e.kind] ?? (() => e.kind))());
 }
@@ -67,4 +67,55 @@ export function undoResultText(r: Pick<UndoResult, 'undone' | 'failed'>): { text
 export function journalPlan(list: readonly JournalEntry[] | null | undefined): { todo: JournalEntry[]; past: JournalEntry[] } {
   const all = [...(list ?? [])].reverse();
   return { todo: all.filter((e) => e.state === 'done'), past: all.filter((e) => e.state !== 'done') };
+}
+
+// ── what was pressed on one Health card (2026-12-14, bff lib/handUndo.ts) ─────────────────────────────────────────────
+
+/**
+ * What a Merge, a Delete chapters or a Keep one of each pressed on Health answers when it can be undone: the run it is
+ * kept under (Recent repairs lists it) and its counts. Absent from an older server's answer, and when nothing changed.
+ */
+export interface HandUndo { runId: string; done: number; undone?: number; total?: number }
+
+/** The repair_runs kinds of those runs: `hand:merge`, `hand:delete`, `hand:keep_once`. */
+export const isHandKind = (kind: string | null | undefined): boolean => !!kind && kind.startsWith('hand:');
+
+/** The run's undo, when the answer carries one that can still be undone. */
+export function handUndoOf(answer: { undo?: Partial<HandUndo> | null } | null | undefined): HandUndo | null {
+  const u = answer?.undo;
+  return u && typeof u.runId === 'string' && /^[0-9a-f-]{36}$/i.test(u.runId) && Number(u.done) > 0
+    ? { runId: u.runId, done: Number(u.done), undone: Number(u.undone) || 0, total: Number(u.total) || Number(u.done) }
+    : null;
+}
+
+/** The key under such a run in Recent repairs: "Undo (1 change)", "Undo (3 changes)" for a card's Fix all. */
+export const undoHandLabel = (n: number): string => (n === 1 ? tr('Undo (1 change)') : tr('Undo ({n} changes)', { n }));
+
+/**
+ * What a run kept for an action pressed on Health did, as Recent repairs says it (its `result.hand`): one journal row a
+ * merged pair, or a series whose chapters were deleted or kept once.
+ */
+export function handLine(r: { kind: string; result?: any }): string {
+  const h = r.result?.hand ?? {};
+  const n = Number(h.changes) || 0;
+  switch (String(h.action ?? r.kind.slice('hand:'.length))) {
+    case 'merge': return n === 1 ? tr('1 pair merged') : tr('{n} pairs merged', { n });
+    case 'delete': return n === 1 ? tr('Chapters deleted in 1 series') : tr('Chapters deleted in {n} series', { n });
+    case 'keep_once': return n === 1 ? tr('Chapters saved twice kept once in 1 series') : tr('Chapters saved twice kept once in {n} series', { n });
+    default: return '';
+  }
+}
+
+/**
+ * A group id for a card's Merge all, Fix all or Keep one of each everywhere: one run, one Undo for all its calls. A v4 UUID
+ * from crypto.getRandomValues -- not crypto.randomUUID, which exists only in a secure context, and the LAN address
+ * (http://timnode:3000) is not one (lib/downloads.ts says the same).
+ */
+export function undoGroupId(): string {
+  const b = new Uint8Array(16);
+  crypto.getRandomValues(b);
+  b[6] = (b[6] & 0x0f) | 0x40;
+  b[8] = (b[8] & 0x3f) | 0x80;
+  const h = [...b].map((x) => x.toString(16).padStart(2, '0')).join('');
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
 }

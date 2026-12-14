@@ -1002,6 +1002,9 @@ const WORDS: Record<string, (p: P) => string | null> = {
     : tr('Deleted {n} chapters of “{title}”', { n: num(p, 'n'), title: titled(p, 'title') })),
   'journal.merge': (p) => tr('Merged “{from}” into “{into}”', { from: titled(p, 'from'), into: titled(p, 'into') }),
   'journal.renumber': (p) => tr('Renumbered “{title}”', { title: titled(p, 'title') }),
+  'journal.keepOnce': (p) => (num(p, 'n') === 1
+    ? tr('Kept one of each of 1 chapter saved twice in “{title}”', { title: titled(p, 'title') })
+    : tr('Kept one of each of {n} chapters saved twice in “{title}”', { n: num(p, 'n'), title: titled(p, 'title') })),
   // Why a part of the run was passed over; a reason this build does not know leaves the line in the server's English.
   'autofix.item.skipped': (p) => {
     switch (p.why) {

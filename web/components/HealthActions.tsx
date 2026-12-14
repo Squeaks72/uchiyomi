@@ -34,6 +34,8 @@ import { OnBody } from '@/components/ui';
 import { NumberingSheet } from '@/components/NumberingSheet';
 import { FindStartDialog, ManualMatch, PickSeriesSheet, RunReviewSheet } from '@/components/FindSources';
 import { ReplaceDialog } from '@/components/ReplaceDialog';
+import { useUndoNotice } from '@/components/UndoRun';
+import { handUndoOf, undoGroupId, type HandUndo } from '@/lib/undo';
 import { t as tr } from '@/lib/i18n';
 import { deletedText, skippedBookmarkedText, skippedNotOursText } from '@/lib/counted';
 import { isDesktop } from '@/lib/desktop';
@@ -87,10 +89,10 @@ const keptIndex = (it: HealthItem): number => {
  * `duplicates` is how many extra copies it removed, `keptBoth` how many chapters it kept twice because a reader bookmarked
  * the other copy. An older server sends neither.
  */
-type MergeAnswer = { moved: number; duplicates?: number; keptBoth?: number };
+type MergeAnswer = { moved: number; duplicates?: number; keptBoth?: number; undo?: HandUndo };
 
 /** What Keep one of each did (POST /api/admin/series/:id/chapters/keep-once): bff lib/extraCopies.ts ExtraCopiesResult. */
-type KeepOnceAnswer = { removed: number; deleted: number; setAside: number; left?: { bookmarked?: number; unreachable?: number; busy?: number } };
+type KeepOnceAnswer = { removed: number; deleted: number; setAside: number; left?: { bookmarked?: number; unreachable?: number; busy?: number }; undo?: HandUndo };
 
 /**
  * Keep one of each's line: the extra copies it removed, in a merge's words, and the chapters a bookmark kept twice.
@@ -287,6 +289,8 @@ export function HealthRow({ check, item: itemIn, rowKey, links, children, compac
     ? { ...itemIn, findScope: 'series', actions: (itemIn.actions || []).filter((a) => !SOURCE_WIDE_ACTIONS.includes(a)) }
     : itemIn;
   const toast = useToast();
+  // 2026-12-14: a merge, a delete or Keep one of each pressed here says so with an Undo key (components/UndoRun.tsx).
+  const undoNotice = useUndoNotice();
   const qc = useQueryClient();
   const rr = useRepairRun();
   const fr = useFindRun();
@@ -400,9 +404,10 @@ export function HealthRow({ check, item: itemIn, rowKey, links, children, compac
 
   const doDelete = async (): Promise<{ text: string; ok?: boolean } | null> => {
     setAsking(null);
-    const res = await api<{ applied: number; skipped: { id: string; reason: string }[] }>(
+    // `undoable` (2026-12-14, bff lib/handUndo.ts): the files are set aside for two weeks, and the notice offers Undo.
+    const res = await api<{ applied: number; skipped: { id: string; reason: string }[]; undo?: HandUndo }>(
       `/api/admin/series/${encodeURIComponent(item.seriesId || '')}/chapters/delete`,
-      { method: 'POST', json: { bookIds } },
+      { method: 'POST', json: { bookIds, undoable: true } },
     );
     // One line per reason present, and `bookmarked` LEADS: on this page the rows are chapters whose number is
     // impossible, and the one skip the admin can act on is a reader's bookmark inside one.
@@ -419,7 +424,7 @@ export function HealthRow({ check, item: itemIn, rowKey, links, children, compac
     // refused delete used to look like, and the reason is what the admin needs in front of them.
     if (res.applied === 0 && lines.length) return { text: lines.map((l) => l.text).join(' · '), ok: false };
     // The row goes when Health answers again, taking its status line with it: the count is said in a notice too.
-    toast(deletedText(res.applied), 'success');
+    undoNotice(deletedText(res.applied), handUndoOf(res));
     return { text: [deletedText(res.applied), ...lines.map((l) => l.text)].join(' · ') };
   };
 
@@ -430,9 +435,9 @@ export function HealthRow({ check, item: itemIn, rowKey, links, children, compac
    */
   const doKeepOne = async (): Promise<ActOutcome> => {
     setAsking(null);
-    const r = await api<KeepOnceAnswer>(`/api/admin/series/${encodeURIComponent(item.seriesId || '')}/chapters/keep-once`, { method: 'POST' });
+    const r = await api<KeepOnceAnswer>(`/api/admin/series/${encodeURIComponent(item.seriesId || '')}/chapters/keep-once`, { method: 'POST', json: { undoable: true } });
     const text = keptOnceText(r);
-    if (r.removed > 0) toast(text, 'success');
+    if (r.removed > 0) undoNotice(text, handUndoOf(r));
     return r.removed > 0 || !r.left?.bookmarked ? { text } : { text, ok: false };
   };
 
@@ -442,11 +447,11 @@ export function HealthRow({ check, item: itemIn, rowKey, links, children, compac
     if (ids.length !== 2) return null;
     const keep = keepFirst ? ids[0] : ids[1];
     const gone = keepFirst ? ids[1] : ids[0];
-    const r = await api<MergeAnswer>(`/api/admin/series/${encodeURIComponent(gone)}/merge`, { method: 'POST', json: { into: keep } });
+    const r = await api<MergeAnswer>(`/api/admin/series/${encodeURIComponent(gone)}/merge`, { method: 'POST', json: { into: keep, undoable: true } });
     const text = (r.moved === 1 ? tr('Merged — one chapter moved') : tr('Merged — {n} chapters moved', { n: r.moved }))
       + mergeExtras(r.duplicates, r.keptBoth);
-    // The pair leaves the page when Health answers, so this is said in a notice as well as on the row.
-    toast(text, 'success');
+    // The pair leaves the page when Health answers, so this is said in a notice as well as on the row -- with Undo.
+    undoNotice(text, handUndoOf(r));
     return { text };
   };
 
@@ -694,7 +699,7 @@ export function HealthRow({ check, item: itemIn, rowKey, links, children, compac
                     ? tr('A chapter whose number cannot be right is almost always one the source mis-listed. Deleting removes the file; the chapter stays listed and everyone keeps their reading history.')
                     : tr('Deleting removes the file. The chapter stays listed and everyone keeps their reading history.')}
                 </p>
-                <p className="mt-2">{tr('A chapter somebody has bookmarked is skipped, and so is anything in a library you built by hand. There is no undo and no recycle bin.')}</p>
+                <p className="mt-2">{tr('A chapter somebody has bookmarked is skipped, and so is anything in a library you built by hand. The files are kept aside for two weeks: Undo is offered right after, and in Recent repairs.')}</p>
               </>
             }
             onConfirm={() => act('delete', doDelete)}
@@ -830,7 +835,7 @@ export function HealthRow({ check, item: itemIn, rowKey, links, children, compac
             confirmLabel={tr('Merge')}
             body={
               <>
-                <p>{tr('This cannot be undone. Progress, bookmarks, ratings and tracker links move to the kept copy.')}</p>
+                <p>{tr('Progress, bookmarks, ratings and tracker links move to the kept copy. Undo is offered right after, and in Recent repairs for two weeks.')}</p>
                 <p className="mt-2">{tr('A chapter both have is kept once: the other copy is removed and its file deleted, or set aside if Uchiyomi may not delete it. Reading progress moves to the copy that stays, and a copy somebody bookmarked is kept.')}</p>
                 {/* v0.57.0: each copy's chapters and main source under its title, Recommended on the server's choice. The
                     choice stays the admin's: the radio starts on it and can be moved. */}
@@ -1063,6 +1068,7 @@ export function HealthCardActions({ check, className = 'border-b border-ink-800/
   className?: string;
 }) {
   const toast = useToast();
+  const undoNotice = useUndoNotice();
   const rr = useRepairRun();
   const { status, slots } = rr;
   const [asking, setAsking] = useState(false);
@@ -1167,17 +1173,21 @@ export function HealthCardActions({ check, className = 'border-b border-ink-800/
     setPurge({ kind: 'working', startedAt: at, step: tr('Working…') });
     let deleted = 0;
     let kept = 0;
+    // One group for every call (bff lib/handUndo.ts): one run in Recent repairs, one Undo for the whole card.
+    const group = undoGroupId();
+    let undo: HandUndo | null = null;
     for (const it of later) {
       try {
-        const r = await api<{ applied: number; skipped: unknown[] }>(
-          `/api/admin/series/${encodeURIComponent(it.seriesId!)}/chapters/delete`, { method: 'POST', json: { bookIds: it.bookIds } });
+        const r = await api<{ applied: number; skipped: unknown[]; undo?: HandUndo }>(
+          `/api/admin/series/${encodeURIComponent(it.seriesId!)}/chapters/delete`, { method: 'POST', json: { bookIds: it.bookIds, undoable: true, group } });
         deleted += r.applied || 0;
         kept += r.skipped?.length || 0;
+        undo = handUndoOf(r) ?? undo;
       } catch { kept += it.bookIds?.length ?? 0; }
     }
     const line = [deletedText(deleted),
       ...(kept ? [kept === 1 ? tr('1 chapter could not be deleted') : tr('{n} chapters could not be deleted', { n: kept })] : [])].join(' · ');
-    if (deleted) toast(deletedText(deleted), 'success');
+    if (deleted) undoNotice(deletedText(deleted), undo);
     setPurge({ kind: 'working', startedAt: at, step: tr('Checking the result…') });
     await rr.recheck().catch(() => {});
     setPurge(deleted === 0 && kept
@@ -1193,15 +1203,18 @@ export function HealthCardActions({ check, className = 'border-b border-ink-800/
     let removed = 0;
     let bookmarked = 0;
     let failed = 0;
+    const group = undoGroupId();
+    let undo: HandUndo | null = null;
     for (const it of held) {
       try {
-        const r = await api<KeepOnceAnswer>(`/api/admin/series/${encodeURIComponent(it.seriesId!)}/chapters/keep-once`, { method: 'POST' });
+        const r = await api<KeepOnceAnswer>(`/api/admin/series/${encodeURIComponent(it.seriesId!)}/chapters/keep-once`, { method: 'POST', json: { undoable: true, group } });
         removed += r.removed || 0;
         bookmarked += r.left?.bookmarked || 0;
+        undo = handUndoOf(r) ?? undo;
       } catch { failed++; }
     }
     const line = keptOnceText({ removed, deleted: 0, setAside: 0, left: { bookmarked } });
-    if (removed) toast(line, 'success');
+    if (removed) undoNotice(line, undo);
     setKeepAll({ kind: 'working', startedAt: at, step: tr('Checking the result…') });
     await rr.recheck().catch(() => {});
     const short = failed > 0 || bookmarked > 0;
@@ -1219,6 +1232,8 @@ export function HealthCardActions({ check, className = 'border-b border-ink-800/
     let duplicates = 0;
     let keptBoth = 0;
     let failed = 0;
+    const group = undoGroupId();
+    let undo: HandUndo | null = null;
     // Sequential, not Promise.all: each merge rewrites rows on both series, and two of them landing at once
     // on a pair that shares a series (an AniList id matching three rows) would race for the survivor.
     for (const p of pairs) {
@@ -1226,7 +1241,8 @@ export function HealthCardActions({ check, className = 'border-b border-ink-800/
       const keep = ids[keptIndex(p)];
       const gone = ids.find((x) => x !== keep)!;
       try {
-        const r = await api<MergeAnswer>(`/api/admin/series/${encodeURIComponent(gone)}/merge`, { method: 'POST', json: { into: keep } });
+        const r = await api<MergeAnswer>(`/api/admin/series/${encodeURIComponent(gone)}/merge`, { method: 'POST', json: { into: keep, undoable: true, group } });
+        undo = handUndoOf(r) ?? undo;
         merged++;
         moved += r.moved || 0;
         duplicates += r.duplicates || 0;
@@ -1237,6 +1253,8 @@ export function HealthCardActions({ check, className = 'border-b border-ink-800/
       + mergeExtras(duplicates, keptBoth);
     // ⚠️ The pairs that did NOT merge are the ones still on the page: said in red, on its own, not folded in.
     if (failed) toast(failed === 1 ? tr('One pair could not be merged') : tr('{n} pairs could not be merged', { n: failed }), 'error');
+    // The pairs leave the card when Health answers: what was merged is said in a notice too, with Undo (2026-12-14).
+    if (merged) undoNotice(line, undo);
     setMerge({ kind: 'working', startedAt: at, step: tr('Checking the result…') });
     await rr.recheck().catch(() => {});
     setMerge({ kind: 'done', finishedAt: Date.now(), tookMs: Date.now() - at, outcome: line, partial: !!failed });
@@ -1252,7 +1270,7 @@ export function HealthCardActions({ check, className = 'border-b border-ink-800/
             confirmLabel={tr('Merge all')}
             body={
               <>
-                <p>{tr('This cannot be undone. Progress, bookmarks, ratings and tracker links move to the kept copy.')}</p>
+                <p>{tr('Progress, bookmarks, ratings and tracker links move to the kept copy. Undo is offered right after, and in Recent repairs for two weeks.')}</p>
                 {/* v0.57.0: a merge now removes the copies of chapters both series have, files included. */}
                 <p className="mt-2">{tr('A chapter both have is kept once: the other copy is removed and its file deleted, or set aside if Uchiyomi may not delete it. Reading progress moves to the copy that stays, and a copy somebody bookmarked is kept.')}</p>
                 <ul className="mt-3 space-y-2">
@@ -1288,7 +1306,7 @@ export function HealthCardActions({ check, className = 'border-b border-ink-800/
             body={
               <>
                 <p>{tr('Deleting removes the file. The chapter stays listed and everyone keeps their reading history.')}</p>
-                <p className="mt-2">{tr('A chapter somebody has bookmarked is skipped, and so is anything in a library you built by hand. There is no undo and no recycle bin.')}</p>
+                <p className="mt-2">{tr('A chapter somebody has bookmarked is skipped, and so is anything in a library you built by hand. The files are kept aside for two weeks: Undo is offered right after, and in Recent repairs.')}</p>
                 <ul className="mt-3 space-y-2">
                   {later.map((it) => (
                     <li key={it.seriesId} className="min-w-0 rounded-lg border border-ink-700 px-3 py-2 text-sm">

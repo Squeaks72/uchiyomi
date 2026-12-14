@@ -11798,6 +11798,18 @@ paths:
                 into:
                   type: string
                   description: The id of the series that survives; {id} is absorbed into it.
+                undoable:
+                  type: boolean
+                  description: >-
+                    Since 2026-12-14 (Health's cards send it): the change is journaled for undo (lib/handUndo.ts) -- its
+                    files set aside in the download folder's .uchiyomi-undo/ for 14 days rather than deleted -- under a run
+                    of kind `hand:<action>` that Recent repairs lists; the answer carries `undo`.
+                group:
+                  type: string
+                  format: uuid
+                  description: >-
+                    With `undoable`: one id for a card's several calls (Merge all, Fix all), so they are one run and one
+                    Undo. Used only for a new id or a `hand:` run started in the last hour; otherwise a fresh run.
       security:
         - bearer: []
       responses:
@@ -11809,6 +11821,21 @@ paths:
                 type: object
                 required: [ok, moved, favorites, ratings, collections, carried, duplicates, keptBoth]
                 properties:
+                  undo:
+                    type: object
+                    description: >-
+                      With `undoable` and something changed: the run it is kept under. POST
+                      /api/admin/repair/runs/{runId}/undo puts it back.
+                    properties:
+                      runId:
+                        type: string
+                        format: uuid
+                      done:
+                        type: integer
+                      undone:
+                        type: integer
+                      total:
+                        type: integer
                   ok: { type: boolean, enum: [true] }
                   moved: { type: integer, description: Chapter rows moved to the survivor. }
                   favorites: { type: integer }
@@ -12245,6 +12272,18 @@ paths:
                   maxItems: 500
                   items:
                     type: string
+                undoable:
+                  type: boolean
+                  description: >-
+                    Since 2026-12-14 (Health's cards send it): the change is journaled for undo (lib/handUndo.ts) -- its
+                    files set aside in the download folder's .uchiyomi-undo/ for 14 days rather than deleted -- under a run
+                    of kind `hand:<action>` that Recent repairs lists; the answer carries `undo`.
+                group:
+                  type: string
+                  format: uuid
+                  description: >-
+                    With `undoable`: one id for a card's several calls (Merge all, Fix all), so they are one run and one
+                    Undo. Used only for a new id or a `hand:` run started in the last hour; otherwise a fresh run.
       security:
         - bearer: []
       responses:
@@ -12256,6 +12295,21 @@ paths:
                 type: object
                 required: [ok, applied, bytes, skipped]
                 properties:
+                  undo:
+                    type: object
+                    description: >-
+                      With `undoable` and something changed: the run it is kept under. POST
+                      /api/admin/repair/runs/{runId}/undo puts it back.
+                    properties:
+                      runId:
+                        type: string
+                        format: uuid
+                      done:
+                        type: integer
+                      undone:
+                        type: integer
+                      total:
+                        type: integer
                   ok:
                     type: boolean
                   applied:
@@ -12353,13 +12407,32 @@ paths:
         moves to the copy that stays (completed when either was), notes and reading history follow it, and its file is
         deleted when it is in the download directory and set aside anywhere else (it stays on disk and the scan skips
         it). A copy somebody has a bookmark in is kept (`left.bookmarked`), and so is a pair whose folder cannot be
-        reached (`left.unreachable`). Acts on the series' pairs as they are when it runs; no body.
+        reached (`left.unreachable`). Acts on the series' pairs as they are when it runs. Since 2026-12-14 an optional body `{undoable, group}` journals it for undo (lib/handUndo.ts): the copies it takes off the list are set aside and put back by Undo.
       parameters:
         - name: id
           in: path
           required: true
           schema:
             type: string
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                undoable:
+                  type: boolean
+                  description: >-
+                    Since 2026-12-14 (Health's cards send it): the change is journaled for undo (lib/handUndo.ts) -- its
+                    files set aside in the download folder's .uchiyomi-undo/ for 14 days rather than deleted -- under a run
+                    of kind `hand:<action>` that Recent repairs lists; the answer carries `undo`.
+                group:
+                  type: string
+                  format: uuid
+                  description: >-
+                    With `undoable`: one id for a card's several calls (Merge all, Fix all), so they are one run and one
+                    Undo. Used only for a new id or a `hand:` run started in the last hour; otherwise a fresh run.
       security:
         - bearer: []
       responses:
@@ -12371,6 +12444,21 @@ paths:
                 type: object
                 required: [ok, removed, deleted, bytes, setAside, left]
                 properties:
+                  undo:
+                    type: object
+                    description: >-
+                      With `undoable` and something changed: the run it is kept under. POST
+                      /api/admin/repair/runs/{runId}/undo puts it back.
+                    properties:
+                      runId:
+                        type: string
+                        format: uuid
+                      done:
+                        type: integer
+                      undone:
+                        type: integer
+                      total:
+                        type: integer
                   ok:
                     type: boolean
                   removed:

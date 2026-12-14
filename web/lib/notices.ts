@@ -38,6 +38,12 @@ export interface NoticeOpts {
    * a list. Following it dismisses the notice.
    */
   link?: { href: string; label: string };
+  /**
+   * 2026-12-14: something to do from here, as a squared key after the words -- "Merged" with Undo, after a merge pressed on
+   * Health (components/UndoRun.tsx useUndoNotice). Pressing it dismisses the notice; what it does says itself in a notice
+   * of its own.
+   */
+  action?: { label: string; run: () => void };
   /** Plain diagnostic text opened separately, so scrolling and selection never drag a notice away. */
   details?: string;
 }
@@ -53,6 +59,8 @@ export interface Notice {
   key?: string;
   /** Where its key goes (NoticeOpts.link). */
   link?: { href: string; label: string };
+  /** What its action key does (NoticeOpts.action). */
+  action?: { label: string; run: () => void };
   details?: string;
   /** Moved by a merge or a replacement: restarts the card's clock and its hairline. */
   bump: number;

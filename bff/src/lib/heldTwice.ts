@@ -26,6 +26,8 @@ import type { FastifyRequest } from 'fastify';
 import { posix } from 'path';
 import { isOwnFile } from './chapterFile';
 import { q } from './db';
+import { record as journalChange, type JournalCtx } from './repairJournal';
+import { say } from './said';
 import { DL_ROOT } from './library';
 import { visibleToAll } from './visibility';
 import { isRange } from './chapterRanges';
@@ -107,6 +109,18 @@ export async function heldTwicePairs(seriesId: string): Promise<CopyPair[]> {
 }
 
 /** Keep one of each: every chapter the series holds twice, kept once. The caller holds the series' folder. */
-export async function keepOneOfEach(seriesId: string, o: { userId: string | null; req?: FastifyRequest }): Promise<ExtraCopiesResult> {
-  return removeExtraCopies(seriesId, await heldTwicePairs(seriesId), { userId: o.userId, via: 'held-twice', req: o.req });
+export async function keepOneOfEach(
+  seriesId: string, o: { userId: string | null; req?: FastifyRequest; undoable?: JournalCtx | null },
+): Promise<ExtraCopiesResult> {
+  const r = await removeExtraCopies(seriesId, await heldTwicePairs(seriesId), { userId: o.userId, via: 'held-twice', req: o.req, undoable: o.undoable });
+  // 2026-12-14: pressed on Health, it can be undone (lib/handUndo.ts): the copies it took off the list are journaled, their
+  // files set aside in .uchiyomi-undo/ (removeExtraCopies), and libraryAdmin.ts undoKeepOnce puts them back.
+  if (o.undoable && r.undo?.length) {
+    const title = (await q<{ title: string }>('SELECT title FROM lib_series WHERE id = $1', [seriesId]).catch(() => []))[0]?.title ?? '';
+    await journalChange(o.undoable, 'keep_once', { seriesId, title, copies: r.undo }, {
+      seriesIds: [seriesId],
+      said: say('journal.keepOnce', { title, n: r.undo.length, seriesIds: [seriesId] }),
+    });
+  }
+  return r;
 }

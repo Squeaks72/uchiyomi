@@ -21,6 +21,10 @@
  *               chapters, favourites, ratings, collections, subscriptions, trackers, marks and history moved back, the
  *               chapter copies the merge kept once put back from .uchiyomi-undo/.
  *   renumber    a series renumbered (numbering.ts): its files renamed back and its rows restored (revertRenumber).
+ *   keep_once   Keep one of each pressed on Health (heldTwice.ts): the copies it took off the list back, their files from
+ *               .uchiyomi-undo/ (libraryAdmin.ts undoKeepOnce).
+ *   A merge, a delete or a Keep one of each pressed on ONE Health card is journaled too (2026-12-14, lib/handUndo.ts),
+ *   under a small run of its own (repair_runs kind `hand:<action>`), so Recent repairs lists it with its Undo.
  *   What is NOT journaled, and why: chapters fetched, failures reset, short chapters re-downloaded, names, reading
  *   directions, Tests, cleared cooldowns and solver resets -- each only adds or repairs, and "undoing" a download would be
  *   deleting a chapter someone may already be reading. An extension a run installed and removed again leaves nothing.
@@ -42,8 +46,8 @@ import { containedPath } from './fsGuard';
 import { saidOf, type Part, type Said } from './said';
 import { targetKey, type ProposalTargets } from './repairProposals';
 
-export type JournalKind = 'switch' | 'source_off' | 'link' | 'install' | 'delete' | 'merge' | 'renumber';
-export const JOURNAL_KINDS: readonly JournalKind[] = ['switch', 'source_off', 'link', 'install', 'delete', 'merge', 'renumber'];
+export type JournalKind = 'switch' | 'source_off' | 'link' | 'install' | 'delete' | 'merge' | 'renumber' | 'keep_once';
+export const JOURNAL_KINDS: readonly JournalKind[] = ['switch', 'source_off', 'link', 'install', 'delete', 'merge', 'renumber', 'keep_once'];
 export type JournalState = 'done' | 'undone' | 'failed' | 'expired';
 
 /** Who a change is journaled under: the run that made it, and the proposal an admin approved (null: the run itself). */
@@ -248,6 +252,10 @@ export async function undoEntry(row: JournalRow, userId: string | null): Promise
     case 'renumber': {
       const { revertRenumber } = await import('./numbering.js');
       return revertRenumber(u);
+    }
+    case 'keep_once': {
+      const { undoKeepOnce } = await import('./libraryAdmin.js');
+      return undoKeepOnce(u, userId);
     }
     default: return { why: 'unknown_kind' };
   }

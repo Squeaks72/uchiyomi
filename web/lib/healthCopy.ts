@@ -224,12 +224,12 @@ export const ACTION_COPY: Readonly<Record<string, ActionCopy>> = {
   // stays, as a merge keeps one.
   keep_one: {
     label: () => tr('Keep one of each'),
-    what: () => tr('Keeps one file of each chapter this series holds twice: the first one saved, unless it is incomplete. The other is deleted from the download folder, or set aside where Uchiyomi may not delete; reading progress moves to the copy that stays, and a bookmarked copy is kept.'),
+    what: () => tr('Keeps one file of each chapter this series holds twice: the first one saved, unless it is incomplete. The other is deleted from the download folder, or set aside where Uchiyomi may not delete; reading progress moves to the copy that stays, and a bookmarked copy is kept. It can be undone for two weeks.'),
     eta: moment,
   },
   merge: {
     label: () => tr('Merge'),
-    what: () => tr('Makes the two copies one series. Progress, bookmarks, ratings and tracker links move to the kept copy; it cannot be undone.'),
+    what: () => tr('Makes the two copies one series. Progress, bookmarks, ratings and tracker links move to the kept copy. It can be undone for two weeks.'),
     eta: moment,
   },
   // v0.52.0 (#72): the same work in two languages -- linked as editions, each keeping its own chapters and progress.
@@ -355,7 +355,7 @@ export const ACTION_COPY: Readonly<Record<string, ActionCopy>> = {
   // v0.50.0, The same chapter saved twice: every row's later files, each through its row's own Delete chapters.
   delete_all: {
     label: () => tr('Delete the later copies'),
-    what: () => tr('Deletes the files every row on this card names, the copies that arrived later, as Delete chapters does: a bookmarked chapter is skipped and everyone keeps their reading history. You see the list first; there is no undo.'),
+    what: () => tr('Deletes the files every row on this card names, the copies that arrived later, as Delete chapters does: a bookmarked chapter is skipped and everyone keeps their reading history. You see the list first; it can be undone for two weeks.'),
     eta: moment,
   },
   // The same chapter saved twice: every row's Keep one of each, row by row.
@@ -366,7 +366,7 @@ export const ACTION_COPY: Readonly<Record<string, ActionCopy>> = {
   },
   merge_all: {
     label: () => tr('Merge all'),
-    what: () => tr('Merges every pair on this card, keeping the suggested copy of each. You see the list before anything happens; it cannot be undone.'),
+    what: () => tr('Merges every pair on this card, keeping the suggested copy of each. You see the list before anything happens; it can be undone for two weeks.'),
     eta: moment,
   },
   scan: {
@@ -519,6 +519,11 @@ export function kindLabel(kind: string, target?: RunTarget | null): string {
     : kind === 'retry' ? tr(KIND_KEYS[3])
     // v0.55.0: Health's Fix everything, kept with the repair's runs -- its name, never its key's "Fix everything".
     : kind === 'autofix' ? tr('Fixing everything')
+    // 2026-12-14 (bff lib/handUndo.ts): a Merge, Delete chapters or Keep one of each pressed on a Health card, kept so it
+    // can be undone.
+    : kind === 'hand:merge' ? tr('Merged on Health')
+    : kind === 'hand:delete' ? tr('Deleted on Health')
+    : kind === 'hand:keep_once' ? tr('Kept one of each on Health')
     : ONE_STEP[kind] ? ONE_STEP[kind]()
     : (/^steps:([a-z+]+)/.exec(kind)?.[1] ?? '').split('+')
       .sort((a, b) => REPAIR_STEP_KEYS.indexOf(a as any) - REPAIR_STEP_KEYS.indexOf(b as any))

@@ -262,9 +262,10 @@ export async function runDigest(now = Date.now()): Promise<RunDigest> {
              WHERE finished_at IS NOT NULL ORDER BY finished_at DESC LIMIT 5`).catch(() => [] as Row[]),
     q<Row>(`SELECT id, finished_at, ms, origin, result FROM repair_runs
              WHERE kind = 'full' AND finished_at IS NOT NULL AND status <> 'interrupted' ORDER BY finished_at DESC LIMIT 1`).catch(() => [] as Row[]),
-    // Not a Fix everything run (v0.55.0): the Tasks row's "Latest one-off fix" is a repair's.
+    // Not a Fix everything run (v0.55.0): the Tasks row's "Latest one-off fix" is a repair's -- nor an action pressed on a
+    // Health card (2026-12-14, lib/handUndo.ts), which is no repair either.
     q<Row>(`SELECT id, kind, target, finished_at, status, result FROM repair_runs
-             WHERE kind <> 'full' AND kind <> 'autofix' AND finished_at IS NOT NULL ORDER BY finished_at DESC LIMIT 1`).catch(() => [] as Row[]),
+             WHERE kind <> 'full' AND kind <> 'autofix' AND kind NOT LIKE 'hand:%' AND finished_at IS NOT NULL ORDER BY finished_at DESC LIMIT 1`).catch(() => [] as Row[]),
     q<{ kind: string; ms: number; step_ms: RepairRunRecord['stepMs']; target: RunTarget | null }>(
       `SELECT kind, ms, step_ms, target FROM (
          SELECT kind, ms, step_ms, target, row_number() OVER (PARTITION BY kind ORDER BY finished_at DESC) AS rn

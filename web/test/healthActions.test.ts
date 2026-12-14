@@ -361,18 +361,19 @@ test('a delete that deleted nothing leads with the bookmark, not with a green co
   const src = code(read(KEYS));
   const fn = src.slice(src.indexOf('const doDelete'), src.indexOf('const doMerge'));
   assert.match(fn, /\/api\/admin\/series\/\$\{encodeURIComponent\(item\.seriesId \|\| ''\)\}\/chapters\/delete/, 'delete does not use the existing chapter-delete route');
-  assert.match(fn, /json: \{ bookIds \}/, 'delete does not send the item\'s book ids');
+  // 2026-12-14 (bff lib/handUndo.ts): and undoable -- its files set aside for two weeks, its notice with Undo.
+  assert.match(fn, /json: \{ bookIds, undoable: true \}/, 'delete does not send the item\'s book ids, undoable');
   // Counted in pairs since v0.52.0 (lib/counted.ts): "1 skipped" agrees in the languages that inflect it.
   const bookmarked = fn.indexOf('skippedBookmarkedText(bookmarked)');
   const notOwned = fn.indexOf('skippedNotOursText(notOwned)');
   assert.ok(bookmarked > 0 && notOwned > bookmarked, 'the bookmark line is not the first skip reason');
   assert.match(fn, /if \(res\.applied === 0 && lines\.length\) return \{ text: lines\.map\(\(l\) => l\.text\)\.join\(' · '\), ok: false \};/, 'a delete that applied nothing is reported as a success');
-  assert.match(fn, /toast\(deletedText\(res\.applied\), 'success'\)/, 'a successful delete does not say how many went');
+  assert.match(fn, /undoNotice\(deletedText\(res\.applied\), handUndoOf\(res\)\)/, 'a successful delete does not say how many went, with Undo');
   // The confirmation is not optional: this is the one key on the page that destroys bytes.
   const dialog = src.slice(src.indexOf("asking === 'delete'"), src.indexOf("asking === 'disable'"));
   assert.match(dialog, /<ConfirmDialog/, 'Delete chapters has no confirmation');
   assert.match(dialog, /danger/, 'the delete confirmation is not marked destructive');
-  assert.match(dialog, /tr\('A chapter somebody has bookmarked is skipped, and so is anything in a library you built by hand\. There is no undo and no recycle bin\.'\)/, 'the delete dialog does not say what it spares, or that there is no undo');
+  assert.match(dialog, /tr\('A chapter somebody has bookmarked is skipped, and so is anything in a library you built by hand\. The files are kept aside for two weeks: Undo is offered right after, and in Recent repairs\.'\)/, 'the delete dialog does not say what it spares, or how to undo it');
 });
 
 test('Merge all lists every pair, marks the copy that survives, and says the merge is one-way', () => {
@@ -386,7 +387,8 @@ test('Merge all lists every pair, marks the copy that survives, and says the mer
   assert.match(block, /const pairs = check\.id === 'duplicates' \? findings\.filter\(\(it\) => \(it\.seriesIds \|\| \[\]\)\.length === 2 && !!it\.actions\?\.includes\('merge'\)\) : \[\];/, 'Merge all offers itself on checks that are not duplicates, on half a pair, or on a pair in two languages');
   assert.match(block, /onRun: \(\) => setAsking\(true\)/, 'Merge all has no confirmation');
   const dialog = block.slice(block.indexOf('{asking && ('));
-  assert.match(dialog, /tr\('This cannot be undone\. Progress, bookmarks, ratings and tracker links move to the kept copy\.'\)/, 'the one-way sentence is gone');
+  // 2026-12-14 (bff lib/handUndo.ts): no longer one-way -- the sentence says what moves and how to undo it.
+  assert.match(dialog, /tr\('Progress, bookmarks, ratings and tracker links move to the kept copy\. Undo is offered right after, and in Recent repairs for two weeks\.'\)/, 'the sentence on what moves, and on Undo, is gone');
   assert.match(dialog, /\{pairs\.map\(\(p, i\) => \(/, 'the dialog does not list the pairs it is about to merge');
   assert.match(dialog, /j === keptIndex\(p\)[\s\S]*tr\('kept'\)/, 'the surviving copy is not marked');
   assert.match(block, /const keep = ids\[keptIndex\(p\)\];/, 'Merge all ignores the survivor the server suggested');
@@ -411,7 +413,7 @@ test('Keep one of each everywhere runs each row\'s own Keep one of each, one at 
   assert.match(block, /'data-health-keep-all': check\.id/, 'the row is not tagged for the walk-through');
   assert.match(block, /onRun: \(\) => setAskingKeep\(true\)/, 'Keep one of each everywhere runs without a confirmation');
   const fn = block.slice(block.indexOf('const keepOneEverywhere'), block.indexOf('const mergeAll'));
-  assert.match(fn, /for \(const it of held\) \{[\s\S]*await api<KeepOnceAnswer>\(`\/api\/admin\/series\/\$\{encodeURIComponent\(it\.seriesId!\)\}\/chapters\/keep-once`, \{ method: 'POST' \}\)/,
+  assert.match(fn, /for \(const it of held\) \{[\s\S]*await api<KeepOnceAnswer>\(`\/api\/admin\/series\/\$\{encodeURIComponent\(it\.seriesId!\)\}\/chapters\/keep-once`, \{ method: 'POST', json: \{ undoable: true, group \} \}\)/,
     "does not run each row's own Keep one of each, one at a time");
   assert.doesNotMatch(fn, /chapters\/delete/, 'goes through Delete chapters');
   const dialog = block.slice(block.indexOf('{askingKeep && ('));
@@ -432,7 +434,7 @@ test('v0.50.0: Fix all on "The same chapter saved twice" deletes each row\'s lat
   assert.match(src, /check\.id === 'saved-twice' \? check\.items\.filter\(\(it\) => !it\.ignored && !!it\.seriesId && \(it\.bookIds\?\.length \?\? 0\) > 0 && !!it\.actions\?\.includes\('delete'\)\) : \[\]/,
     'Fix all reaches rows of another check, an ignored row, or a row that offers Keep one of each');
   const fn = block.slice(block.indexOf('const deleteAll'), block.indexOf('const mergeAll'));
-  assert.match(fn, /\/api\/admin\/series\/\$\{encodeURIComponent\(it\.seriesId!\)\}\/chapters\/delete`, \{ method: 'POST', json: \{ bookIds: it\.bookIds \} \}/,
+  assert.match(fn, /\/api\/admin\/series\/\$\{encodeURIComponent\(it\.seriesId!\)\}\/chapters\/delete`, \{ method: 'POST', json: \{ bookIds: it\.bookIds, undoable: true, group \} \}/,
     'does not send each row\'s later files through the existing route');
   assert.match(fn, /for \(const it of later\) \{[\s\S]*await api</, 'the rows are not deleted one at a time');
   const dialog = block.slice(block.indexOf('{askingPurge && ('));
@@ -531,7 +533,7 @@ test('v0.57.0: a merge\'s line names the extra copies it removed and the chapter
   assert.equal(mergeExtras(0, 1), ' · 1 chapter kept twice: bookmarked in the other copy');
   assert.equal(mergeExtras(3, 2), ' · 3 duplicate copies removed · 2 chapters kept twice: bookmarked in the other copy');
   const src = code(read(KEYS));
-  assert.match(src, /type MergeAnswer = \{ moved: number; duplicates\?: number; keptBoth\?: number \};/, 'the merge\'s answer is not read for what it removed');
+  assert.match(src, /type MergeAnswer = \{ moved: number; duplicates\?: number; keptBoth\?: number; undo\?: HandUndo \};/, 'the merge\'s answer is not read for what it removed');
   const one = src.slice(src.indexOf('const doMerge'), src.indexOf('const doLink'));
   assert.match(one, /const r = await api<MergeAnswer>\(/);
   assert.match(one, /const text = \(r\.moved === 1 \? tr\('Merged — one chapter moved'\) : tr\('Merged — \{n\} chapters moved', \{ n: r\.moved \}\)\)\s*\+ mergeExtras\(r\.duplicates, r\.keptBoth\);/,

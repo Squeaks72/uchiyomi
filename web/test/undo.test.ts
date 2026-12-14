@@ -52,7 +52,7 @@ test('a switch proposal reads as a sentence, and an approved one that was undone
 
 test('Undo this run is offered where a run is shown: Last night, Recent repairs, and the end of a Fix everything', () => {
   assert.match(read('components/HealthTriage.tsx'), /<UndoRunButton runId=\{fix\.id\} undo=\{fix\.undo\} \/>/);
-  assert.match(read('components/RepairLive.tsx'), /<UndoRunButton runId=\{r\.id\} undo=\{r\.undo\} \/>/);
+  assert.match(read('components/RepairLive.tsx'), /<UndoRunButton runId=\{r\.id\} undo=\{r\.undo\}( hand=\{hand\})? \/>/);
   assert.match(read('components/FixEverythingDialog.tsx'), /<UndoRunButton runId=\{run\.id\} undo=\{run\.undo\} \/>/);
   assert.match(read('components/HealthProposals.tsx'), /<UndoProposalButton id=\{p\.id\}/, 'and an approved proposal has its own Undo');
 });

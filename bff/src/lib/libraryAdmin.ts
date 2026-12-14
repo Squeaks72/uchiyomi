@@ -494,7 +494,6 @@ async function mergeSnapshot(qq: <T = any>(text: string, params?: any[]) => Prom
  * stays on the survivor too, and the absorbed series' cover art is drawn again by the next scan.
  */
 export async function unmergeSeries(u: MergeUndo, userId: string | null): Promise<UndoOutcome> {
-  const { putBack } = await import('./repairJournal.js');
   const out = await tx(async (qq) => {
     const rows = await qq<{ id: string; merged_into: string | null; deleted_at: Date | null }>(
       'SELECT id, merged_into, deleted_at FROM lib_series WHERE id = ANY($1::text[]) ORDER BY id FOR UPDATE', [[u.from, u.into]]);
@@ -504,21 +503,7 @@ export async function unmergeSeries(u: MergeUndo, userId: string | null): Promis
     if (from.merged_into !== u.into) return { why: 'moved' } as const;
     // The copies kept once come back first, as rows of the survivor (where they were); the move below takes the absorbed
     // series' own back with its other chapters.
-    // Every column the row had, `root` named first (libBooksRoot.test.ts: no lib_books insert takes its root by default).
-    const cols = u.copies?.length
-      ? (await qq<{ c: string }>(`SELECT column_name AS c FROM information_schema.columns
-                                  WHERE table_schema = current_schema() AND table_name = 'lib_books' AND is_generated = 'NEVER' AND column_name <> 'root'
-                                  ORDER BY ordinal_position`)).map((r) => `"${r.c}"`)
-      : [];
-    for (const c of u.copies ?? []) {
-      await qq(`INSERT INTO lib_books (root, ${cols.join(', ')})
-                SELECT r.root, ${cols.map((x) => `r.${x}`).join(', ')} FROM jsonb_populate_record(NULL::lib_books, $1::jsonb) r
-                ON CONFLICT DO NOTHING`, [JSON.stringify(c.row)]);
-      for (const p of c.progress ?? []) {
-        await qq(`INSERT INTO read_progress SELECT * FROM jsonb_populate_record(NULL::read_progress, $1::jsonb) ON CONFLICT DO NOTHING`, [JSON.stringify(p)]);
-      }
-      if (c.override) await qq(`INSERT INTO book_overrides SELECT * FROM jsonb_populate_record(NULL::book_overrides, $1::jsonb) ON CONFLICT DO NOTHING`, [JSON.stringify(c.override)]);
-    }
+    await restoreCopyRows(qq, u.copies);
     await qq('UPDATE lib_books SET series_id = $1 WHERE id = ANY($2::text[]) AND series_id = $3', [u.from, u.movedIds, u.into]);
     for (const t of MERGE_BOOK_TABLES) {
       await qq(`UPDATE ${t} SET series_id = $1 WHERE book_id = ANY($2::text[]) AND series_id = $3`, [u.from, u.movedIds, u.into]);
@@ -556,17 +541,87 @@ export async function unmergeSeries(u: MergeUndo, userId: string | null): Promis
   if ('why' in out) return out;
   // The set-aside files, after the commit (filesystem work never holds a transaction): one that cannot go back leaves its
   // row as a chapter whose file is missing -- fetchable again -- never a row claiming a file that is not there.
-  let filesBack = 0;
-  for (const c of u.copies ?? []) {
-    if (!c.aside) continue;
-    const r = await putBack(c.aside, c.file).catch(() => 'gone' as const);
-    if (r === 'ok') filesBack++;
-    else await tombstoneBooks([String(c.row.id)], 'missing').catch(() => {});
-  }
+  const filesBack = await putCopyFilesBack(u.copies);
   await logAudit('series.unmerge', {
     userId, detail: { from: u.from, fromTitle: u.fromTitle, into: u.into, intoTitle: u.intoTitle, moved: u.movedIds.length, copies: (u.copies ?? []).length, filesBack },
   }).catch(() => {});
   return { ok: true, detail: { moved: u.movedIds.length, copies: (u.copies ?? []).length } };
+}
+
+/** A chapter copy taken off the list once (lib/extraCopies.ts `undo`): its row, its progress, its override, its file. */
+export type RemovedCopy = MergeUndo['copies'][number];
+
+/**
+ * The rows of copies kept once, back as they were -- a merge's undo and Keep one of each's. Every column the row had,
+ * `root` named first (libBooksRoot.test.ts: no lib_books insert takes its root by default). A row whose id is taken again
+ * is left. Inside the caller's transaction.
+ */
+async function restoreCopyRows(qq: <T = any>(text: string, params?: any[]) => Promise<T[]>, copies: readonly RemovedCopy[] | null | undefined): Promise<void> {
+  if (!copies?.length) return;
+  const cols = (await qq<{ c: string }>(`SELECT column_name AS c FROM information_schema.columns
+                              WHERE table_schema = current_schema() AND table_name = 'lib_books' AND is_generated = 'NEVER' AND column_name <> 'root'
+                              ORDER BY ordinal_position`)).map((r) => `"${r.c}"`);
+  for (const c of copies) {
+    await qq(`INSERT INTO lib_books (root, ${cols.join(', ')})
+              SELECT r.root, ${cols.map((x) => `r.${x}`).join(', ')} FROM jsonb_populate_record(NULL::lib_books, $1::jsonb) r
+              ON CONFLICT DO NOTHING`, [JSON.stringify(c.row)]);
+    for (const p of c.progress ?? []) {
+      await qq(`INSERT INTO read_progress SELECT * FROM jsonb_populate_record(NULL::read_progress, $1::jsonb) ON CONFLICT DO NOTHING`, [JSON.stringify(p)]);
+    }
+    if (c.override) await qq(`INSERT INTO book_overrides SELECT * FROM jsonb_populate_record(NULL::book_overrides, $1::jsonb) ON CONFLICT DO NOTHING`, [JSON.stringify(c.override)]);
+    // A copy outside the download folder stayed where it was, set aside (lib/setAside.ts): listed again, it is not.
+    if (!c.aside && typeof c.row.root === 'string') {
+      await qq('DELETE FROM set_aside_files WHERE root = $1 AND file = $2', [c.row.root, c.file]);
+    }
+  }
+}
+
+/**
+ * The set-aside files of copies kept once, back in place -- after the commit (filesystem work never holds a transaction):
+ * one that cannot go back leaves its row as a chapter whose file is missing -- fetchable again -- never a row claiming a
+ * file that is not there. How many went back.
+ */
+async function putCopyFilesBack(copies: readonly RemovedCopy[] | null | undefined): Promise<number> {
+  const { putBack } = await import('./repairJournal.js');
+  let back = 0;
+  for (const c of copies ?? []) {
+    if (!c.aside) continue;
+    const r = await putBack(c.aside, c.file).catch(() => 'gone' as const);
+    if (r === 'ok') back++;
+    else await tombstoneBooks([String(c.row.id)], 'missing').catch(() => {});
+  }
+  return back;
+}
+
+/** What Keep one of each journals when it is undoable (lib/heldTwice.ts): the copies it took off the list. */
+export interface KeepOnceUndo { seriesId: string; title?: string | null; copies: RemovedCopy[] }
+
+/**
+ * Undo a Keep one of each pressed on Health (2026-12-14): the copies it took off the list come back as the series' rows,
+ * their files from .uchiyomi-undo/. Progress it moved onto the copy that stayed stays there too (as a merge's undo leaves
+ * it). Refused when the series is gone or merged away since.
+ */
+export async function undoKeepOnce(u: KeepOnceUndo, userId: string | null): Promise<UndoOutcome> {
+  const out = await tx(async (qq) => {
+    const [s] = await qq<{ merged_into: string | null; deleted_at: Date | null }>(
+      'SELECT merged_into, deleted_at FROM lib_series WHERE id = $1 FOR UPDATE', [u.seriesId]);
+    if (!s || s.deleted_at || s.merged_into) return { why: 'gone' } as const;
+    await restoreCopyRows(qq, u.copies);
+    await qq(
+      `UPDATE lib_series s SET books_count = c.n, latest_mtime = COALESCE(c.mt, 0)
+         FROM (SELECT count(*) n, max(mtime) mt FROM lib_books WHERE series_id = $1) c WHERE s.id = $1`, [u.seriesId]);
+    await qq(
+      `UPDATE lib_series SET cover_book_id = (
+         SELECT id FROM lib_books WHERE series_id = $1 ORDER BY (pruned_at IS NOT NULL), number ASC, file ASC LIMIT 1
+       ) WHERE id = $1`, [u.seriesId]);
+    return { ok: true } as const;
+  });
+  if ('why' in out) return out;
+  const filesBack = await putCopyFilesBack(u.copies);
+  await logAudit('series.extra_copies_undo', {
+    userId, detail: { id: u.seriesId, title: u.title ?? null, copies: (u.copies ?? []).length, filesBack },
+  }).catch(() => {});
+  return { ok: true, detail: { copies: (u.copies ?? []).length, filesBack } };
 }
 
 /** What deleteChapterFiles answers: what it did, what it passed over and why, or the folder refusing writes. */
@@ -842,6 +897,9 @@ const SERIES_KEYED_TABLES = [
   // volumes already announced and the accounts waiting for whole volumes.
   'series_borrowed_names', 'series_chapter_endorse', 'series_subscriptions', 'chapter_watch',
   'user_series_source', 'series_official', 'series_volumes', 'volume_announced', 'volume_watch',
+  // 2026-12-14 (forgetSeries.int.test.ts's schema probe): a western comic's run (lib/comicsSchema.ts) -- its issues first,
+  // which hang off comic_series, then the run itself. Both cascade from lib_series; named for the counts.
+  'comic_issues', 'comic_series',
 ] as const;
 
 export interface ForgetRefusal {

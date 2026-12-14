@@ -456,7 +456,8 @@ test('Recent repairs lists a Fix everything run with its headline and its first 
   assert.equal(autofixOfRecord({ kind: 'full', status: 'done', result: { counted: 3 } }), null);
   assert.equal(autofixOfRecord({ kind: 'autofix', status: 'done', result: null }), null);
   const live = code('components/RepairLive.tsx');
-  assert.match(live, /\{fix \? <AutofixLines r=\{r\} \/> : <p className="[^"]*">\{recordLine\(r\)\}<\/p>\}/, 'a Fix everything run reads as a repair');
+  // 2026-12-14: an action pressed on a Health card (bff lib/handUndo.ts) reads its own line, not a repair's either.
+  assert.match(live, /\{fix \? <AutofixLines r=\{r\} \/>\s*: <p className="[^"]*">\{hand \? handLine\(r\) : recordLine\(r\)\}<\/p>\}/, 'a Fix everything run reads as a repair');
   assert.match(live, /const first = doneLines\(run\.summary\)\.shown\.slice\(0, HISTORY_DONE\);/);
   // The integration's answer to W's question 2: the history sends each run's summary, so no row asks for its run (twenty
   // rows were twenty requests). Reintroduce the read by id: "Recent repairs asks for nothing per row" fails.

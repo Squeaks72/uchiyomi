@@ -796,6 +796,15 @@ run, 404. An undone change is not done or proposed again for 30 days. Fix everyt
 /api/admin/health/autofix`, `GET /api/admin/tasks/repair/runs`) carry `undo {done, undone, total}`, and an applied
 proposal `undo {done, undone}`.
 
+**Undo for what is pressed on one Health card** (since 2026-12-14, fork). `POST /api/admin/series/:id/merge`, `POST
+/api/admin/series/:id/chapters/delete` and `POST /api/admin/series/:id/chapters/keep-once` take `undoable: true` (Health
+sends it) and an optional `group` uuid (a card's Merge all / Fix all, so its calls are one run). Undoable, the change is
+journaled as a run's is (journal kinds `merge`, `delete`, and `keep_once` for Keep one of each), its files set aside in
+`.uchiyomi-undo/` for 14 days, under a repair_runs row of kind `hand:merge` / `hand:delete` / `hand:keep_once` (origin
+`manual`, `result {hand: {action, changes, series}}`), which `GET /api/admin/tasks/repair/runs` lists with its `undo`
+counts. The answer adds `undo {runId, done, undone, total}`; `POST /api/admin/repair/runs/:runId/undo` puts it back.
+Nothing journaled (everything skipped), no run and no `undo`. Without `undoable` the routes act as before.
+
 `GET /api/admin/health/summary` (since v0.48.0) is the cheap question the app's header asks: the last report
 boiled down to `{at, worst, count, headline, key, checks}`, answered from what the Health page or the server's
 own six-hourly run stored, never by running the checks. `key` changes only when *which* checks found something

@@ -56,6 +56,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     setItems((s) => pushNotice(s, {
       id, msg, type, busy: !!opts.busy, duration: opts.duration ?? noticeDuration(msg, type), key: opts.key,
       ...(opts.link ? { link: opts.link } : {}),
+      ...(opts.action ? { action: opts.action } : {}),
       ...(opts.details ? { details: redactDiagnostic(opts.details) } : {}),
     }));
     // An error interrupts; the rest wait for a pause in what the screen reader is saying.
@@ -203,6 +204,12 @@ function NoticeCard({ n, place, reduced, still, onDismiss, onDetails }: {
           {/* v0.61.0: where to go from here (NoticeOpts.link), a key like every action; following it is done with the notice. */}
           {n.link && (
             <Link href={n.link.href} onClick={() => onDismiss(n.id)} className="btn-key mt-2" data-notice-link>{n.link.label}</Link>
+          )}
+          {/* 2026-12-14: an action from here (NoticeOpts.action), e.g. Undo after a merge pressed on Health. */}
+          {n.action && (
+            <button type="button" className="btn-key mt-2 me-2" data-notice-action
+              onPointerDown={(event) => event.stopPropagation()}
+              onClick={() => { const run = n.action!.run; onDismiss(n.id); run(); }}>{n.action.label}</button>
           )}
           {n.details && <button type="button" className="btn-key mt-2" data-notice-details
             onPointerDown={(event) => event.stopPropagation()} onClick={() => onDetails(n)}>{tr('Details')}</button>}

@@ -27,6 +27,7 @@ import { HISTORY_DONE, autofixHeadline, autofixOfRecord, doneLines } from '@/lib
 import type { RepairLiveRun, RepairRunRecord, RunStatus, RunTarget } from '@/lib/repairRun';
 import { TONE_TEXT, type Tone } from '@/lib/status';
 import { UndoRunButton } from '@/components/UndoRun';
+import { handLine, isHandKind } from '@/lib/undo';
 
 /** What the running run is doing, as one line: "Step 2 of 4 · Filling gaps · Searching other sources". */
 function runStep(run: RepairLiveRun): string {
@@ -107,7 +108,10 @@ function AutofixLines({ r }: { r: RepairRunRecord }) {
 /** One kept run as a line of the history. */
 function HistoryRow({ r }: { r: RepairRunRecord }) {
   const fix = r.kind === 'autofix';
-  const skips = fix ? [] : (r.result?.skips ?? []).slice(0, 3);
+  // 2026-12-14 (bff lib/handUndo.ts): a Merge, Delete chapters or Keep one of each pressed on a Health card, kept with
+  // the runs so it can be undone for two weeks; its line says what it did, not a repair's counts.
+  const hand = isHandKind(r.kind);
+  const skips = fix || hand ? [] : (r.result?.skips ?? []).slice(0, 3);
   return (
     <li data-repair-run={r.id} className="py-2.5">
       <div className="flex min-w-0 items-start gap-2">
@@ -119,9 +123,10 @@ function HistoryRow({ r }: { r: RepairRunRecord }) {
             {[whoLine(r), r.finishedAt ? relativeTime(new Date(r.finishedAt).toISOString()) : '',
               r.ms != null ? tr('took {d}', { d: durationText(r.ms) }) : ''].filter(Boolean).join(' · ')}
           </p>
-          {fix ? <AutofixLines r={r} /> : <p className="mt-0.5 break-words text-xs leading-relaxed text-fog-400">{recordLine(r)}</p>}
+          {fix ? <AutofixLines r={r} />
+            : <p className="mt-0.5 break-words text-xs leading-relaxed text-fog-400">{hand ? handLine(r) : recordLine(r)}</p>}
           {/* 2026-12-14: what the run changed, put back (components/UndoRun.tsx); nothing when it changed nothing it can undo. */}
-          {fix && r.status !== 'running' && <div className="mt-1.5"><UndoRunButton runId={r.id} undo={r.undo} /></div>}
+          {(fix || hand) && r.status !== 'running' && <div className="mt-1.5"><UndoRunButton runId={r.id} undo={r.undo} hand={hand} /></div>}
           {skips.map((k: any, i: number) => <p key={i} className="mt-0.5 text-xs text-amber-300/90">{skipLine(k)}</p>)}
         </div>
       </div>
