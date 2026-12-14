@@ -829,7 +829,7 @@ function NewMemberDefaults({ sso, provider, signup }: { sso?: boolean; provider:
       {!joinsOnTheirOwn({ registration: !!data.allow_registration, provider: provider || null, signup }) && (
         <p className="mt-1 text-xs leading-relaxed text-fog-400">
           {tr('Nobody can sign up right now: Open registration is off.')}{' '}
-          <Link href="/admin/?tab=server&section=registration" className="text-accent hover:underline" data-registration-link>{tr('Turn it on in Server settings')}{'\u00a0'}›</Link>
+          <Link href="/admin/?tab=server&section=registration" className="text-accent underline decoration-dotted underline-offset-2 hover:decoration-solid" data-registration-link>{tr('Turn it on in Server settings')}{'\u00a0'}›</Link>
         </p>
       )}
     </div>

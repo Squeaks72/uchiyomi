@@ -201,7 +201,7 @@ export function RepairTaskLines({ nextAt, latestOther, running }: { nextAt?: num
       {next && <p>{next}</p>}
       {latestOther && (
         <p className="break-words">
-          <Link href="/admin/?tab=Health#repairs" className="text-fog-400 underline-offset-2 hover:text-accent hover:underline">
+          <Link href="/admin/?tab=Health#repairs" className="text-fog-400 underline decoration-dotted underline-offset-2 hover:text-accent hover:decoration-solid">
             {tr('Latest one-off fix: {what}', { what: kindLabel(latestOther.kind, latestOther.target) })}
           </Link>
           {latestOther.finishedAt ? ` · ${relativeTime(new Date(latestOther.finishedAt).toISOString())}` : ''}
