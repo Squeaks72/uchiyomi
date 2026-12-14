@@ -20,7 +20,7 @@ export interface OneByOneQueue {
   targets: OneByOneTarget[];
 }
 export type ShortTitle = 'same' | 'name' | 'similar';
-export type ShortDoubt = 'title' | 'several' | 'chapters' | 'author' | 'generic' | 'long';
+export type ShortDoubt = 'title' | 'several' | 'chapters' | 'author' | 'generic' | 'long' | 'language';
 export interface OneByOneCandidate {
   sourceId: string;
   sourceName: string;
@@ -110,6 +110,7 @@ export function doubtLine(c: Pick<OneByOneCandidate, 'sure' | 'doubt' | 'match'>
     case 'author': return c.match === 'name' ? tr('Same name, author not confirmed') : tr('Different author');
     case 'generic': return tr('Same title, too common to be sure');
     case 'long': return tr('Same title');
+    case 'language': return tr('Same title on a source in every language: check its language');
   }
   return c.match === 'same' ? tr('Same title') : c.match === 'name' ? tr('Same name') : c.match === 'similar' ? tr('Similar title') : tr('Different title');
 }

@@ -21,7 +21,7 @@ import { altTitlesFor } from './altTitles';
 import { sourceAllowedFor, type ViewCtx } from './visibility';
 import { seriesOfMainSource, mainSourceCounts } from './findScope';
 import { healthAll } from './sourceHealth';
-import { languageFits } from './seriesLang';
+import { languageFits, sourceLanguage } from './seriesLang';
 import { candidateRank, shortTitle, shortVerdict, searchTerm, type ShortDoubt, type ShortTitle } from './shortMatch';
 import { MIN_HAVE } from './fill';
 
@@ -227,13 +227,16 @@ export async function candidatesOnSource(
       ? shortVerdict({ title: ours.title, altTitles: ours.altTitles, author: ours.author, numbers: ours.numbers },
         { title, author, numbers: nums, alike: alikeOf(m) })
       : { match: m, sure: false, doubt: 'chapters' as const };
+    // Rule 6 (lib/shortMatch.ts): a source in every language is never sure.
+    const sure = v.sure && sourceLanguage(src.id) !== 'any';
+    const doubt = v.sure && !sure ? 'language' as const : v.doubt;
     return {
       sourceId: src.id, sourceName: src.name, sourceSeriesId: r.sourceId, title,
       ...(series?.coverUrl || r.coverUrl ? { coverUrl: series?.coverUrl || r.coverUrl } : {}),
       ...(series?.url || r.url ? { url: series?.url || r.url } : {}),
       ...(author ? { author } : {}),
       chapters: nums ? nums.length : null, latest: nums?.length ? Math.max(...nums) : null,
-      match: v.match, sure: v.sure, ...(v.doubt ? { doubt: v.doubt } : {}),
+      match: v.match, sure, ...(doubt ? { doubt } : {}),
     };
   }));
   return { answered: true, results: hits.length, candidates };

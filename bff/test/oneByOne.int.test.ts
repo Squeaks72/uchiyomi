@@ -36,6 +36,8 @@ const CATALOGUE: Record<string, Array<{ title: string; author?: string; nums: nu
     { title: 'Longer Work Of Many Chapters Here', author: 'Writer', nums: [1, 2, 3, 4] },
     { title: '[LWB Circle] Damashiuchi | Foul Play (THE IDOLM@STER) [English]', author: 'LWB Circle', nums: [1] },
   ],
+  // Every language together: its one entry of a name may be another language's original.
+  'ob-all': [{ title: KATASE, author: 'Katase Minami', nums: [1] }],
 };
 
 function fake(id: string) {
@@ -45,7 +47,7 @@ function fake(id: string) {
   };
   const find = (sid: string) => CATALOGUE[id].find((c) => `${id}|${c.title}|${c.id ?? ''}` === sid);
   return {
-    id, name: `Name ${id}`, lang: 'en', preferredOrder: 1,
+    id, name: `Name ${id}`, lang: id === 'ob-all' ? 'all' : 'en', preferredOrder: id === 'ob-all' ? 0 : 1,
     async search(term: string) {
       return hits(term).map((c) => ({ sourceId: `${id}|${c.title}|${c.id ?? ''}`, source: id, title: c.title, coverUrl: `https://${id}.example/${norm(c.title)}.jpg` }));
     },
@@ -173,4 +175,8 @@ test('One by one: the queue, and a series\' candidates judged, sure first', { sk
   const typed = (await app.inject({ method: 'GET', url: `/api/admin/series/${S('t')}/one-by-one?sources=ob-a&q=Love%20Panic`, headers: auth })).json();
   assert.deepEqual(typed.candidates.map((c: any) => c.title), ['Love Panic']);
   assert.equal((await app.inject({ method: 'GET', url: '/api/admin/series/s_nope/one-by-one?sources=ob-a', headers: auth })).statusCode, 404);
+  // A source in every language is never sure, whatever else lines up (rule 6).
+  await series('k', KATASE, [1], 'Katase Minami');
+  const katase = (await app.inject({ method: 'GET', url: `/api/admin/series/${S('k')}/one-by-one?sources=ob-all,ob-a`, headers: auth })).json();
+  assert.deepEqual(katase.candidates.map((c: any) => [c.sourceId, c.sure, c.doubt ?? null]), [['ob-a', true, null], ['ob-all', false, 'language']]);
 });

@@ -17,7 +17,9 @@
 //   4. the authors do not contradict each other when both sides name one, and a `name`-only match (tags stripped) needs
 //      them to agree outright: the bare name of a gallery is too often shared;
 //   5. a `same` match with no author on either side needs a distinctive title (SHORT_DISTINCT_KEY letters or digits):
-//      "Love Panic" on two sites is not proof of anything.
+//      "Love Panic" on two sites is not proof of anything;
+//   6. (lib/oneByOne.ts) its source is in one language: on a source in every language the one entry of that name may be
+//      the Japanese original of an English translation -- the same rule every automatic path keeps (`mixed: false`).
 // Anything else is shown to a person as a candidate, best first (the one-by-one wizard, web/components/OneByOne.tsx).
 import { normTitle } from './titleMatch';
 import { MIN_HAVE } from './fill';
@@ -30,7 +32,10 @@ export const SHORT_NAME_KEY = 6;
 /** How a candidate's title relates to the series': best first. */
 export type ShortTitle = 'same' | 'name' | 'similar';
 /** Why a candidate is not sure: the first rule it failed. */
-export type ShortDoubt = 'title' | 'several' | 'chapters' | 'author' | 'generic' | 'long';
+export type ShortDoubt = 'title' | 'several' | 'chapters' | 'author' | 'generic' | 'long'
+  // The candidate's source lists every language together (lib/oneByOne.ts sets it): the one entry of that name may be
+  // another language's -- a gallery site files the Japanese original and each translation under the same bare name.
+  | 'language';
 
 const BRACKETS = /\([^()]*\)|\[[^[\]]*\]|\{[^{}]*\}|【[^【】]*】|=[^=]*=/g;
 
@@ -68,14 +73,16 @@ export function shortTitle(theirs: string, ours: { title: string; altTitles?: re
   return main.length > 2 && t.length > 2 && (t.includes(main) || main.includes(t)) ? 'similar' : null;
 }
 
-const authorTokens = (a: string) => a.split(/\s*(?:,|;|&|\/|\band\b|\bx\b|×)\s*/i).map(normTitle).filter((x) => x.length >= 3);
+const authorTokens = (a: string) => a.split(/\s*(?:,|;|&|\/|\band\b|\bx\b|×)\s*/i).map(normTitle).filter((x) => x.length >= 2);
+/** One name inside the other counts only from four letters on: "yd" is a whole artist name, and inside "hydra". */
+const sameName = (p: string, q: string) => p === q || (Math.min(p.length, q.length) >= 4 && (p.includes(q) || q.includes(p)));
 
 /** Do two author lines name the same person? null when either says nothing. */
 export function authorsAgree(a?: string | null, b?: string | null): boolean | null {
   const x = authorTokens(a ?? '');
   const y = authorTokens(b ?? '');
   if (!x.length || !y.length) return null;
-  return x.some((p) => y.some((q) => p === q || p.includes(q) || q.includes(p)));
+  return x.some((p) => y.some((q) => sameName(p, q)));
 }
 
 export interface ShortOurs {

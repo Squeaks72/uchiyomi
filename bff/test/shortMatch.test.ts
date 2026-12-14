@@ -26,6 +26,9 @@ test('authors agree on a shared name, say nothing when either is missing', () =>
   assert.equal(authorsAgree('Katase Minami', 'katase minami, desudesu'), true);
   assert.equal(authorsAgree('Katase Minami', 'Someone Else'), false);
   assert.equal(authorsAgree(null, 'Someone'), null);
+  // A two-letter artist name is a name, matched whole: "yd" (HentaiFox's artist tag), never inside "Hydra".
+  assert.equal(authorsAgree('yd', 'yd'), true);
+  assert.equal(authorsAgree('yd', 'Hydra'), false);
 });
 
 const ours = { title: 'Katase Kachou wa Mazo doRei | Chief Katase, the Masochistic Slave', author: 'Katase Minami', numbers: [1] };

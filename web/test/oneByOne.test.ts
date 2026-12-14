@@ -46,6 +46,7 @@ test('chapter counts and the doubt words', () => {
   assert.equal(doubtLine(c({ doubt: 'several' })), 'Same title, but more than one on this source');
   assert.equal(doubtLine(c({ doubt: 'author', match: 'name' })), 'Same name, author not confirmed');
   assert.equal(doubtLine(c({ match: 'similar', doubt: 'title' })), 'Similar title');
+  assert.equal(doubtLine(c({ doubt: 'language' })), 'Same title on a source in every language: check its language');
 });
 
 test('a sure candidate is picked for you; otherwise nothing is', () => {
