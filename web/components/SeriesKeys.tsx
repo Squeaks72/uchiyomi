@@ -59,7 +59,9 @@ export function ActionIcon({ id, size = 16 }: { id: SeriesActionId; size?: numbe
  * width is the grid cell's, never `w-full`: the browser walks find the supply line as the visible
  * `button[aria-haspopup="dialog"].w-full`, and from lg up this row comes before it on the page.
  */
-const KEY = 'btn-key h-auto min-h-[3.75rem] min-w-0 flex-col gap-1 px-1 py-2 text-xs leading-tight';
+// px-0.5 and tight tracking (2026-12-14): four keys in the desktop column are 60 px each, and "Following" at 12 px is
+// 55 px wide -- with px-1 it broke mid-word ("Followin / g"). Tight it is 52 px, inside the 54 px left.
+const KEY = 'btn-key h-auto min-h-[3.75rem] min-w-0 flex-col gap-1 px-0.5 py-2 text-xs leading-tight tracking-tight';
 /** The same key in the phone's bar: the icon alone, its word for screen readers. */
 const SMALL = 'btn-key h-11 w-11 px-0';
 
