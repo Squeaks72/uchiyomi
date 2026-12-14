@@ -740,7 +740,8 @@ function CopyRow({ copy: c, fetching, onRead, onReadNewTab, items }: { copy: Cha
         onAuxClick={(e) => { if (e.button === 1 && !fetching) { e.preventDefault(); onReadNewTab(c); } }}
         aria-current={c.reading ? 'true' : undefined} disabled={!!fetching}
         title={c.held ? undefined : tr('Not on the server yet: download it and read')}
-        className={`flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-start text-xs transition-colors hover:bg-white/[0.05] disabled:cursor-wait pointer-coarse:py-2.5 ${c.reading ? 'bg-accent/[0.07]' : ''} ${c.held ? '' : 'opacity-70 hover:opacity-100'}`}>
+        // Wraps on a phone (2026-12-14): one line at 390 px cut every part to a stub -- "Weeb Ce… S… O..".
+        className={`flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-start text-xs transition-colors max-lg:flex-wrap max-lg:gap-y-0.5 hover:bg-white/[0.05] disabled:cursor-wait pointer-coarse:py-2.5 ${c.reading ? 'bg-accent/[0.07]' : ''} ${c.held ? '' : 'opacity-70 hover:opacity-100'}`}>
         <span aria-hidden className="shrink-0 text-fog-600">└</span>
         <span dir="auto" className={`min-w-0 truncate font-medium ${c.reading ? 'text-accent' : c.held ? 'text-fog-100' : 'text-fog-300'}`}>{c.sourceName ?? tr('This server')}</span>
         {c.endorsed && <span data-copy-endorsed className="shrink-0 rounded-[4px] border border-accent/50 px-1 text-xs font-semibold uppercase tracking-wide text-accent">{tr('Endorsed')}</span>}
@@ -751,7 +752,7 @@ function CopyRow({ copy: c, fetching, onRead, onReadNewTab, items }: { copy: Cha
         {c.title && <span dir="auto" data-copy-title className="min-w-0 truncate text-fog-300">{c.title}</span>}
         {c.group && (
           <span className="flex min-w-0 items-center gap-1 text-fog-400">
-            <span aria-hidden className="text-fog-600">·</span>
+            <span aria-hidden className="text-fog-600 max-lg:hidden">·</span>
             <IcUser aria-hidden width={11} height={11} className="shrink-0" />
             <span dir="auto" className="truncate">{c.group}</span>
           </span>
