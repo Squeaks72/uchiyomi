@@ -41,7 +41,7 @@ export function SourceTools({ query, onQuery, sort, onSort, defaultLabel, sorts 
           autoCapitalize="none"
           enterKeyHint="search"
           data-no-autofocus
-          className="w-full bg-transparent text-sm text-fog-50 outline-hidden placeholder:text-fog-500"
+          className="w-full bg-transparent text-sm text-fog-50 outline-hidden placeholder:text-fog-500 [&::-webkit-search-cancel-button]:appearance-none"
         />
         {query && (
           <button type="button" onClick={() => onQuery('')} className="text-fog-500" aria-label={tr('Clear')}>

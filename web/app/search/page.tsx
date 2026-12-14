@@ -120,7 +120,7 @@ function SearchInner() {
             onChange={(e) => setQ(e.target.value)}
             onBlur={() => remember(debounced)}
             placeholder={tr('Search your library…')}
-            className="w-full bg-transparent text-base text-fog-50 outline-hidden focus-visible:outline-accent focus-visible:outline-offset-0 placeholder:text-fog-400"
+            className="w-full bg-transparent text-base text-fog-50 outline-hidden focus-visible:outline-accent focus-visible:outline-offset-0 placeholder:text-fog-400 [&::-webkit-search-cancel-button]:appearance-none"
           />
           {q && (
             <button type="button" onClick={() => { setQ(''); inputRef.current?.focus(); }} aria-label={tr('Clear search')}
