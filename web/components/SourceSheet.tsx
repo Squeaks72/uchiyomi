@@ -90,7 +90,7 @@ export function SourceSheet({ target, overview, evidence, testMs, status, action
   hiddenLangs: string[];
   onClose: () => void;
   /** Replace this source: the panel closes this sheet and opens the Replace dialog. */
-  onReplace: (s: OverviewSource) => void;
+  onReplace: (s: OverviewSource, oneByOne?: boolean) => void;
   /** Add backup sources to its series, keeping it: the panel closes this sheet and opens that dialog. */
   onBackup: (s: OverviewSource) => void;
   /** The languages hidden in every extension: the panel closes this sheet and opens that one. */
@@ -262,6 +262,9 @@ export function SourceSheet({ target, overview, evidence, testMs, status, action
             <div className="mt-3 flex flex-wrap items-center gap-2" data-source-keys>
               {keys.includes('replace') && key('replace', tr('Replace'), () => onReplace(s), 'btn-key btn-key-primary')}
               {keys.includes('backup') && key('backup', tr('Add backups'), () => onBackup(s), 'btn-key', { 'data-source-backup': s.id })}
+              {/* 2026-12-14: a working source's series moved off it a series at a time (components/OneByOne.tsx); a source to
+                  replace reaches the same step from Replace's own dialog. */}
+              {keys.includes('move') && key('move', tr('Move series'), () => onReplace(s, true), 'btn-key', { 'data-source-move': s.id })}
               {keys.includes('test') && key('test', busy === 'test' ? testClock(now - testFrom, testMs) : tr('Test'), test, 'btn-key', { 'data-source-test': s.id })}
               {keys.includes('keep') && key('keep', busy === 'keep' ? <Busy tone="muted">{tr('Keeping…')}</Busy> : tr('Keep'), () => void keep(), 'btn-key btn-key-accent')}
               {keys.includes('unblock') && key('unblock', tr('Unblock'), () => void unblock())}

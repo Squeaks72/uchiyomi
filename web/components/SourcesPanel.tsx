@@ -97,7 +97,7 @@ export function SourcesPanel() {
     if (id) return { id, settings: true };
     return arrived ? { id: arrived } : null;
   });
-  const [replacing, setReplacing] = useState<{ id: string; name: string } | null>(null);
+  const [replacing, setReplacing] = useState<{ id: string; name: string; oneByOne?: boolean } | null>(null);
   const [backing, setBacking] = useState<{ id: string; name: string } | null>(null);
   const [aside, setAside] = useState<'langs' | 'repos' | 'results' | null>(null);
 
@@ -134,7 +134,7 @@ export function SourcesPanel() {
   const check = useTestAll(changed);
 
   const closeSheet = () => { setSheet(null); dropSettingsParam(); };
-  const openReplace = (s: OverviewSource) => { setSheet(null); setReplacing({ id: s.id, name: s.name }); };
+  const openReplace = (s: OverviewSource, oneByOne?: boolean) => { setSheet(null); setReplacing({ id: s.id, name: s.name, oneByOne }); };
   const openBackup = (s: OverviewSource) => { setSheet(null); setBacking({ id: s.id, name: s.name }); };
   // Starts the run, then shows it in the results sheet, where a review's matches are decided. A refusal stays in the dialog.
   const startBackup = async (review: boolean): Promise<string | null> => {
@@ -204,7 +204,7 @@ export function SourcesPanel() {
       )}
       {replacing && (
         <OnBody>
-          <ReplaceDialog sourceId={replacing.id} name={replacing.name} fr={fr} slot={`replace:${replacing.id}`}
+          <ReplaceDialog sourceId={replacing.id} name={replacing.name} fr={fr} slot={`replace:${replacing.id}`} oneByOne={replacing.oneByOne}
             onClose={() => setReplacing(null)} onResults={() => { setReplacing(null); setAside('results'); }} />
         </OnBody>
       )}

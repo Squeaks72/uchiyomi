@@ -365,10 +365,11 @@ test('the sheet\'s keys by state and kind: Replace only for a dead main source, 
   // extension switched off (it is not loaded, and its Test would only say so): "an unloaded source offers Test" does.
   const a = OVERVIEW.attention;
   assert.deepEqual(sheetKeys(AQUA, a), ['replace', 'backup', 'test', 'turn-on', 'remove']);
-  assert.deepEqual(sheetKeys(src('mangaread', { main: 125 }), a), ['test', 'turn-off'], 'a working built-in offers a key it has no use for (Replace, Remove)');
+  // 2026-12-14: a working source in use offers Move series (its series one by one), never Replace.
+  assert.deepEqual(sheetKeys(src('mangaread', { main: 125 }), a), ['move', 'test', 'turn-off'], 'a working built-in offers a key it has no use for (Replace, Remove)');
   assert.deepEqual(sheetKeys(src('x', { standing: 'failing', state: 'failing' }), a), ['test', 'turn-off'], 'a source nothing uses offers Replace');
   assert.deepEqual(sheetKeys(src('x', { standing: 'failing', state: 'failing', main: 3 }), a), ['replace', 'backup', 'test', 'turn-off']);
-  assert.deepEqual(sheetKeys(src('n', { standing: 'cooling', state: 'blocked', main: 123 }), a), ['test', 'unblock', 'turn-off'], 'a cooldown offers Replace, or no Clear block');
+  assert.deepEqual(sheetKeys(src('n', { standing: 'cooling', state: 'blocked', main: 123 }), a), ['move', 'test', 'unblock', 'turn-off'], 'a cooldown offers Replace, or no Clear block');
   assert.deepEqual(sheetKeys(src('sw:3001', { kind: 'extension', standing: 'off', offBy: 'language', state: 'off' }), a), ['turn-on'], 'an unloaded source offers Test');
   assert.deepEqual(sheetKeys(src('sw:9', { kind: 'extension', standing: 'not_loaded', state: 'ok', main: 2 }), a), ['replace', 'backup'], 'an unloaded source offers Test');
   assert.deepEqual(sheetKeys(src('site', { kind: 'site' }), a), ['test', 'turn-off', 'remove']);
@@ -391,7 +392,7 @@ test('the sheet\'s keys by state and kind: Replace only for a dead main source, 
   assert.match(slice(html, 'data-source-used', '</a>'), /href="\/library\/?\?src=aqua"><span[^>]*>Used by 195 series<\/span>/, '"Used by" does not open the Library on its main source');
   assert.match(html, /data-source-address="true"[\s\S]*https:\/\/aquamanga\.org[\s\S]*Update address/, 'a site\'s address is not in its sheet');
   const fine = sheet({ id: 'mangaread' });
-  assert.deepEqual([...slice(fine, 'data-source-keys', '</div>').matchAll(/data-source-key="([a-z-]+)"/g)].map((m) => m[1]), ['test', 'turn-off']);
+  assert.deepEqual([...slice(fine, 'data-source-keys', '</div>').matchAll(/data-source-key="([a-z-]+)"/g)].map((m) => m[1]), ['move', 'test', 'turn-off']);
   assert.doesNotMatch(fine, /data-source-key="remove"|data-source-address/, 'a built-in offers what only a site has');
 });
 

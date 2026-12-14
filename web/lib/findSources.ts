@@ -59,7 +59,10 @@ export type FindWhy =
   | 'posting_order' | 'no_match' | 'followed_already' | 'full' | 'refused' | 'too_few' | 'no_source' | 'no_answer' | 'not_tried'
   // v0.54.0, Replace: the series' main source changed while the run went, a check of the series held it past the wait,
   // or a renumbering waits for review first.
-  | 'moved' | 'busy' | 'renumber_pending';
+  | 'moved' | 'busy' | 'renumber_pending'
+  // 2026-12-14, Replace: a series with under 3 chapters was searched and nothing was sure enough to move it unasked
+  // (bff lib/shortMatch.ts); the dialog's One by one step shows what there is.
+  | 'unsure';
 
 export interface FindFollowed { sourceId: string; name: string; chapters: number | null }
 
@@ -248,6 +251,7 @@ export function findWhyLine(why: string | null | undefined): string {
     case 'full': return tr('Already follows as many other sources as a series may');
     case 'posting_order': return tr('Numbered by posting order: no other source’s numbers line up with it');
     case 'too_few': return tr('Too few chapters to compare (fewer than 3)');
+    case 'unsure': return tr('Under 3 chapters and no sure match: pick it one by one');
     case 'no_source': return tr('No other source could be asked');
     case 'no_answer': return tr('No other source answered');
     case 'not_tried': return tr('Not tried: the search was stopped, ran out of time or was interrupted by a restart before it got there');

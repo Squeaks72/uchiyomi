@@ -112,6 +112,7 @@ import { MIN_COVERAGE } from './fill';
 import { carries, standingsOf, type Standing } from './sourceStanding';
 import { wantQuiet } from './finishDownloads';
 import { followerLimit } from './followLimit';
+import { candidatesOnSource } from './oneByOne';
 
 /** How long one series may spend searching and judging before what is left of it is `not_tried`. */
 export const FIND_SERIES_WALL_MS = 90_000;
@@ -193,7 +194,10 @@ export type FindWhy =
   | 'refused' | 'no_answer' | 'followed_already' | 'no_match' | 'not_tried'
   // v0.54.0, a Replace run: the series' main source is no longer the one replaced; a run stayed inside the series
   // past FIND_BUSY_WAIT_MS; its chapters wait to be renumbered.
-  | 'moved' | 'busy' | 'renumber_pending';
+  | 'moved' | 'busy' | 'renumber_pending'
+  // 2026-12-14, a Replace run: a short series (under MIN_HAVE numbers) was searched, and nothing was sure enough to move
+  // it unattended (lib/shortMatch.ts): it waits for a person, one by one.
+  | 'unsure';
 export interface FoundSource { sourceId: string; name: string; chapters: number }
 /**
  * A candidate a review-first run kept for an admin to confirm (v0.51.0), the best one per source -- the hunt's search
@@ -664,7 +668,10 @@ async function findFor(
   // no source is searched for one: `too_few`, decided from the database -- not `refused`, which says a candidate was
   // found and failed the check. Reintroduce by answering `refused` here: "each series says why it gained nothing"
   // in findSources.int.test.ts reads refused for the series with two numbers.
-  if (numbers.length < MIN_HAVE) return end('too_few', false);
+  // A Replace run (2026-12-14) searches for a short series all the same, and moves it only on lib/shortMatch.ts's sure
+  // rule (findShort, below); a review, and a plain Find run, still end here.
+  const short = numbers.length < MIN_HAVE;
+  if (short && (!replacing || a.review)) return end('too_few', false);
 
   const health = new Map((await healthAll().catch(() => [])).map((h) => [h.source_id, h]));
   const now = Date.now();
@@ -722,6 +729,7 @@ async function findFor(
       + (standing ? `, ${others.filter((x) => !canTake(x.id)).length} unable to update it or being replaced` : ''));
     return end('no_source', false);
   }
+  if (short) return findShort(s, a, progress, row.title, numbers, order, replacing!, end);
 
   const primary: PrimaryFacts = { title: row.title, altTitles: names, numbers, lang: lang.lang, exactLang: lang.sameBaseSibling };
   trace(`${quoted(row.title)}: asking ${order.length} source${order.length === 1 ? '' : 's'} under ${[row.title, ...names].map(quoted).join(', ')}`
@@ -858,6 +866,57 @@ async function findFor(
   // follows a source already.
   if (live.length) return end('followed_already', asked);
   return end('no_match', asked);
+}
+
+/**
+ * A short series in a Replace run (2026-12-14): the sources in `order` searched one after another under the hunt's slots,
+ * each judged by lib/shortMatch.ts, and the FIRST sure candidate followed (replaceFor then makes it the main source). The
+ * chapter numbers cannot judge a series with under MIN_HAVE of them, so `sure` asks for the same title, the only one of
+ * it on that source, as many chapters, and authors that agree (lib/shortMatch.ts says why each). Nothing sure: `unsure`,
+ * and the one-by-one step shows the person what there is. Reintroduce `too_few` for a Replace's short series by dropping
+ * the call: "a Replace moves a one-shot on a sure match" in oneByOne.int.test.ts finds it still on the old source.
+ */
+async function findShort(
+  s: { id: string; title: string }, a: ActiveRun, progress: FoundSource[], title: string, numbers: number[], order: string[],
+  replacing: { dead: ReadonlyArray<{ sourceId: string; name: string }>; dropped: Array<{ sourceId: string; name: string }> },
+  end: (why: FindWhy | undefined, asked: boolean) => { result: FindResult; asked: boolean },
+): Promise<{ result: FindResult; asked: boolean }> {
+  const ours = { title, altTitles: await altTitlesFor(s.id, SEARCH_NAMES), author: (await one<{ author: string | null }>(
+    'SELECT author FROM lib_series WHERE id = $1', [s.id]))?.author ?? null, numbers };
+  const deadline = Date.now() + wallMs;
+  const left = () => deadline - Date.now();
+  let asked = false, answered = false, cut = false;
+  for (const id of order) {
+    if (isStopped(a)) return end('not_tried', asked);
+    if (left() < MIN_TRY_MS) { cut = true; break; }
+    const src = getSource(id);
+    if (!src) continue;
+    await takeHuntSlot();
+    let found: Awaited<ReturnType<typeof candidatesOnSource>>;
+    try {
+      asked = true;
+      found = await candidatesOnSource(src, ours, { left });
+    } finally { releaseHuntSlot(); }
+    if (found.answered) answered = true;
+    const sure = found.candidates.find((c) => c.sure);
+    trace(`${quoted(title)} · ${src.name}: ${found.answered ? `${found.results} results, ${sure ? `sure: ${quoted(sure.title)}` : 'nothing sure'}` : 'no answer'}`);
+    if (!sure) continue;
+    await makeRoom(s.id, replacing.dead, replacing.dropped);
+    const written = await followJudged(s.id, { source: id, name: src.name, sourceSeriesId: sure.sourceSeriesId, theirTitle: sure.title, coverage: null }, { addedBy: a.userId })
+      .catch(() => 'gone' as const);
+    if (written === 'cap') return end('full', asked);
+    if (written !== 'inserted') return end('not_tried', asked);
+    progress.push({ sourceId: id, name: src.name, chapters: sure.chapters ?? 0 });
+    await logAudit('series.follow_source', {
+      userId: a.userId,
+      detail: { id: s.id, title, source: id, sourceSeriesId: sure.sourceSeriesId, theirTitle: sure.title, via: 'replace_short', runId: a.id },
+    });
+    return end(undefined, asked);
+  }
+  if (cut) return end('not_tried', asked);
+  if (!asked) return end('no_source', false);
+  if (!answered) return end('no_answer', asked);
+  return end('unsure', asked);
 }
 
 // ---- Replace (v0.54.0) ------------------------------------------------------------------------------------------
@@ -1029,11 +1088,16 @@ async function replaceFor(
  * search for, those it leaves alone (posting order) -- and whether a run is going already (one at a time).
  */
 export async function replacePreview(sourceId: string, ctx: ViewCtx): Promise<{
-  main: number; withBackup: number; toSearch: number; postingOrder: number; busy: boolean;
+  main: number; withBackup: number; toSearch: number; postingOrder: number; busy: boolean; short?: number;
 }> {
   const list = await seriesOfMainSource(sourceId, ctx);
   const counts = await replaceCounts(list.map((x) => x.id), ctx.maxAgeRating);
-  return { main: list.length, ...counts, busy: !!findRunning() };
+  // 2026-12-14: of the ones it searches for, how many list under MIN_HAVE numbers -- they move only on lib/shortMatch.ts's
+  // sure rule (findShort). Said only when there are some.
+  const facts = counts.toSearch ? await replaceFacts(list.map((x) => x.id), { maxAgeRating: ctx.maxAgeRating, numbers: true }) : new Map();
+  const short = [...facts.values()].filter((f) => !f.posting && !rankFollowers(f.followers, { numbers: [], held: [] }).ranked.length
+    && new Set(f.numbers).size < MIN_HAVE).length;
+  return { main: list.length, ...counts, busy: !!findRunning(), ...(short ? { short } : {}) };
 }
 
 // ---- the refresh after a run --------------------------------------------------------------------------------

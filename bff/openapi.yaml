@@ -16168,10 +16168,89 @@ paths:
                   toSearch: { type: integer, minimum: 0 }
                   postingOrder: { type: integer, minimum: 0 }
                   busy: { type: boolean }
+                  short: { type: integer, minimum: 0, description: "List under 3 chapter numbers: moved only on a sure match (2026-12-14)." }
         "401":
           description: Not authenticated
         "403":
           description: "Forbidden: token scope, account permission or age limit"
+  /api/admin/sources/{id}/one-by-one:
+    get:
+      tags:
+        - admin
+      summary: "One by one: the series whose main source this is, and the sources to look on (2026-12-14)."
+      operationId: getApiAdminSourcesIdOneByOne
+      description: >-
+        Requires an admin account and a token carrying the admin scope. The queue of the Replace dialog's One by one
+        step: `source` (id, name, lang, adult), `series` (id, title, author, sourceSeriesId, chapters, latest, files) and
+        `targets` (id, name, lang, adult, uses, suggested), best first. Writes nothing.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [source, series, targets]
+                properties:
+                  source: { type: object }
+                  series: { type: array, items: { type: object } }
+                  targets: { type: array, items: { type: object } }
+        "401":
+          description: Not authenticated
+        "403":
+          description: "Forbidden: token scope, account permission or age limit"
+  /api/admin/series/{id}/one-by-one:
+    get:
+      tags:
+        - admin
+      summary: "One by one: a series' candidates on the chosen sources, in their order (2026-12-14)."
+      operationId: getApiAdminSeriesIdOneByOne
+      description: >-
+        Requires an admin account and a token carrying the admin scope. Each source in `sources` (comma separated, at
+        most 12) is searched under the series' title (gallery tags off), or `q` when given; its best results are looked
+        up and judged by the short-series rule: `sure` when the title is the same, it is the only one of it on that
+        source, it lists as many chapters, and the authors agree. Sure first. Writes nothing; a move is
+        POST /api/admin/series/{id}/attach-source.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+        - name: sources
+          in: query
+          schema: { type: string }
+        - name: q
+          in: query
+          schema: { type: string }
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [series, candidates, asked]
+                properties:
+                  series: { type: object }
+                  candidates: { type: array, items: { type: object } }
+                  asked: { type: array, items: { type: object } }
+        "400":
+          description: Bad request
+        "401":
+          description: Not authenticated
+        "403":
+          description: "Forbidden: token scope, account permission or age limit"
+        "404":
+          description: No such series, or one this admin may not see
   /api/admin/sources/find/{runId}/dismiss:
     post:
       tags:

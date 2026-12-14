@@ -14,6 +14,7 @@ import repairProposalRoutes from './repairProposals';
 import comicsRoutes from './comics';
 import { lastNumber } from '../lib/chapterRanges';
 import findSourcesRoutes from './findSources';
+import oneByOneRoutes from './oneByOne';
 import autoHeroRoutes from './autoHero';
 import { isProvider } from '../lib/trackerProviders';
 import { disconnect as disconnectTracker } from '../lib/trackers';
@@ -689,6 +690,7 @@ export default async function adminRoutes(app: FastifyInstance) {
   await app.register(comicsRoutes);
   // v0.49.1: a series' other names and Find other sources, the same way (routes/findSources.ts).
   await app.register(findSourcesRoutes);
+  await app.register(oneByOneRoutes);
   // v0.51.0: a new automatic banner for a series, the same way (routes/autoHero.ts).
   await app.register(autoHeroRoutes);
   // v0.55.4: Rescan everything's preview and plan, the same way (routes/rescan.ts).

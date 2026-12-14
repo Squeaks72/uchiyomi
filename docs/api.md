@@ -2078,6 +2078,7 @@ POST   /api/admin/sources/find/:runId/follow
 POST   /api/admin/sources/find/:runId/dismiss
 POST   /api/admin/sources/find/:runId/promote
 GET    /api/admin/sources/:id/replace-preview
+GET    /api/admin/sources/:id/one-by-one  GET    /api/admin/series/:id/one-by-one
 POST   /api/admin/sources/reload  GET    /api/admin/sources/custom
 POST   /api/admin/sources/custom  DELETE /api/admin/sources/custom/:id
 PATCH  /api/admin/sources/custom/:id
@@ -3137,7 +3138,13 @@ follower, and also makes an already followed proposal main. Find and Replace sha
 run at a time (**409** `busy`). `GET /api/admin/sources/:id/replace-preview` answers what a Replace run over the
 source would do, counted as the run decides it: `{main, withBackup, toSearch, postingOrder, busy}` -- the series
 whose main source it is, those a working follower takes over at once, those it would search for, those numbered by
-posting order (left alone), and whether a run is going.
+posting order (left alone), and whether a run is going, and (2026-12-14) `short`: how many list under 3 chapter
+numbers. A Replace run searches for those too and moves one only on a sure match (same title, the only one of it on
+that source, as many chapters, authors that agree; bff lib/shortMatch.ts), else it ends `unsure`. The dialog's One by
+one step takes the rest a series at a time: `GET /api/admin/sources/:id/one-by-one` is its queue (the series, and the
+sources to look on, best first), `GET /api/admin/series/:id/one-by-one?sources=a,b[&q=…]` one series' candidates on
+those sources in that order (cover, title, author, chapter count, latest number, `sure` and why not), and a move is
+`POST /api/admin/series/:id/attach-source`.
 
 ### Admin — extensions (Mihon / Tachiyomi)
 

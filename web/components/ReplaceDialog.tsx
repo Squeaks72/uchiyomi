@@ -30,11 +30,12 @@ import type { FindRunApi } from '@/lib/useFindRun';
 import { OVERVIEW_KEY, OVERVIEW_URL, replacePlanLines, replaceSubtitle, type ReplacePreview, type SourcesOverview } from '@/lib/sourcesPanel';
 import { ActionStatus } from '@/components/ActionList';
 import { Sheet } from '@/components/ui';
+import { OneByOne } from '@/components/OneByOne';
 
 /** How many of the newest series the run view lists: the results sheet holds every one. */
 const RECENT_ROWS = 40;
 
-export function ReplaceDialog({ sourceId, name, fr, slot, onClose, onResults }: {
+export function ReplaceDialog({ sourceId, name, fr, slot, onClose, onResults, oneByOne = false }: {
   sourceId: string;
   /** The source's name, when the caller has it; else it is looked up in the sources overview. */
   name?: string;
@@ -45,6 +46,8 @@ export function ReplaceDialog({ sourceId, name, fr, slot, onClose, onResults }: 
   onClose: () => void;
   /** Opens the run's results in full; the dialog closes first (one sheet at a time). */
   onResults?: () => void;
+  /** Open on the One by one step (components/OneByOne.tsx) rather than the question: a working source's Move series. */
+  oneByOne?: boolean;
 }) {
   const { data: overview } = useQuery({
     queryKey: OVERVIEW_KEY, queryFn: () => api<SourcesOverview>(OVERVIEW_URL), enabled: !name, staleTime: 30_000,
@@ -63,16 +66,19 @@ export function ReplaceDialog({ sourceId, name, fr, slot, onClose, onResults }: 
   if (live?.status === 'running' && live.id !== watched) setWatched(live.id);
   // A start the server refused (another run, nothing to replace) is said where Start is, which stays to try again.
   const refusal = !live && pressed && (pressed.phase === 'refused' || pressed.phase === 'failed') ? pressed.reason ?? null : null;
+  // One by one (2026-12-14): the same sheet, its content swapped -- never a sheet over this one.
+  const [single, setSingle] = useState(oneByOne);
+  if (single) return <OneByOne sourceId={sourceId} name={shown} onClose={onClose} onBack={oneByOne ? undefined : () => setSingle(false)} />;
   const phase = live || (pressed && !refusal) ? 'run' : 'ask';
   return phase === 'ask'
-    ? <AskView sourceId={sourceId} name={shown} fr={fr} slot={slot} refusal={refusal} onClose={onClose} />
+    ? <AskView sourceId={sourceId} name={shown} fr={fr} slot={slot} refusal={refusal} onClose={onClose} onOneByOne={() => setSingle(true)} />
     : <RunView sourceId={sourceId} name={shown} fr={fr} slot={slot} live={live} onClose={onClose} onResults={onResults}
-      onAgain={live && live.status !== 'running' ? () => setAsideRun(live.id) : undefined} />;
+      onAgain={live && live.status !== 'running' ? () => setAsideRun(live.id) : undefined} onOneByOne={() => setSingle(true)} />;
 }
 
 /** Before Start: what will happen, in the server's numbers, and the two choices. */
-function AskView({ sourceId, name, fr, slot, refusal, onClose }: {
-  sourceId: string; name: string; fr: FindRunApi | null; slot: string; refusal: string | null; onClose: () => void;
+function AskView({ sourceId, name, fr, slot, refusal, onClose, onOneByOne }: {
+  sourceId: string; name: string; fr: FindRunApi | null; slot: string; refusal: string | null; onClose: () => void; onOneByOne: () => void;
 }) {
   const { data: p, isError, isLoading } = useQuery({
     queryKey: ['replace-preview', sourceId],
@@ -101,6 +107,7 @@ function AskView({ sourceId, name, fr, slot, refusal, onClose }: {
             <p role="status" className="me-auto min-w-0 flex-1 basis-48 text-xs leading-snug text-amber-300/90" data-replace-busy>{busy ? busyLine() : refusal}</p>
           )}
           <button type="button" onClick={onClose} className="btn-key" data-replace-cancel>{tr('Cancel')}</button>
+          <button type="button" onClick={onOneByOne} disabled={!p || p.main === 0} className="btn-key" data-replace-onebyone>{tr('One by one')}</button>
           <button type="button" onClick={start} disabled={!p || p.main === 0 || busy || !fr} className="btn-key btn-key-primary" data-replace-start>
             {tr('Start')}
           </button>
@@ -131,6 +138,15 @@ function AskView({ sourceId, name, fr, slot, refusal, onClose }: {
                 className="mt-0.5 h-4 w-4 shrink-0 pointer-coarse:size-5 accent-[rgb(var(--accent))]" data-replace-turnoff />
               <span>{tr('Turn it off when done')}</span>
             </label>
+            {/* 2026-12-14: a series with under 3 chapters moves only on a sure match (bff lib/shortMatch.ts); the rest is
+                One by one's. */}
+            {!!p.short && (
+              <p className="text-xs leading-relaxed text-fog-400" data-replace-short={p.short}>
+                {p.short === 1
+                  ? tr('1 series has under 3 chapters, moved only on a sure match (same title and author, alone on its source). One by one is for the rest.')
+                  : tr('{n} series have under 3 chapters, moved only on a sure match (same title and author, alone on its source). One by one is for the rest.', { n: numberText(p.short ?? 0) })}
+              </p>
+            )}
             <label htmlFor={`${ids}-review`} className="flex items-start gap-2.5 text-[13px] text-fog-200">
               <input id={`${ids}-review`} type="checkbox" checked={review} onChange={(e) => setReview(e.target.checked)}
                 className="mt-0.5 h-4 w-4 shrink-0 pointer-coarse:size-5 accent-[rgb(var(--accent))]" data-replace-review />
@@ -147,10 +163,12 @@ function AskView({ sourceId, name, fr, slot, refusal, onClose }: {
 }
 
 /** After Start: the run, live -- how far, three counts, each series as it lands -- then what it did. */
-function RunView({ sourceId, name, fr, slot, live, onClose, onResults, onAgain }: {
+function RunView({ sourceId, name, fr, slot, live, onClose, onResults, onAgain, onOneByOne }: {
   sourceId: string; name: string; fr: FindRunApi | null; slot: string; live: FindRun | null; onClose: () => void; onResults?: () => void;
   /** After the run has ended: ask afresh, for what is still on the source. */
   onAgain?: () => void;
+  /** After the run has ended with series left: go through them one by one. */
+  onOneByOne: () => void;
 }) {
   const plain = useReduceEffects();
   const pressed = fr?.slots[slot];
@@ -185,6 +203,7 @@ function RunView({ sourceId, name, fr, slot, live, onClose, onResults, onAgain }
               {ended && onResults && <button type="button" onClick={onResults} className="btn-key" data-replace-results>{tr('Show results')}</button>}
               {/* Only while series are still on the source: a run that moved them all has nothing to do again. */}
               {ended && onAgain && !!run?.left && <button type="button" onClick={onAgain} className="btn-key" data-replace-again>{tr('Replace again')}</button>}
+              {ended && !!run?.left && <button type="button" onClick={onOneByOne} className="btn-key" data-replace-onebyone>{tr('One by one')}</button>}
               <button type="button" onClick={onClose} className="btn-key" data-replace-close>{tr('Close')}</button>
             </>
           )}

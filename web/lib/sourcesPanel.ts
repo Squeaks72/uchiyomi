@@ -344,7 +344,7 @@ export const updatesTitle = (n: number): string =>
 /** A source that is cooling down after refusals, or blocked: the ones with a Clear block key (and Settings → Downloads' list). */
 export const isBlocked = (s: Pick<OverviewSource, 'standing' | 'state'>): boolean => s.standing === 'cooling' || s.state === 'blocked';
 
-export type SheetKey = 'replace' | 'backup' | 'test' | 'keep' | 'unblock' | 'turn-off' | 'turn-on' | 'remove';
+export type SheetKey = 'replace' | 'backup' | 'move' | 'test' | 'keep' | 'unblock' | 'turn-off' | 'turn-on' | 'remove';
 
 /**
  * What a source's sheet offers, in the order its keys sit:
@@ -352,6 +352,9 @@ export type SheetKey = 'replace' | 'backup' | 'test' | 'keep' | 'unblock' | 'tur
  *   but not loaded because the engine's source limit is full (v0.55.1, `overLimit`): that source works, Health's Free a
  *   slot lands on its sheet, and room under the limit is the fix, which its line says (limitLine);
  * - Add backups, beside Replace: follow other sources for the same series without replacing or removing anything;
+ * - Move series (2026-12-14), where Replace is not offered and the source is some series' main source: its series moved
+ *   to other sources a series at a time, a person choosing each match (components/OneByOne.tsx) -- leaving a source
+ *   that still works is a choice, so it is never the filled key;
  * - Test, for a source Uchiyomi has loaded (a source its extension switched off is not, and its Test would only say so);
  * - Keep, for a backup extension's source (v0.82.0): it becomes the admin's own;
  * - Clear block, while a cooldown holds it;
@@ -363,6 +366,7 @@ export function sheetKeys(s: OverviewSource, a?: Pick<SourcesAttention, 'replace
   const out: SheetKey[] = [];
   const dead = s.standing === 'failing' || s.standing === 'off' || s.standing === 'not_loaded' || !!a?.replace.includes(s.id);
   if (dead && s.main > 0 && !s.overLimit) out.push('replace', 'backup');
+  else if (!dead && s.main > 0) out.push('move');
   const loaded = s.standing !== 'not_loaded' && !(s.standing === 'off' && (s.offBy === 'extension' || s.offBy === 'language'));
   if (loaded) out.push('test');
   // v0.82.0: a backup extension's source can be made the admin's own -- in Discover, and never removed for being unused.
@@ -451,6 +455,8 @@ export interface ReplacePreview {
   postingOrder: number;
   /** Another search for other sources is running: Start waits for it. */
   busy: boolean;
+  /** 2026-12-14: list under 3 chapter numbers, so they move only on a sure match (bff lib/shortMatch.ts). Absent from an older server. */
+  short?: number;
 }
 
 /** One numbered line of the Replace dialog: what it is about, the preview's count it says, and its words. */
