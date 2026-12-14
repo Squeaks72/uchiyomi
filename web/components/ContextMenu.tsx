@@ -4,7 +4,7 @@ import {
   Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState,
   type CSSProperties, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode,
 } from 'react';
-import { contextMenusOn, placeMenu, wantsOwnMenu, menuScrollMoved, LONG_PRESS_MS, LONG_PRESS_SLOP } from '@/lib/contextMenus';
+import { contextMenusOn, placeMenu, wantsOwnMenu, menuScrollMoved, menuResizeCloses, LONG_PRESS_MS, LONG_PRESS_SLOP } from '@/lib/contextMenus';
 import { haltSmoothScroll } from '@/lib/smoothScroll';
 
 // One menu, opened four ways (#100). lib/contextMenus.ts says when the browser's own menu is left alone.
@@ -69,11 +69,14 @@ function Menu({ items, at, label, onClose }: { items: MenuItem[]; at: At; label:
       if (!menuScrollMoved(e.target === document || e.target === window, from, { x: window.scrollX, y: window.scrollY })) return;
       away();
     };
-    window.addEventListener('resize', away);
+    // A height-only resize is a phone's URL bar moving, not the layout changing (lib/contextMenus.ts menuResizeCloses).
+    const w0 = window.innerWidth;
+    const onResize = () => { if (menuResizeCloses(w0, window.innerWidth)) away(); };
+    window.addEventListener('resize', onResize);
     window.addEventListener('scroll', onScroll, true);
     window.addEventListener('blur', away);
     return () => {
-      window.removeEventListener('resize', away);
+      window.removeEventListener('resize', onResize);
       window.removeEventListener('scroll', onScroll, true);
       window.removeEventListener('blur', away);
     };

@@ -57,3 +57,11 @@ export function placeMenu(
 /** A queued final page-scroll event does not move a newly opened menu. Inner panels always dismiss it. */
 export const menuScrollMoved = (page: boolean, from: { x: number; y: number }, to: { x: number; y: number }): boolean =>
   !page || from.x !== to.x || from.y !== to.y;
+
+/**
+ * Whether a window resize closes an open menu: only when the WIDTH changed. A phone's URL bar sliding away or back
+ * resizes the window's height alone, often right as a long-press opens the menu, and closing on that took the menu away
+ * before a finger could reach it. A real change of layout -- a turn to landscape, a desktop window dragged narrower --
+ * changes the width. (The fork's mobile audit, 2026-10-19; lost in the v0.103.1 squash, restored 2026-12-14.)
+ */
+export const menuResizeCloses = (openWidth: number, nowWidth: number): boolean => openWidth !== nowWidth;
