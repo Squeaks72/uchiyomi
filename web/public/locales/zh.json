@@ -5085,7 +5085,7 @@
   "Selected titles are added to your library without downloading any chapters. Each title is looked up on its source, so a long list takes a few minutes. New chapters arrive automatically; fetch older ones from the series page.": "所选标题会加入你的资料库，但不会下载任何章节。每个标题都要到其来源查询，所以列表较长时需要几分钟。新章节会自动到达；更早的章节请到系列页面获取。",
   "Only chapters Uchiyomi downloaded itself are removed. Chapters in a library you built by hand are never touched. The chapter stays listed and everyone keeps their reading history; only the pages go. It is not downloaded again automatically. Use Fetch again on the series page to bring it back.": "只会移除 Uchiyomi 自己下载的章节。你手动建立的资料库中的章节绝不会被改动。章节仍会保留在列表中，所有人的阅读历史也会保留，消失的只是页面。它不会自动重新下载。请在系列页面使用“重新获取”将其找回。",
   "Removed chapters ({n})…": "已移除的章节（{n}）…",
-  "A chapter somebody has bookmarked is skipped. Series Properties can bring a removed chapter back.": "有人加了书签的章节会被跳过。可在系列属性中恢复已移除的章节。",
+  "A chapter somebody has bookmarked is skipped. Removed chapters, under the series page’s More, brings a removed chapter back.": "有人加了书签的章节会被跳过。可在系列属性中恢复已移除的章节。",
   "A chapter somebody has bookmarked, and a chapter in a library you assembled yourself, is skipped. Series Properties can bring a removed chapter back.": "有人加了书签的章节和你自建书库中的章节会被跳过。已移除的章节可在系列属性中恢复。",
   "{name} did not accept that sign-in": "{name} 未接受此次登录",
   "Reconnect {name}": "重新连接 {name}",

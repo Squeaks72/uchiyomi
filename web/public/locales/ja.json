@@ -5085,7 +5085,7 @@
   "Selected titles are added to your library without downloading any chapters. Each title is looked up on its source, so a long list takes a few minutes. New chapters arrive automatically; fetch older ones from the series page.": "選択したタイトルは、チャプターをダウンロードせずにライブラリへ追加されます。各タイトルをソースで調べるため、長いリストでは数分かかります。新しいチャプターは自動で届きます。古いチャプターはシリーズのページから取得してください。",
   "Only chapters Uchiyomi downloaded itself are removed. Chapters in a library you built by hand are never touched. The chapter stays listed and everyone keeps their reading history; only the pages go. It is not downloaded again automatically. Use Fetch again on the series page to bring it back.": "削除されるのは Uchiyomi 自身がダウンロードしたチャプターだけです。手動で作ったライブラリのチャプターには一切触れません。チャプターは一覧に残り、全員の閲覧履歴も保持され、消えるのはページだけです。自動では再ダウンロードされません。戻すには、シリーズのページで「再取得」を使ってください。",
   "Removed chapters ({n})…": "削除した話（{n}）…",
-  "A chapter somebody has bookmarked is skipped. Series Properties can bring a removed chapter back.": "ブックマークされているチャプターはスキップされます。削除したチャプターはシリーズのプロパティから戻せます。",
+  "A chapter somebody has bookmarked is skipped. Removed chapters, under the series page’s More, brings a removed chapter back.": "ブックマークされているチャプターはスキップされます。削除したチャプターはシリーズのプロパティから戻せます。",
   "A chapter somebody has bookmarked, and a chapter in a library you assembled yourself, is skipped. Series Properties can bring a removed chapter back.": "誰かがしおりを付けたチャプターと、自分で作成したライブラリ内のチャプターはスキップされます。削除したチャプターはシリーズのプロパティから元に戻せます。",
   "{name} did not accept that sign-in": "{name} はこのサインインを受け付けませんでした",
   "Reconnect {name}": "{name} に再接続",

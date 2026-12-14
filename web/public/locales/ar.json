@@ -5070,7 +5070,7 @@
   "1 chapter will be replaced with the main source’s copy.": "سيتم استبدال فصل واحد بنسخة المصدر الرئيسي.",
   "{n} chapters will be replaced with the main source’s copy.": "سيتم استبدال {n} فصلًا بنسخة المصدر الرئيسي.",
   "Nothing to remove with these sources.": "لا شيء لإزالته من هذه المصادر.",
-  "A chapter somebody has bookmarked is skipped. Series Properties can bring a removed chapter back.": "يتم تخطي الفصل الذي وضع عليه أحدهم إشارة. يمكن لخصائص السلسلة استعادة فصل تمت إزالته.",
+  "A chapter somebody has bookmarked is skipped. Removed chapters, under the series page’s More, brings a removed chapter back.": "يتم تخطي الفصل الذي وضع عليه أحدهم إشارة. يمكن لخصائص السلسلة استعادة فصل تمت إزالته.",
   "Remove {n}": "إزالة {n}",
   "Removed 1 chapter from the library": "تمت إزالة فصل واحد من المكتبة",
   "Remove 1 chapter from the series?": "إزالة فصل واحد من السلسلة؟",
