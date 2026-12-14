@@ -204,6 +204,14 @@ export interface SourceAdapter {
    * any other fails that chapter's download, never the source (lib/sourceArchive.ts).
    */
   archive?(chapterId: string): Promise<{ url: string; files?: readonly { name: string; url: string }[] } | null>;
+  /**
+   * optional (fork): this source has no pages at all -- its chapters are whole issues another engine finds and fetches
+   * (the Comics source: lib/comics). The smoke test then asks this instead of getPageUrls for its pages stage: can that
+   * engine look the chapter up (its release sources searched, nothing downloaded or added)? `ok: false` with the reason
+   * fails the stage; a throw is an error of the stage. Reintroduce getPageUrls for such a source: "a whole-issue source
+   * is tested by its release lookup" in sourceProbe.test.ts fails on "not page by page".
+   */
+  wholeIssue?(seriesTitle: string, chapter: SourceChapter): Promise<{ ok: boolean; detail: string }>;
   /** optional: browse the source's newest / recently-updated series (no search query). `page` is 1-based. */
   latest?(page?: number): Promise<SourceSeries[]>;
   /**

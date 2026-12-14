@@ -289,6 +289,28 @@ export async function smokeTest(src: SourceAdapter, opts: { timeoutMs?: number; 
 
   // ── pages: newest first ───────────────────────────────────────────────────────────────────────────────
   const candidates = pageCandidates(chapters);
+  // A source of whole issues (the Comics source) has no pages to ask for: its engine's release lookup for the newest
+  // chapter is the stage instead -- one search per release source, nothing fetched. A Test fetches no image for it.
+  if (src.wholeIssue) {
+    const c = candidates[0];
+    if (past(deadline)) return outOfTime('Releases', 'pages');
+    try {
+      const r = await call(() => src.wholeIssue!(title ?? '', c));
+      if (r.ok) {
+        checks.push({ name: 'Releases', ok: true, detail: clip(r.detail), stage: 'pages' });
+        passed.push('pages');
+      } else {
+        checks.push({ name: 'Releases', ok: false, detail: clip(r.detail), stage: 'pages', kind: 'error', error: full(r.detail) });
+        fail({ stage: 'pages', kind: 'error', error: full(r.detail) });
+      }
+    } catch (e) {
+      if (ours(e)) return outOfTime('Releases', 'pages');
+      const said = messageOf(e);
+      checks.push({ name: 'Releases', ok: false, detail: clip(said), stage: 'pages', kind: kindOf(said), error: full(said) });
+      fail({ stage: 'pages', kind: kindOf(said), error: full(said) });
+    }
+    return done();
+  }
   // A source that serves chapters as whole archives has no page list to ask for (SourceAdapter.archive). The
   // archive link is the check that keeps its Pages column meaningful without downloading a chapter.
   if (src.archive) {

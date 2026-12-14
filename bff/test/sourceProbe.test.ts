@@ -266,3 +266,30 @@ test('a Test fetches one image, the way a download does, and only when asked (#4
     assert.match(f.failure?.error ?? '', /404/, 'the failure does not say what the site answered');
   } finally { server.close(); }
 });
+
+test('a whole-issue source is tested by its release lookup, never by a page list', async () => {
+  // The Comics source (lib/comics/source.ts) throws from getPageUrls: its issues are whole releases the comics engine
+  // fetches. Reintroduce by dropping the wholeIssue branch: Pages fails "not page by page" and the source reads failing.
+  const { smokeTest } = await load();
+  const seen: string[] = [];
+  const a = adapter({
+    getPageUrls: async () => { throw new Error('Comic issues are fetched by the comics engine (Comics), not page by page.'); },
+    wholeIssue: async (title: string, c: SourceChapter) => { seen.push(`${title}#${c.number}`); return { ok: true, detail: 'GetComics answered' }; },
+  } as Partial<SourceAdapter>);
+  const r = await smokeTest(a, { timeoutMs: 5000, images: true });
+  assert.equal(r.state, 'pass', JSON.stringify(r.checks));
+  assert.deepEqual(r.passed, ['search', 'chapters', 'pages']);
+  assert.deepEqual(seen, ['Title A#2'], 'the newest chapter of the first hit, once');
+  assert.ok(!a.calls.some((c) => c.startsWith('pages:')), 'no page list asked');
+  assert.ok(!r.checks.some((c) => c.name === 'Images'), 'no image fetched');
+  assert.equal(r.checks.find((c) => c.stage === 'pages')!.detail, 'GetComics answered');
+});
+
+test('a whole-issue source whose lookup fails fails at its pages stage with the reason', async () => {
+  const { smokeTest } = await load();
+  const a = adapter({ wholeIssue: async () => ({ ok: false, detail: 'No release source answered — GetComics: HTTP 503' }) } as Partial<SourceAdapter>);
+  const r = await smokeTest(a, { timeoutMs: 5000 });
+  assert.equal(r.state, 'fail');
+  assert.equal(r.failure?.stage, 'pages');
+  assert.match(r.failure!.error!, /GetComics: HTTP 503/);
+});

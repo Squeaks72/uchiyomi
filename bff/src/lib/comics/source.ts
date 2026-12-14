@@ -6,7 +6,7 @@
 // found and fetched by the comics engine (lib/comics/index.ts), which can wait days for it and hand it to SABnzbd. So
 // an add from this source becomes a followed run (addComicRun, below) and the updater hands its series to the engine
 // (comicsUpdate) instead of listing and downloading through this adapter. getPageUrls throws to make sure nothing else
-// ever tries.
+// ever tries; the smoke test asks wholeIssue instead (a release lookup, nothing fetched).
 //
 // Registered only while Admin -> Comics is switched on with a metadata account (syncComicsSource): an install that
 // never set comics up sees no empty "Comics" source in Discover.
@@ -18,6 +18,7 @@ import { setComicsBuiltin } from '../sources/comicsSlot';
 import { comicsConfig, type ComicsConfig } from './settings';
 import { cvCover, providersFor, runDetails, runIssues, searchRuns, weekReleases } from './metadata';
 import { comicDay } from './schedule';
+import { lookupIssue } from './lookup';
 import { COMICS_SOURCE, parseRunId, releasedChapters, tidyRuns, toSourceSeries, weekRuns } from './runSeries';
 
 export { COMICS_SOURCE, parseRunId, runIdOf } from './runSeries';
@@ -73,6 +74,13 @@ export const comicsAdapter: SourceAdapter = {
   },
   async getPageUrls() {
     throw new Error('Comic issues are fetched by the comics engine (Comics), not page by page.');
+  },
+  // The smoke test's pages stage for a source with no pages: can the engine look the issue up (lib/comics/lookup.ts)?
+  // Without it every Test and daily check failed the Comics source at Pages on the throw above, while its downloads worked.
+  async wholeIssue(seriesTitle, chapter) {
+    const cfg = await ready();
+    if (!cfg) return { ok: false, detail: 'Comics is switched off, or has no metadata account (Admin → Comics).' };
+    return lookupIssue(cfg, seriesTitle, chapter);
   },
 };
 
