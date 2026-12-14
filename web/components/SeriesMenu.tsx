@@ -1,4 +1,5 @@
 'use client';
+import { archiveWhy } from '@/lib/archive';
 import { actionFailure } from '@/components/ConfirmDialog';
 import { publicServerURL } from '@/lib/native';
 import { useState } from 'react';
@@ -79,7 +80,7 @@ export function useSeriesMenu(series: Series) {
     ...(isAdmin ? [{ label: tr('Move library'), disabled: offline, onSelect: () => setMoving(true) }] : []),
     // What is missing is the server's to work out; the notice says when there was nothing older to fetch.
     ...(canDownload(user) ? [{
-      label: tr('Archive slowly'), divider: !isAdmin, disabled: offline,
+      label: tr('Archive slowly'), divider: !isAdmin, disabled: offline, title: archiveWhy(),
       onSelect: () => { void archive([series.id], series.metadata?.title || series.name); },
     }] : []),
   ];

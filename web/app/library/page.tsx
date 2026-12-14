@@ -49,6 +49,7 @@ import { LibraryStart } from '@/components/LibraryStart';
 import { ART } from '@/lib/art';
 import { BulkChapterDeleteRunDialog } from '@/components/BulkChapterDeleteRun';
 import { pickWith } from '@/lib/libraryPick';
+import { archiveWhy } from '@/lib/archive';
 import {
   BULK_CHAPTER_DELETE_POLL_MS,
   bulkChapterDeleteFinished,
@@ -847,7 +848,7 @@ function LibraryInner() {
             {/* Server-side fetch, so it follows the same permission as the Add button and the series
                 page's Fetch: a member who may not download does not see it. */}
             {canDownload(user) && <button disabled={acting} onClick={fetchNewest} className="btn-key">{tr('Fetch newest')}</button>}
-            {canDownload(user) && <button disabled={acting} onClick={archiveSelected} className="btn-key hidden lg:inline-flex">{tr('Archive slowly')}</button>}
+            {canDownload(user) && <button disabled={acting} onClick={archiveSelected} title={archiveWhy()} className="btn-key hidden lg:inline-flex">{tr('Archive slowly')}</button>}
             {(isAdmin || canDownload(user)) && <button disabled={acting} onClick={() => setMore(true)} className={`btn-key ${isAdmin ? '' : 'lg:hidden'}`} aria-haspopup="dialog">{tr('More')}</button>}
             {/* Live during a Fetch newest run, unlike the other keys: a 500-series run is minutes of pacing plus
                 downloads, and a bar frozen for all of it left navigating away as the only way out. Cancel stops
