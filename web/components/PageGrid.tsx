@@ -56,16 +56,20 @@ export function PageGrid({ title, pages, current, onPick, onClose, onToggleJunk,
               ${p.idx === current ? 'border-accent ring-1 ring-accent' : 'border-ink-700 hover:border-ink-500'}
               ${p.junk ? 'opacity-45' : ''}`}
           >
-            <Thumb src={p.src} n={p.number} />
-            {/* A skipped page is still HERE, and still openable. Dimmed rather than absent, because a page
-                that silently vanished from the grid would look like a broken chapter. */}
-            {p.junk && (
-              <span className="absolute start-1 top-1 rounded bg-black/70 px-1 text-[9px] font-medium text-fog-300">
-                {tr('skipped')}
+            {/* The picture and what is written on it, in a box of their own: on a touch screen the skip key is a row
+                UNDER the picture (below), and the page number stays on the picture rather than on that row. */}
+            <span className="relative block">
+              <Thumb src={p.src} n={p.number} />
+              {/* A skipped page is still HERE, and still openable. Dimmed rather than absent, because a page
+                  that silently vanished from the grid would look like a broken chapter. */}
+              {p.junk && (
+                <span className="absolute start-1 top-1 rounded bg-black/70 px-1 text-[9px] font-medium text-fog-300">
+                  {tr('skipped')}
+                </span>
+              )}
+              <span className="absolute inset-x-0 bottom-0 bg-linear-to-t from-black/85 to-transparent pb-0.5 pt-3 text-[10px] font-medium tabular-nums text-white/90">
+                {p.number}
               </span>
-            )}
-            <span className="absolute inset-x-0 bottom-0 bg-linear-to-t from-black/85 to-transparent pb-0.5 pt-3 text-[10px] font-medium tabular-nums text-white/90">
-              {p.number}
             </span>
             {/* ⚠️ A <span role="button"> rather than a nested <button>, which is invalid HTML: the browser
                 closes the outer button before this one, and the tile stops being clickable at all. The tile
@@ -81,9 +85,11 @@ export function PageGrid({ title, pages, current, onPick, onClose, onToggleJunk,
                   if (e.key !== 'Enter' && e.key !== ' ') return;
                   e.preventDefault(); e.stopPropagation(); onToggleJunk(p.number, !p.junk);
                 }}
-                className="absolute end-1 top-1 grid h-6 w-6 cursor-pointer place-items-center rounded-full
-                           bg-black/70 text-[11px] leading-none text-fog-300 backdrop-blur
-                           hover:bg-black/85 hover:text-white"
+                // On touch (the fork's mobile audit; lost in the v0.101.0 squash, restored 2026-12-14) a full-width row
+                // under the thumbnail, not a 24 px dot on its corner: a finger aiming for the page hit the dot and
+                // skipped the page instead. A mouse keeps the small corner key.
+                className={`grid cursor-pointer place-items-center bg-black/70 leading-none text-fog-300 backdrop-blur
+                           hover:bg-black/85 hover:text-white ${SKIP_KEY_PLACE}`}
               >
                 {p.junk ? '↺' : '⊘'}
               </span>
@@ -94,6 +100,10 @@ export function PageGrid({ title, pages, current, onPick, onClose, onToggleJunk,
     </Sheet>
   );
 }
+
+/** Where the skip key sits: a corner dot for a mouse, a full-width row under the thumbnail for a finger. */
+export const SKIP_KEY_PLACE = 'absolute end-1 top-1 h-6 w-6 rounded-full text-[11px] '
+  + 'pointer-coarse:static pointer-coarse:h-9 pointer-coarse:w-full pointer-coarse:rounded-none pointer-coarse:border-t pointer-coarse:border-ink-700 pointer-coarse:text-sm';
 
 function Thumb({ src, n }: { src: string | null; n: number }) {
   const { src: shown, failed, onError } = useImgRetry(src || '');
