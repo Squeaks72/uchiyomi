@@ -2462,7 +2462,7 @@ export async function runHealthChecks(opts: { bySeries?: boolean } = {}): Promis
     chapterFiles(ctx).catch(() => null),
     folderPermissions(ctx).catch(() => null),
     // 2026-12-02 (lib/healthExtra.ts): backups, the database's disk, schema errors, the scheduled jobs, whether an alert can
-    // reach anyone, the BookOrbit sync, and a sample of chapter files still on disk. A few queries and stat calls each.
+    // reach anyone, and a sample of chapter files still on disk. A few queries and stat calls each.
     ...extraChecks(),
   ])).filter((c): c is HealthCheck => c !== null);
   await keepIgnoresAlive(ctx);

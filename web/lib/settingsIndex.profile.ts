@@ -44,7 +44,6 @@ export const PROFILE_SETTINGS: SettingsIndex = {
     { id: 'email-on', cat: 'notifications', label: 'Email notifications', keywords: ['email', 'e-mail', 'mail', 'stop emails', 'notifications'] },
     { id: 'notify-adult', cat: 'notifications', label: 'Include 18+ series', keywords: ['adult', 'nsfw', 'push', 'email', 'notifications', 'lock screen'] },
     { id: 'quiet-hours-on', cat: 'notifications', label: 'Quiet hours', keywords: ['night', 'do not disturb', 'sleep', 'push', 'email', 'hold'] },
-    { id: 'bookorbit', cat: 'connections', label: 'BookOrbit', keywords: ['bookorbit', 'sync', 'ebooks', 'reading progress', 'link account'] },
     { id: 'notify-only-next', cat: 'notifications', label: 'Only tell me about my next chapter', keywords: ['notifications', 'push', 'alerts', 'new chapter', 'caught up'],
       help: 'A new chapter notifies you only when it is the one the series page would open for you: you are caught up, with nothing older unread or half read. Applies to push alerts and to messages sent to you. Saved to your account.' },
     // Only a computer's rows change, so a phone or tablet held alone has nothing to switch (lib/compactChapters.ts).

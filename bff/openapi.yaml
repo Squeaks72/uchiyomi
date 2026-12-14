@@ -14845,7 +14845,7 @@ paths:
         says how many series wait; sources failing only because the Cloudflare solver is down go under `solver`) and
         `fingerprint` (a hash of its status and its findings' keys -- a new finding changes it, a count moving inside
         the same findings does not). A snoozed finding is `info` and carries `snoozedUntil`. New checks: `backups`,
-        `db-disk`, `db-errors`, `jobs`, `alerts`, `bookorbit` (only with an enabled link) and `files-present` (a
+        `db-disk`, `db-errors`, `jobs`, `alerts` and `files-present` (a
         sample of up to 200 chapter files, stat()ed); their sentences come as the `text` code.
       parameters:
         - name: view
@@ -18304,25 +18304,6 @@ paths:
           description: OK
         "401":
           description: Not authenticated
-  /api/series/{id}/novels:
-    get:
-      tags:
-        - library
-      summary: "The light novels BookOrbit holds for this series (the series page's Light novel card), when BookOrbit sync is set up."
-      operationId: getApiSeriesIdNovels
-      parameters:
-        - name: id
-          in: path
-          required: true
-          schema:
-            type: string
-      security:
-        - bearer: []
-      responses:
-        "200":
-          description: OK
-        "401":
-          description: Not authenticated
   /api/updates/check:
     post:
       tags:
@@ -18549,56 +18530,6 @@ paths:
           description: OK
         "401":
           description: Not authenticated
-  /api/me/bookorbit:
-    get:
-      tags:
-        - personal
-      summary: "This person's own BookOrbit link: whether the server has BookOrbit sync, and whether they linked their login."
-      operationId: getApiMeBookorbit
-      security:
-        - bearer: []
-      responses:
-        "200":
-          description: OK
-        "401":
-          description: Not authenticated
-    put:
-      tags:
-        - personal
-      summary: "Link or pause your BookOrbit login (username, password, enabled). The address and database are the server's."
-      operationId: putApiMeBookorbit
-      security:
-        - bearer: []
-      responses:
-        "200":
-          description: OK
-        "401":
-          description: Not authenticated
-    delete:
-      tags:
-        - personal
-      summary: "Unlink your BookOrbit login and forget what the sync remembered for you. The server's own link answers 409."
-      operationId: deleteApiMeBookorbit
-      security:
-        - bearer: []
-      responses:
-        "200":
-          description: OK
-        "401":
-          description: Not authenticated
-  /api/me/bookorbit/test:
-    post:
-      tags:
-        - personal
-      summary: "Try your BookOrbit login against the server's BookOrbit."
-      operationId: postApiMeBookorbitTest
-      security:
-        - bearer: []
-      responses:
-        "200":
-          description: OK
-        "401":
-          description: Not authenticated
   /api/sources/filters:
     get:
       tags:
@@ -18681,65 +18612,6 @@ paths:
         - admin
       summary: "Set quiet hours for the server's notification targets."
       operationId: putApiAdminNotifyQuiet
-      security:
-        - bearer: []
-      responses:
-        "200":
-          description: OK
-        "401":
-          description: Not authenticated
-        "403":
-          description: "Forbidden: token scope, account permission or age limit"
-  /api/admin/bookorbit-sync:
-    get:
-      tags:
-        - admin
-      summary: "The server's BookOrbit link (address, database, folder; secrets never sent) and who else has linked their login."
-      operationId: getApiAdminBookorbitSync
-      security:
-        - bearer: []
-      responses:
-        "200":
-          description: OK
-        "401":
-          description: Not authenticated
-        "403":
-          description: "Forbidden: token scope, account permission or age limit"
-    put:
-      tags:
-        - admin
-      summary: "Change the server's BookOrbit link."
-      operationId: putApiAdminBookorbitSync
-      security:
-        - bearer: []
-      responses:
-        "200":
-          description: OK
-        "401":
-          description: Not authenticated
-        "403":
-          description: "Forbidden: token scope, account permission or age limit"
-  /api/admin/bookorbit-sync/test:
-    post:
-      tags:
-        - admin
-      summary: "Try the server's BookOrbit link: the login and the read-only database."
-      operationId: postApiAdminBookorbitSyncTest
-      security:
-        - bearer: []
-      responses:
-        "200":
-          description: OK
-        "401":
-          description: Not authenticated
-        "403":
-          description: "Forbidden: token scope, account permission or age limit"
-  /api/admin/bookorbit-sync/run:
-    post:
-      tags:
-        - admin
-      summary: "Sync everything with BookOrbit now (a full pass over every linked account)."
-      operationId: postApiAdminBookorbitSyncRun
       security:
         - bearer: []
       responses:

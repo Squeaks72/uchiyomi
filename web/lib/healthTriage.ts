@@ -108,7 +108,6 @@ const IMPACT_KEYS = keys(
   'Some of the server\u2019s work is failing behind the scenes.',
   'Scheduled work is not running on time.',
   'Problems may not reach you as notifications.',
-  'Reading progress is not syncing with BookOrbit.',
   'Some chapters in the library have lost their files.',
 );
 
@@ -139,8 +138,7 @@ export const IMPACT: Readonly<Record<string, (typeof IMPACT_KEYS)[number]>> = {
   'db-errors': IMPACT_KEYS[22],
   jobs: IMPACT_KEYS[23],
   alerts: IMPACT_KEYS[24],
-  bookorbit: IMPACT_KEYS[25],
-  'files-present': IMPACT_KEYS[26],
+  'files-present': IMPACT_KEYS[25],
 };
 
 export function impactLine(c: Pick<HealthCheck, 'id' | 'status'>): string | null {

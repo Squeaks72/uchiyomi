@@ -3,7 +3,7 @@
 // The public sites (GetComics, the Internet Archive, Libgen's download pages, Metron, ComicVine) go through
 // lib/safeFetch's public-only fetches, each site behind its own gate so a busy tick never hammers one. The services
 // the admin points this server at on the LAN (Shelfmark, Prowlarr, SABnzbd) are private by design and use fetch, as
-// the BookOrbit and FlareSolverr integrations do.
+// the FlareSolverr integration does.
 import { fetchPublic, fetchFollowingPublic, saveCapped, MAX_HTML_BYTES } from '../safeFetch';
 import { withGate } from '../gate';
 

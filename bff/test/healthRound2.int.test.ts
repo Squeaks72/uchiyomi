@@ -230,7 +230,7 @@ test('a new chapter failure asks for a Health refresh; a retry of the same one d
   }
 });
 
-test('the new cards: backups, database errors, jobs, alerts, BookOrbit, files on disk, the database disk', { skip }, async () => {
+test('the new cards: backups, database errors, jobs, alerts, files on disk, the database disk', { skip }, async () => {
   const { q } = await setup();
   const { recheckCheck } = await import('../src/lib/health');
   const { setExtraFs, forgetDbDataDir } = await import('../src/lib/healthExtra');
@@ -284,21 +284,6 @@ test('the new cards: backups, database errors, jobs, alerts, BookOrbit, files on
   await q(`INSERT INTO notify_targets (kind, name, config, events, enabled) VALUES ('webhook', 'h2', '{}'::jsonb, ARRAY['health'], true)`);
   assert.equal((await recheckCheck('alerts' as any))!.status, 'ok');
   await q(`DELETE FROM notify_targets`);
-
-  // BookOrbit: no link, no card; a link whose last sync failed is a warning.
-  await q('DELETE FROM bookorbit_link');
-  assert.equal(await recheckCheck('bookorbit' as any), null);
-  const uid = (await q<{ id: string }>(`INSERT INTO users (username, display_name, password_hash, role, auth_kind) VALUES ('h2-bo','h2-bo','x','admin','password') RETURNING id`))[0].id;
-  await q(`INSERT INTO bookorbit_link (user_id, enabled, last_run, last_error) VALUES ($1, true, now(), 'login refused')`, [uid]);
-  c = (await recheckCheck('bookorbit' as any))!;
-  assert.equal(c.status, 'warn');
-  assert.match(c.items[0].detail, /login refused/);
-  await q(`UPDATE bookorbit_link SET last_error = NULL WHERE user_id = $1`, [uid]);
-  assert.equal((await recheckCheck('bookorbit' as any))!.status, 'ok');
-  await q(`UPDATE bookorbit_link SET last_run = now() - interval '3 hours' WHERE user_id = $1`, [uid]);
-  assert.equal((await recheckCheck('bookorbit' as any))!.status, 'warn', 'no successful sync for two hours');
-  await q('DELETE FROM bookorbit_link');
-  await q(`DELETE FROM users WHERE id = $1`, [uid]);
 
   // Files on disk: a chapter whose file is gone is one finding, with the file listed under it.
   await q(`DELETE FROM lib_series WHERE id = 'h2-files'`);

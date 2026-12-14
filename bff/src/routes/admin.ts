@@ -20,7 +20,6 @@ import { isProvider } from '../lib/trackerProviders';
 import { disconnect as disconnectTracker } from '../lib/trackers';
 import { notifyUser } from '../lib/push';
 import unmappedRoutes from './unmapped';
-import bookorbitSyncRoutes from './bookorbitSync';
 import rescanRoutes from './rescan';
 import { content as komga } from '../lib/backend';
 import { cacheBytes } from '../lib/imageCache';
@@ -700,7 +699,6 @@ export default async function adminRoutes(app: FastifyInstance) {
   await app.register(titleExtractionRoutes);
   // Admin -> Library -> Unmapped files (routes/unmapped.ts).
   await app.register(unmappedRoutes);
-  await app.register(bookorbitSyncRoutes);
   // Backups list and member token counts/revoke for the console (routes/adminConsole.ts).
   await app.register(adminConsoleRoutes);
 

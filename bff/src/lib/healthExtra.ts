@@ -1,4 +1,4 @@
-// Health, round 2 (2026-12-02, the Health review's N1-N8): seven cards for what went wrong on this server without Health
+// Health, round 2 (2026-12-02, the Health review's N1-N8): six cards for what went wrong on this server without Health
 // noticing.
 //
 //  backups        the last good backup's age, a failed last attempt, and whether it sits on the database's own disk
@@ -8,7 +8,6 @@
 //                 for weeks with Health green
 //  jobs           the scheduled jobs against their cadence: no nightly ran on 2026-11-18 and nothing said so
 //  alerts         no admin has a push device and no notification target takes Health: nothing here can reach anyone
-//  bookorbit      an enabled BookOrbit link that keeps failing or has not synced for two hours
 //  files-present  up to 200 random chapters' files, stat()ed: a share unmounted or a mover rename shows as files gone
 //
 // Each is a few queries or stat calls -- never a walk -- because the report runs every six hours and after every change.
@@ -331,38 +330,6 @@ async function alerts(): Promise<HealthCheck> {
   };
 }
 
-// ── BookOrbit sync ────────────────────────────────────────────────────────────────────────────────────────────────────
-
-export const BOOKORBIT_STALE_MS = 2 * HOUR;
-
-async function bookorbit(): Promise<HealthCheck | null> {
-  const links = await q<{ user_id: string; username: string | null; last_run: Date | null; last_error: string | null }>(
-    `SELECT b.user_id, u.username, b.last_run, b.last_error FROM bookorbit_link b LEFT JOIN users u ON u.id = b.user_id WHERE b.enabled`,
-  ).catch(() => null);
-  if (!links?.length) return null;
-  const now = Date.now();
-  const items: HealthItem[] = links.map((l) => {
-    const last = l.last_run ? new Date(l.last_run).getTime() : null;
-    const stale = last !== null && now - last > BOOKORBIT_STALE_MS;
-    const bad = !!l.last_error || stale;
-    return {
-      title: `BookOrbit sync${l.username ? ` (${l.username})` : ''}`,
-      ...line([
-        l.last_error ? `the last sync failed: ${l.last_error.slice(0, 200)}` : null,
-        last === null ? 'no successful sync yet' : `last successful sync ${ago(now - last)} ago`,
-      ].filter(Boolean).join('; ')),
-      ...(bad ? { key: `bookorbit:${l.user_id}` } : { info: true }),
-    };
-  });
-  const bad = items.filter((i) => !i.info).length;
-  return {
-    id: 'bookorbit', title: 'BookOrbit sync', status: bad ? 'warn' : 'ok',
-    ...summary(bad ? `${bad} BookOrbit link${plural(bad, ' is', 's are')} not syncing` : 'reading progress syncs with BookOrbit'),
-    ...note('A sync runs every 30 seconds. Warns when the last one failed, or when none succeeded for two hours. Settings → BookOrbit has the link.'),
-    items,
-  };
-}
-
 // ── chapter files present ─────────────────────────────────────────────────────────────────────────────────────────────
 
 export const FILES_SAMPLE = 200;
@@ -406,7 +373,7 @@ async function filesPresent(): Promise<HealthCheck | null> {
 // ── the run ───────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 const RUN: Record<ExtraCheck, () => Promise<HealthCheck | null>> = {
-  backups, 'db-disk': dbDisk, 'db-errors': dbErrors, jobs, alerts, bookorbit, 'files-present': filesPresent,
+  backups, 'db-disk': dbDisk, 'db-errors': dbErrors, jobs, alerts, 'files-present': filesPresent,
 };
 
 /** Every extra card, each on its own: one that throws is left out, never the report. */

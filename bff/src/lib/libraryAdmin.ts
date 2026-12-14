@@ -796,10 +796,9 @@ const BOOK_KEYED_TABLES = [...BOOK_KEYED_USER_TABLES, 'book_overrides', 'page_ha
   'koreader_hashes','koreader_progress','opds_estimated_bookmarks',
   // Registered 2026-12-02 (forgetSeries.int.test.ts's schema probe found them orphaned on every forget). Cascading:
   // other sources' kept copies (lib_book_versions), a page's panels (page_panels), an account's pick of a chapter's copy
-  // (user_book_version). No FK, so before this they outlived the chapter: BookOrbit progress cursors
-  // (bookorbit_sync_state), a reader's "Remove from history" marks (history_hidden) and edge-mark findings
+  // (user_book_version). No FK, so before this they outlived the chapter: a reader's "Remove from history" marks (history_hidden) and edge-mark findings
   // (edge_marks, keyed by path but naming the chapter).
-  'lib_book_versions', 'page_panels', 'user_book_version', 'bookorbit_sync_state', 'history_hidden', 'edge_marks'] as const;
+  'lib_book_versions', 'page_panels', 'user_book_version', 'history_hidden', 'edge_marks'] as const;
 /** Every table keyed on the series id. lib_books and lib_series themselves come last, on their own. */
 const SERIES_KEYED_TABLES = [
   'favorites', 'collection_items', 'ratings', 'series_colors', 'series_art', 'series_local_art', 'series_title_art', 'series_seen', 'series_trackers',
@@ -838,10 +837,10 @@ const SERIES_KEYED_TABLES = [
   // Its English, romaji and native titles from AniList (lib/otherTitles.ts). Cascades too; named for the same count.
   'series_other_titles',
   // Registered 2026-12-02 (forgetSeries.int.test.ts's schema probe). Cascading: chapter names borrowed from another
-  // source, endorsed copies, a light-novel link, the account subscriptions and "next chapter" watches, an account's
+  // source, endorsed copies, the account subscriptions and "next chapter" watches, an account's
   // source choice. No FK, so before this they outlived the series: the official chapter count, the volume list, the
   // volumes already announced and the accounts waiting for whole volumes.
-  'series_borrowed_names', 'series_chapter_endorse', 'series_novel_links', 'series_subscriptions', 'chapter_watch',
+  'series_borrowed_names', 'series_chapter_endorse', 'series_subscriptions', 'chapter_watch',
   'user_series_source', 'series_official', 'series_volumes', 'volume_announced', 'volume_watch',
 ] as const;
 

@@ -1,5 +1,5 @@
 // Background jobs and notifications (2026-12-02): the pure rules -- the quiet gate, the stored-clock boot delays, quiet hours,
-// the catch-up's collapse, the digest merge, the BookOrbit full pass's hour, the cover-title batch's hour, panel detection's
+// the catch-up's collapse, the digest merge, the cover-title batch's hour, panel detection's
 // night. No database: the modules are imported with a placeholder DSN, and nothing here queries.
 import test, { before } from 'node:test';
 import assert from 'node:assert/strict';
@@ -12,7 +12,6 @@ let gate: typeof import('../src/lib/quietGate');
 let clock: typeof import('../src/lib/jobClock');
 let held: typeof import('../src/lib/notify/held');
 let catchUp: typeof import('../src/lib/notify/catchUp');
-let bo: typeof import('../src/lib/bookorbitSync');
 let titles: typeof import('../src/lib/titleExtractionBatch');
 let panels: typeof import('../src/lib/panelJob');
 let reader: typeof import('../src/lib/notify/readerEmail');
@@ -23,7 +22,6 @@ before(async () => {
   clock = await import('../src/lib/jobClock');
   held = await import('../src/lib/notify/held');
   catchUp = await import('../src/lib/notify/catchUp');
-  bo = await import('../src/lib/bookorbitSync');
   titles = await import('../src/lib/titleExtractionBatch');
   panels = await import('../src/lib/panelJob');
   reader = await import('../src/lib/notify/readerEmail');
@@ -135,16 +133,6 @@ test('a reader digest says new chapters and upgrades apart', () => {
   assert.equal(reader.readerDigestLine([{ id: 'a', title: 'A', added: 0, upgraded: 1 }]), '1 chapter replaced with a better copy');
   assert.equal(reader.readerDigestLine([{ id: 'a', title: 'A', added: 1 }, { id: 'b', title: 'B', added: 0, upgraded: 3 }]),
     'A: a new chapter\n3 chapters replaced with better copies');
-});
-
-test('the BookOrbit full pass runs once a day, at or after 14:00', () => {
-  const t = (d: number, h: number, m = 0) => new Date(2026, 11, d, h, m).getTime();
-  assert.equal(bo.fullDue(0, t(2, 3)), true, 'never run: now');
-  assert.equal(bo.fullDue(t(1, 14, 5), t(2, 3)), false, 'yesterday afternoon covers tonight');
-  assert.equal(bo.fullDue(t(1, 14, 5), t(2, 13, 59)), false);
-  assert.equal(bo.fullDue(t(1, 14, 5), t(2, 14, 0)), true, 'due at 14:00');
-  assert.equal(bo.fullDue(t(2, 14, 1), t(2, 20)), false, 'once');
-  assert.equal(bo.fullDue(t(1, 9), t(2, 3)), true, 'none since yesterday 14:00: due, even at night (a missed day)');
 });
 
 test('the cover-title batch runs two hours after the backup', () => {

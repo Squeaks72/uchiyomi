@@ -1975,31 +1975,16 @@ CREATE INDEX IF NOT EXISTS collections_shared_idx ON collections (shared) WHERE 
 ALTER TABLE server_settings ADD COLUMN IF NOT EXISTS backup_enabled boolean NOT NULL DEFAULT true;
 ALTER TABLE server_settings ADD COLUMN IF NOT EXISTS backup_keep int;
 
--- Two-way reading-state sync with BookOrbit (lib/bookorbitSync.ts). One link (the admin who set it up, their own reading);
--- secrets are sealed. bookorbit_sync_state remembers what each side looked like at the last sync, per chapter.
-CREATE TABLE IF NOT EXISTS bookorbit_link (
-  user_id      uuid PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
-  enabled      boolean NOT NULL DEFAULT false,
-  url          text NOT NULL DEFAULT '',
-  username     text NOT NULL DEFAULT '',
-  password_enc text,
-  db_url_enc   text,
-  path_prefix  text NOT NULL DEFAULT '/books/manga',
-  last_run     timestamptz,
-  full_at      timestamptz,
-  last_result  jsonb,
-  last_error   text
-);
-CREATE TABLE IF NOT EXISTS bookorbit_sync_state (
-  user_id   uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  book_id   text NOT NULL,
-  ui_page   int NOT NULL,
-  ui_done   boolean NOT NULL,
-  bo_page   int NOT NULL,
-  bo_done   boolean NOT NULL,
-  synced_at timestamptz NOT NULL DEFAULT now(),
-  PRIMARY KEY (user_id, book_id)
-);
+-- 2026-12-14: the BookOrbit integration (two-way reading-state sync, the Light novel card) is removed from the fork. Its
+-- tables go: the links (sealed logins and the read-only database address), the per-chapter sync cursors, the hand-attached
+-- light novels, AniList's novels kept per entry, and the sync's external-reading baseline.
+DROP TABLE IF EXISTS bookorbit_sync_state;
+DROP TABLE IF EXISTS bookorbit_link;
+DROP TABLE IF EXISTS series_novel_links;
+ALTER TABLE IF EXISTS anilist_related DROP COLUMN IF EXISTS novels;
+DO $$ BEGIN
+  IF to_regclass('external_sync_baselines') IS NOT NULL THEN DELETE FROM external_sync_baselines WHERE origin = 'bookorbit'; END IF;
+END $$;
 
 -- Admin -> Library -> Unmapped files: a file an admin deleted is moved to <downloads>/.recycle and recorded here, restorable
 -- until unmapped_recycle_days have passed (lib/unmapped.ts). Additive: older versions ignore both.
@@ -2469,17 +2454,6 @@ CREATE TABLE IF NOT EXISTS volume_watch (
 -- Other sources' copies of a chapter, kept beside the endorsed one (the row in lib_books). A series that keeps every
 -- source's copy has one row per chapter per followed source here; the file sits in a hidden .versions folder the scanner
 -- skips. Reading progress stays on the lib_books row: the chapter number is the chapter, whichever copy was opened.
--- The light novels AniList relates an entry to (the Light novel card). NULL on a row stored before they were kept: it is asked again.
-ALTER TABLE IF EXISTS anilist_related ADD COLUMN IF NOT EXISTS novels jsonb;
--- A BookOrbit series an admin attached to a series by hand as its light novel (the Light novel card), for the one the title match
--- misses. bo_series_id is BookOrbit's book_series.id; the name and volumes are read from BookOrbit when the card is drawn.
-CREATE TABLE IF NOT EXISTS series_novel_links (
-  series_id    text NOT NULL REFERENCES lib_series(id) ON DELETE CASCADE,
-  bo_series_id int  NOT NULL,
-  created_by   uuid,
-  created_at   timestamptz NOT NULL DEFAULT now(),
-  PRIMARY KEY (series_id, bo_series_id)
-);
 CREATE TABLE IF NOT EXISTS lib_book_versions (
   book_id      text NOT NULL REFERENCES lib_books(id) ON DELETE CASCADE,
   source_id    text NOT NULL,

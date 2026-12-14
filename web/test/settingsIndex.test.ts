@@ -28,8 +28,7 @@ const read = (p: string) => readFileSync(join(ROOT, p), 'utf8');
 const code = (src: string): string =>
   src.replace(/\/\*[\s\S]*?\*\//g, '').split('\n').filter((l) => !l.trim().startsWith('//')).join('\n');
 const PAGES: Array<[SettingsIndex, string[]]> = [
-  // ProfileBookOrbit.tsx (fork): the BookOrbit row, drawn on Connections and named in the registry for search.
-  [PROFILE_SETTINGS, ['components/ProfileSettings.tsx', 'components/ProfileBookOrbit.tsx']],
+  [PROFILE_SETTINGS, ['components/ProfileSettings.tsx']],
   [ADMIN_SETTINGS, ['components/AdminSettings.tsx', 'components/ArchiveSettings.tsx', 'components/PolitenessSettings.tsx', 'components/AdminNotifications.tsx', 'components/TranslateSettings.tsx', 'components/NetworkSettings.tsx', 'components/BackupList.tsx']],
 ];
 const ALL: Record<SettingsCondition, boolean> = { web: true, 'local-accounts': true, extensions: true, pointer: true, talk: true, 'native-app-controls': true };

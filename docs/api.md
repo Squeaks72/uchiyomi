@@ -810,7 +810,7 @@ configured nightly acts on every finding in it), `rootCause` (`{check, text}` wh
 moved there: frozen series waiting only for the extension engine, sources failing only because the Cloudflare solver is
 down) and `fingerprint`. The summary's `key` (also sent as `fingerprint`) now changes when a new finding appears inside
 a check that was already amber, not only when which checks found something changes. New checks: `backups`, `db-disk`,
-`db-errors`, `jobs`, `alerts`, `bookorbit`, `files-present`. `GET /api/admin/health/history?days=30` answers
+`db-errors`, `jobs`, `alerts`, `files-present`. `GET /api/admin/health/history?days=30` answers
 `{content: [{at, check, status, count}]}`, one row per check per stored report, kept 90 days.
 `POST /api/admin/health/:check/snooze` takes `{days: 1|7|30, findings?: string[]}` (finding keys; none snoozes the whole
 check) and `DELETE` the same path ends them (optionally `{findings}`); both answer `{ok, check, snoozedUntil, findings}`.
@@ -1301,7 +1301,7 @@ DELETE /api/series/:id/listing-progress
 GET    /api/translate             GET    /api/books/:id/translations
 POST   /api/books/:id/translations
 GET    /api/hero                               GET    /api/series/:id/chapter
-GET    /api/series/:id/novels                  POST   /api/updates/check
+POST   /api/updates/check
 ```
 
 **Find similar** (fork). `GET /api/series/:id/similar/facets` answers `{lookups, genres, tags: [{name, rank}]}`: the genres and
@@ -1826,8 +1826,6 @@ GET    /api/ignored-titles                     PUT    /api/ignored-titles
 GET    /api/collections/:id/export             POST   /api/collections/import
 POST   /api/collections/:id/wants              DELETE /api/collections/:id/wants/:key
 GET    /api/me/notify-prefs                    PUT    /api/me/notify-prefs
-GET    /api/me/bookorbit                       PUT    /api/me/bookorbit
-DELETE /api/me/bookorbit                       POST   /api/me/bookorbit/test
 ```
 
 ### Chapter comments
@@ -2178,8 +2176,6 @@ POST   /api/admin/import/batches/:id/run
 PATCH  /api/admin/import/candidates/:cid
 GET    /api/admin/backups                      DELETE /api/admin/users/:id/tokens
 GET    /api/admin/notify-quiet                 PUT    /api/admin/notify-quiet
-GET    /api/admin/bookorbit-sync               PUT    /api/admin/bookorbit-sync
-POST   /api/admin/bookorbit-sync/test          POST   /api/admin/bookorbit-sync/run
 GET    /api/admin/comics/settings       PUT    /api/admin/comics/settings
 POST   /api/admin/comics/test           GET    /api/admin/comics/lookup
 GET    /api/admin/comics/runs           POST   /api/admin/comics/runs

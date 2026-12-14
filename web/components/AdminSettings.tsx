@@ -55,7 +55,6 @@ import { joinSentences } from '@/lib/jobs';
 import { clockText, hoursText, intervalChoices } from '@/lib/settingsChoices';
 import { TitleLogoScan } from '@/components/TitleLogoScan';
 import { AutomaticCoverTitles } from '@/components/TitleExtraction';
-import { BookOrbitSync } from '@/components/BookOrbitSync';
 import { ComicsSettings } from './ComicsSettings';
 
 /** One PATCH. Resolves once the server has answered, so the row that called it can show its tick. */
@@ -468,10 +467,8 @@ function ServerSection({ data, save }: { data: any; save: Save }) {
           Not on desktop: its server is reached from its own computer alone, always at home. */}
       {!desktop && <NetworkSettings />}
 
-      {/* Other apps this server talks to (2026-12-02): BookOrbit's two-way sync, out of Maintenance → Advanced, which now
-          holds maintenance alone. */}
+      {/* Other services this server talks to. */}
       <RowGroup title={tr('Connections')}>
-        <RowBlock id="bookorbit-sync"><BookOrbitSync /></RowBlock>
         {/* Fork (2026-12-11): western comics -- metadata accounts and the services issues are fetched through. */}
         <RowBlock id="comics-sources"><ComicsSettings /></RowBlock>
       </RowGroup>
@@ -744,7 +741,7 @@ function MaintenanceSection({ data, save }: { data: any; save: Save }) {
         )}
       </RowGroup>
 
-      {/* Set once and forgotten: the bin's length and the extension checks. BookOrbit's sync is under Server → Connections. */}
+      {/* Set once and forgotten: the bin's length and the extension checks. */}
       <MoreOptions id="maintenance-advanced">
       <RowGroup title={tr('Unmapped files')}>
         <RowBlock id="unmapped-recycle-days">

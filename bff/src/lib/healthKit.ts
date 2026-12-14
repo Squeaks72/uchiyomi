@@ -59,4 +59,4 @@ export const allRows = (c: HealthCheck): readonly HealthItem[] => c[ALL_ROWS] ??
 export const CAUSED_BY: unique symbol = Symbol('the check whose finding this row really is');
 
 /** The cards lib/healthExtra.ts adds (2026-12-02). Here, in the leaf module, because lib/health.ts lists them as it loads. */
-export const EXTRA_CHECKS = ['backups', 'db-disk', 'db-errors', 'jobs', 'alerts', 'bookorbit', 'files-present'] as const;
+export const EXTRA_CHECKS = ['backups', 'db-disk', 'db-errors', 'jobs', 'alerts', 'files-present'] as const;

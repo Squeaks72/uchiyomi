@@ -11,7 +11,6 @@ import { keepVersion, refreshColoredListing } from '../lib/bookVersions';
 import { keepAllVersions, keepingNow } from '../lib/versionKeeper';
 import { logAudit } from '../lib/audit';
 import { followNotifyOn } from '../lib/follow';
-import { searchNovelSeries } from '../lib/bookorbitSync';
 import { dropVersion, endorseChapter, endorsePlan, runEndorse } from '../lib/endorse';
 
 /**

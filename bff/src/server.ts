@@ -12,7 +12,6 @@ import { scheduleEdgeMarks, runEdgeMarks } from './lib/edgeMarks';
 import { bootDelay, stampRun, stamped } from './lib/jobClock';
 import { catchUp, CATCH_UP_MS } from './lib/notify/catchUp';
 import notifyPrefsRoutes from './routes/notifyPrefs';
-import bookorbitMeRoutes from './routes/bookorbitMe';
 import { scheduleVersionKeeper } from './lib/versionKeeper';
 import { scheduleEndorser } from './lib/endorse';
 import Fastify from 'fastify';
@@ -55,7 +54,6 @@ import { runSweep } from './lib/updater';
 import { behindCount, finishDownloadsOn, nextCooldownEnd as finishCooldownEnd, wantQuiet, FINISH_MINUTES, FINISH_PER_SERIES, FINISH_SWEEP_MAX } from './lib/finishDownloads';
 import { refreshMissingRadars } from './lib/releaseRadar';
 import { purgeRecycled } from './lib/unmapped';
-import { runSync } from './lib/bookorbitSync';
 import { runRepair, setRepairNext, REPAIR_HOURS, repairHourOf, recordNightlyEnd, type NightlyGate, type RepairResult } from './lib/repair';
 import { checkNightly, engineWatchTick } from './lib/healthAlerts';
 import { backupWithin, BACKUP_WARN_H, jobClocks } from './lib/healthExtra';
@@ -339,7 +337,6 @@ async function main() {
   await app.register(readerEmailRoutes);
   // Quiet hours, 18+ in notifications and the last email failure (Profile -> Notifications), and the targets' quiet hours.
   await app.register(notifyPrefsRoutes);
-  await app.register(bookorbitMeRoutes);
   await app.register(edgeMarkRoutes);
   // Translated pages (v0.85.0): answers "off" until an admin downloads the engine and turns it on. Hidden on desktop
   // (DESKTOP_HIDDEN_ROUTES), whose server runs inside the app, where the engine's processes cannot (docs/DESKTOP.md).
@@ -917,24 +914,6 @@ async function main() {
    * only: it reads lib_books.
    */
   if (OWNED) void bootDelay('autoHero', 24 * 60 * 60 * 1000).then((d) => startHeroWarmup(app.log, d, 'autoHero'));
-
-  // BookOrbit reading-state sync (lib/bookorbitSync.ts): a pass every BOOKORBIT_SYNC_SECONDS (30), looking only at what
-  // moved since the last one; a full look on enabling and once a day from 14:00 (FULL_HOUR; it was every six hours, the night
-  // included). Every enabled link is passed over, one per account. Nothing happens until an admin sets it up.
-  if (OWNED) {
-    const every = Math.max(10, Number(process.env.BOOKORBIT_SYNC_SECONDS) || 30) * 1000;
-    const tick = async () => {
-      try {
-        const r = await runSync();
-        if (r?.error) app.log.warn(`bookorbit sync: ${r.error}`);
-        else if (r && (r.pushed || r.pulled)) app.log.info(`bookorbit sync: pushed ${r.pushed}, pulled ${r.pulled}${r.full ? ' (full)' : ''}`);
-      } catch (e) {
-        app.log.error(e as any);
-      }
-      setTimeout(tick, every).unref();
-    };
-    setTimeout(tick, firstRunFloor(2 * 60 * 1000, 'bookorbitSync')).unref();
-  }
 
   // The unmapped-files bin (lib/unmapped.ts): files an admin deleted from Admin -> Library wait here for
   // `unmapped_recycle_days`, then go for good. Daily, first look twenty minutes after boot; the limit is read each time.
