@@ -18,7 +18,7 @@
 // sheet are sheets of their own, so this one closes before either opens (one sheet at a time).
 import { useState, type ReactNode } from 'react';
 import Link from 'next/link';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import { t as tr } from '@/lib/i18n';
 import { isDesktop } from '@/lib/desktop';
@@ -26,8 +26,8 @@ import { numberText } from '@/lib/format';
 import { useTicker } from '@/lib/ticker';
 import { sourceTestOutcome, testClock, type TestAnswer } from '@/lib/sourceEvidence';
 import {
-  backupLine, failingSince, libraryHref, limitLine, sheetFacts, sheetKeys, sourceSays, turnOffQuestion, turnOffRequest, turnOnRequest,
-  usedBy, usedByLink, type OverviewSource, type SheetKey, type SourceEvidenceRow, type SourcesOverview,
+  backupLine, failingSince, libraryHref, limitLine, sheetFacts, sheetKeys, sourceSays, turnOffAnswer, turnOffQuestion, turnOffRequest, turnOnRequest,
+  usedBy, usedByLink, type OverviewSource, type SheetKey, type SourceEvidenceRow, type SourcesOverview, type TurnOffPreview,
 } from '@/lib/sourcesPanel';
 import { extSourceIdOf } from '@/lib/sourcePrefs';
 import { extLanguagesText, sourcesAreSites, type ExtStatus, type InstalledExt } from '@/lib/extensions';
@@ -274,7 +274,7 @@ export function SourceSheet({ target, overview, evidence, testMs, status, action
             {asking === 'turn-off' && (
               <div role="alertdialog" aria-label={tr('Turn off {name}?', { name: `⁨${s.name}⁩` })} className="mt-3 border-s-2 border-amber-400 bg-ink-850/80 py-2.5 pe-2 ps-3" data-source-off-confirm>
                 <p className="text-sm text-fog-100">{tr('Turn off {name}?', { name: `⁨${s.name}⁩` })}</p>
-                <p className="mt-0.5 text-[12px] leading-relaxed text-fog-400">{turnOffQuestion(s)}</p>
+                <TurnOffSays s={s} onOpen={onClose} onFind={() => { setAsking(null); onReplace(s, true); }} />
                 <div className="mt-2.5 flex flex-wrap gap-2">
                   {/* Cancel takes the focus: a second Enter on Turn off must not switch it off. */}
                   <button type="button" autoFocus onClick={() => setAsking(null)} className="btn-key">{tr('Cancel')}</button>
@@ -383,5 +383,49 @@ export function SourceSheet({ target, overview, evidence, testMs, status, action
         )}
       </div>
     </Sheet>
+  );
+}
+
+/**
+ * Turn off's question (2026-12-16): which of the series that use the source have no other working source, and stop
+ * updating -- named, each a link to its page -- or that every one of them keeps updating (bff lib/soleSource.ts). Until
+ * the server answers, and if it cannot, the plain question: every series stops getting chapters from this source.
+ */
+function TurnOffSays({ s, onOpen, onFind }: { s: OverviewSource; onOpen: () => void; onFind: () => void }) {
+  const preview = useQuery({
+    queryKey: ['turn-off-preview', s.id],
+    queryFn: () => api<TurnOffPreview>(`/api/admin/sources/${encodeURIComponent(s.id)}/turn-off-preview`),
+    staleTime: 0,
+  });
+  const p = preview.data;
+  if (!p) {
+    return (
+      <p className="mt-0.5 text-[12px] leading-relaxed text-fog-400" aria-busy={preview.isPending || undefined}>
+        {turnOffQuestion(s)}
+      </p>
+    );
+  }
+  const said = turnOffAnswer(p);
+  return (
+    <div data-source-off-sole={p.sole.length}>
+      <p className="mt-0.5 text-[12px] leading-relaxed text-fog-300">{said.lead}</p>
+      {p.sole.length > 0 && (
+        <ul className="mt-1.5 max-h-48 space-y-0.5 overflow-y-auto text-[13px]" data-lenis-prevent>
+          {p.sole.map((x) => (
+            <li key={x.id} className="min-w-0">
+              <Link href={`/series/?id=${encodeURIComponent(x.id)}`} onClick={onOpen} dir="auto"
+                className="block truncate text-fog-100 underline decoration-fog-600 underline-offset-2 hover:text-fog-50 hover:decoration-fog-300" data-source-off-series={x.id}>
+                {x.title}
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+      {said.tail && <p className="mt-1.5 text-[12px] leading-relaxed text-fog-400">{said.tail}</p>}
+      {/* One by one moves the series whose main source this is; a series that only follows it is fixed on its own page. */}
+      {p.sole.some((x) => x.main) && (
+        <button type="button" onClick={onFind} className="btn-key mt-2" data-source-off-find>{tr('Find another source')}</button>
+      )}
+    </div>
   );
 }

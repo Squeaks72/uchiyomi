@@ -222,6 +222,11 @@ function otherHalf(all: readonly string[], k: string, at: number, one: boolean):
 
 /** Pairs English inflects around the count as well as after it, named explicitly: singular → plural. */
 const IRREGULAR_PAIRS: Record<string, string> = {
+  // 2026-12-16, Turn off's question (lib/sourcesPanel.ts turnOffAnswer): the one series is "the series", not "all 1".
+  'The series that uses it also follows another source, so it’ll keep updating.': 'All {n} series also follow another source, so they’ll keep updating.',
+  'The series that uses it has no other working source, so it stops getting new chapters until you turn this one back on:':
+    'None of the {n} series that use it has another working source, so they all stop getting new chapters until you turn it back on:',
+  'The other one also follows another source, so it’ll keep updating.': 'The other {m} also follow another source, so they’ll keep updating.',
   '1 is not listed yet and comes with the next check.': '{m} are not listed yet and come with the next check.',
   // v0.79.0, Find missing's chapters left to Finish downloads on their own: the verb and two pronouns agree.
   '1 will download on its own when its site is ready.': '{m} will download on their own when their site is ready.',
@@ -289,6 +294,11 @@ const IRREGULAR_PAIRS: Record<string, string> = {
 };
 /** Keys that look counted and are not a pair, each with why. Not a place to park a new key. */
 const NOT_PAIRED: Record<string, string> = {
+  // 2026-12-16, Turn off's question (lib/sourcesPanel.ts turnOffAnswer): said only when some, not all, of the series stop.
+  'Only this one of the {n} series has no other working source, and stops getting new chapters until you turn it back on:':
+    'n is every series that uses the source, at least 2 when one of them stops and another does not: never 1',
+  'Only these {k} of the {n} series have no other working source, and stop getting new chapters until you turn it back on:':
+    'k is 2 or more (one has its own sentence) and n more than k: never 1',
   '1 to 64 letters, digits, - or _': 'a range, not a count',
   // #275: the setup card's memory, as docs/extensions.md says it.
   'The extension engine runs Mihon and Tachiyomi extensions for Uchiyomi. It is an optional extra that uses 1 to 1.5 GB of memory; MangaDex and sites you add by address work without it.':

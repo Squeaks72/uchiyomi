@@ -2101,7 +2101,7 @@ POST   /api/admin/sources/find/stop
 POST   /api/admin/sources/find/:runId/follow
 POST   /api/admin/sources/find/:runId/dismiss
 POST   /api/admin/sources/find/:runId/promote
-GET    /api/admin/sources/:id/replace-preview
+GET    /api/admin/sources/:id/replace-preview  GET    /api/admin/sources/:id/turn-off-preview
 GET    /api/admin/sources/:id/one-by-one  GET    /api/admin/series/:id/one-by-one
 GET    /api/admin/series/:id/delete-from-library  POST   /api/admin/series/:id/delete-from-library
 POST   /api/admin/sources/reload  GET    /api/admin/sources/custom
@@ -3168,6 +3168,12 @@ one step takes the rest a series at a time: `GET /api/admin/sources/:id/one-by-o
 sources to look on, best first), `GET /api/admin/series/:id/one-by-one?sources=a,b[&q=…]` one series' candidates on
 those sources in that order (cover, title, author, chapter count, latest number, `sure` and why not), and a move is
 `POST /api/admin/series/:id/attach-source`.
+
+**Turn off's question** (since 2026-12-16, fork; bff lib/soleSource.ts). `GET /api/admin/sources/:id/turn-off-preview`
+answers `{uses, sole}`: how many series use the source (its main ones and its followers), and, by title, the ones that
+have no other usable source -- their main source or a followed one, loaded, switched on, not cooling down and not
+failing -- so they stop getting new chapters while it is off (`sole[]`: id, title, `main` when it is their main source).
+The source sheet's Turn off confirmation says all the others keep updating.
 
 **Delete from library** (since 2026-12-16, fork; One by one's third choice beside Move and Skip, bff
 lib/deleteFromLibrary.ts). `GET /api/admin/series/:id/delete-from-library` answers what the confirmation shows: `{id, title,

@@ -420,6 +420,45 @@ export function turnOffQuestion(s: Pick<OverviewSource, 'main' | 'followed'>): s
     : tr('{n} series use it. They stop getting new chapters from this source until you turn it back on. Nothing is deleted.', { n: numberText(n) });
 }
 
+/** GET /api/admin/sources/:id/turn-off-preview (2026-12-16, bff lib/soleSource.ts): who stops updating without it. */
+export interface TurnOffPreview {
+  uses: number;
+  /** The series with no other working source, by title; `main` when it is their main source (One by one can move it). */
+  sole: Array<{ id: string; title: string; main: boolean }>;
+}
+
+/**
+ * What Turn off says once the server has answered: `lead` above the list of the series that stop updating (none when
+ * every series has another working source), `tail` under it. "All 27 series also follow another source, so they'll
+ * keep updating." when none depends on it alone; otherwise only those, named, stop.
+ */
+export function turnOffAnswer(p: TurnOffPreview): { lead: string; tail: string | null } {
+  const n = p.uses;
+  const k = p.sole.length;
+  const keep = tr('Nothing is deleted.');
+  if (k === 0) {
+    return {
+      lead: n === 1 ? joinSentences(tr('The series that uses it also follows another source, so it’ll keep updating.'), keep)
+        : joinSentences(tr('All {n} series also follow another source, so they’ll keep updating.', { n: numberText(n) }), keep),
+      tail: null,
+    };
+  }
+  if (k >= n) {
+    return {
+      lead: n === 1 ? tr('The series that uses it has no other working source, so it stops getting new chapters until you turn this one back on:')
+        : tr('None of the {n} series that use it has another working source, so they all stop getting new chapters until you turn it back on:', { n: numberText(n) }),
+      tail: keep,
+    };
+  }
+  const m = n - k;
+  return {
+    lead: k === 1 ? tr('Only this one of the {n} series has no other working source, and stops getting new chapters until you turn it back on:', { n: numberText(n) })
+      : tr('Only these {k} of the {n} series have no other working source, and stop getting new chapters until you turn it back on:', { k: numberText(k), n: numberText(n) }),
+    tail: joinSentences(m === 1 ? tr('The other one also follows another source, so it’ll keep updating.')
+      : tr('The other {m} also follow another source, so they’ll keep updating.', { m: numberText(m) }), keep),
+  };
+}
+
 /** The Library, filtered to the series whose main source this is (LibraryFilters' Main source), or that follow it. */
 export function libraryHref(s: Pick<OverviewSource, 'id' | 'main'>): string {
   return s.main > 0 ? `/library/?src=${encodeURIComponent(s.id)}` : `/library/?anysrc=${encodeURIComponent(s.id)}`;

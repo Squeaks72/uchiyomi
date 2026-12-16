@@ -8,6 +8,9 @@
  *   GET /api/admin/series/:id/one-by-one?sources=a,b[&q=words]  one series' candidates on those sources, in that order:
  *                                                               `{series, candidates[], asked[]}`; 404 for a series this
  *                                                               admin may not see
+ *   GET /api/admin/sources/:id/turn-off-preview                 Turn off's question (2026-12-16, lib/soleSource.ts):
+ *                                                               `{uses, sole[]}`, the series that have no other working
+ *                                                               source and stop updating
  */
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
@@ -15,11 +18,17 @@ import { userIdOf, roleOf } from '../lib/auth';
 import { seriesVisible, viewCtxFor } from '../lib/visibility';
 import { oneByOneCandidates, oneByOneQueue } from '../lib/oneByOne';
 import { seriesAndChapters } from './sources';
+import { turnOffPreview } from '../lib/soleSource';
 
 export default async function oneByOneRoutes(app: FastifyInstance) {
   app.get('/api/admin/sources/:id/one-by-one', async (req) => {
     const { id } = req.params as { id: string };
     return oneByOneQueue(id, await viewCtxFor(userIdOf(req), roleOf(req)));
+  });
+
+  app.get('/api/admin/sources/:id/turn-off-preview', async (req) => {
+    const { id } = req.params as { id: string };
+    return turnOffPreview(id);
   });
 
   app.get('/api/admin/series/:id/one-by-one', async (req, reply) => {

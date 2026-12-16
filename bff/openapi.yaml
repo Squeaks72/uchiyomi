@@ -16471,6 +16471,39 @@ paths:
           description: Not authenticated
         "403":
           description: "Forbidden: token scope, account permission or age limit"
+  /api/admin/sources/{id}/turn-off-preview:
+    get:
+      tags:
+        - admin
+      summary: "Turn off: which series would stop updating without this source (2026-12-16)."
+      operationId: getApiAdminSourcesIdTurnOffPreview
+      description: >-
+        Requires an admin account and a token carrying the admin scope. `uses` counts the series whose main source this
+        is or that follow it; `sole` (id, title, main) lists those with no other usable source -- their main source or a
+        followed one, loaded, switched on, not cooling down and not failing -- which stop getting new chapters while it
+        is off. Title order. Writes nothing.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [uses, sole]
+                properties:
+                  uses: { type: integer }
+                  sole: { type: array, items: { type: object } }
+        "401":
+          description: Not authenticated
+        "403":
+          description: "Forbidden: token scope, account permission or age limit"
   /api/admin/series/{id}/one-by-one:
     get:
       tags:

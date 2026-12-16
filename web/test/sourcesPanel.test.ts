@@ -17,7 +17,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { setActiveLocale } from '../lib/format';
 import { setActiveDict } from '../lib/i18n';
 import {
-  attentionRows, backupLine, initialView, limitLine, needsAttention, replaceLine, replacePlan, rowAction, settingsTarget, sheetKeys, splitSources, turnOffQuestion,
+  attentionRows, backupLine, initialView, limitLine, needsAttention, replaceLine, replacePlan, rowAction, settingsTarget, sheetKeys, splitSources, turnOffAnswer, turnOffQuestion,
   type OverviewSource, type ReplacePreview, type SourcesOverview,
 } from '../lib/sourcesPanel';
 import { makeMainQuestion, mayMakeMain } from '../lib/mainSource';
@@ -457,6 +457,34 @@ test('Turn off asks first inside the sheet when series use the source, with word
   // Remove is a site's, through retire: a source some series still use as their main source is refused, in words.
   assert.match(sheet, /await api\(`\/api\/admin\/sources\/\$\{encodeURIComponent\(s\.id\)\}\/retire`, \{ json: \{ how: 'remove' \} \}\);/);
   assert.match(sheet, /setRefusal\(\{ key, text: msgOf\(e, tr\('Could not save that'\)\) \}\);/, 'a refused Remove is not said in the server\'s words');
+});
+
+test('Turn off names the series that depend on the source alone, and says the rest keep updating (2026-12-16)', () => {
+  // The owner's ToonTop (EN): "27 series use it. They stop getting new chapters…" was true of none that also follow
+  // another source. Reintroduce the plain question in the sheet and the first assertion fails.
+  const sheet = code('components/SourceSheet.tsx');
+  assert.match(sheet, /data-source-off-confirm>[\s\S]*<TurnOffSays s=\{s\}/, 'the question does not ask which series depend on it');
+  assert.match(sheet, /\/api\/admin\/sources\/\$\{encodeURIComponent\(s\.id\)\}\/turn-off-preview/);
+  assert.match(sheet, /href=\{`\/series\/\?id=\$\{encodeURIComponent\(x\.id\)\}`\}/, 'a series that stops is not a link to its page');
+  assert.match(sheet, /p\.sole\.some\(\(x\) => x\.main\) && \(\s*<button[^>]*onClick=\{onFind\}/, 'no way into One by one');
+  const one = (id: string, main = true) => ({ id, title: id, main });
+  assert.deepEqual(turnOffAnswer({ uses: 27, sole: [] }), {
+    lead: 'All 27 series also follow another source, so they’ll keep updating. Nothing is deleted.', tail: null,
+  });
+  assert.deepEqual(turnOffAnswer({ uses: 1, sole: [] }), {
+    lead: 'The series that uses it also follows another source, so it’ll keep updating. Nothing is deleted.', tail: null,
+  });
+  assert.deepEqual(turnOffAnswer({ uses: 27, sole: [one('a'), one('b'), one('c', false)] }), {
+    lead: 'Only these 3 of the 27 series have no other working source, and stop getting new chapters until you turn it back on:',
+    tail: 'The other 24 also follow another source, so they’ll keep updating. Nothing is deleted.',
+  });
+  assert.deepEqual(turnOffAnswer({ uses: 2, sole: [one('a')] }), {
+    lead: 'Only this one of the 2 series has no other working source, and stops getting new chapters until you turn it back on:',
+    tail: 'The other one also follows another source, so it’ll keep updating. Nothing is deleted.',
+  });
+  assert.equal(turnOffAnswer({ uses: 2, sole: [one('a'), one('b')] }).lead,
+    'None of the 2 series that use it has another working source, so they all stop getting new chapters until you turn it back on:');
+  assert.equal(turnOffAnswer({ uses: 1, sole: [one('a')] }).tail, 'Nothing is deleted.');
 });
 
 test('"in use" has one wording, the server\'s: a refused Remove says retire.inUse in the reader\'s language', () => {
