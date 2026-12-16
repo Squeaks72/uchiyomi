@@ -12237,6 +12237,91 @@ paths:
           description: Not found
         "409":
           description: "refused { message, fix }, one of: live -- still in the library (fix: Content -> Library -> Remove, then Delete files, then Forget); live_books -- N chapter row(s) still claim(s) a file on disk (fix: Delete files, then Forget); missing_files -- a root is not there right now, so nothing can be checked against it (fix: Mount the library and delete the files first); folder_present -- the folder still holds chapters under a root (fix: Delete files first, or remove the folder by hand and rescan); or stranded -- history from an older merge (nothing was changed; fix: report it)."
+  /api/admin/series/{id}/delete-from-library:
+    get:
+      tags:
+        - admin
+      summary: What Delete from library's confirmation shows -- the title, the chapters downloaded and their size on disk.
+      operationId: getApiAdminSeriesIdDeleteFromLibrary
+      description: >-
+        Since 2026-12-16 (lib/deleteFromLibrary.ts, One by one's third choice). Requires an admin account who may see the
+        series; a private series only its owner (403). `outside` counts live chapters outside the download folder, which
+        refuse the delete.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, title, files, bytes, outside]
+                properties:
+                  id: { type: string }
+                  title: { type: string }
+                  files: { type: integer }
+                  bytes: { type: integer }
+                  outside: { type: integer }
+        "403":
+          description: Another account's private series.
+        "404":
+          description: No such live series this admin may see.
+    post:
+      tags:
+        - admin
+      summary: Delete a series from the library, undoably for 14 days.
+      operationId: postApiAdminSeriesIdDeleteFromLibrary
+      description: >-
+        Since 2026-12-16 (lib/deleteFromLibrary.ts). Everything the library holds about the series is snapshotted into the
+        undo journal (kind `delete_series`) under a run of kind `hand:delete-series` that Recent repairs lists; its files
+        are moved into the download folder's .uchiyomi-undo/ (never unlinked); then it is removed and forgotten
+        (forgetSeries), its tracker links in Uchiyomi with it -- the external trackers are never called. POST
+        /api/admin/repair/runs/{id}/undo with `undo.runId` puts the series, its files, categories, read progress and history
+        back. Same access rule as the GET.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, title, files, bytes]
+                properties:
+                  ok: { type: boolean }
+                  title: { type: string }
+                  files: { type: integer }
+                  bytes: { type: integer }
+                  undo:
+                    type: object
+                    description: The run to undo it by, and its counts.
+                    properties:
+                      runId: { type: string, format: uuid }
+                      done: { type: integer }
+                      undone: { type: integer }
+                      total: { type: integer }
+        "403":
+          description: Another account's private series.
+        "404":
+          description: No such live series this admin may see.
+        "409":
+          description: >-
+            Nothing was changed: `busy` (another task is changing the series) or `refused` with `reason`
+            (outside_download, not_writable, journal, forget), `message` and maybe `fix`.
   /api/admin/series/{id}/chapters/delete:
     post:
       tags:

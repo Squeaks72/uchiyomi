@@ -24,9 +24,12 @@ import { q, one } from './db';
 import { clearRunDigest, type RunTarget } from './repairRuns';
 import { undoCounts, type JournalCtx } from './repairJournal';
 
-export type HandAction = 'merge' | 'delete' | 'keep_once';
-export const HAND_ACTIONS: readonly HandAction[] = ['merge', 'delete', 'keep_once'];
-/** The repair_runs kinds these runs are kept under: `hand:merge`, `hand:delete`, `hand:keep_once`. */
+export type HandAction = 'merge' | 'delete' | 'keep_once' | 'delete-series';
+export const HAND_ACTIONS: readonly HandAction[] = ['merge', 'delete', 'keep_once', 'delete-series'];
+/**
+ * The repair_runs kinds these runs are kept under: `hand:merge`, `hand:delete`, `hand:keep_once`, and since 2026-12-16
+ * `hand:delete-series` (One by one's Delete from library, lib/deleteFromLibrary.ts).
+ */
 export const HAND_PREFIX = 'hand:';
 export const isHandKind = (kind: string | null | undefined): boolean => !!kind && kind.startsWith(HAND_PREFIX);
 /** How long after its first action a group id still adds to the same run. */
@@ -62,14 +65,16 @@ export interface HandUndo { runId: string; done: number; undone: number; total: 
  */
 export async function settleHand(ctx: JournalCtx, o: {
   action: HandAction; userId: string | null; seriesId?: string | null; startedAt: number;
+  /** The series' title, when its row is gone by now (a series deleted from the library). */
+  label?: string;
 }): Promise<HandUndo | null> {
   const runId = ctx.runId;
   if (!runId) return null;
   const counts = (await undoCounts([runId]).catch(() => new Map())).get(runId);
   if (!counts?.total) return null;
-  const label = o.seriesId
+  const label = o.label ?? (o.seriesId
     ? (await one<{ title: string }>('SELECT title FROM lib_series WHERE id = $1', [o.seriesId]).catch(() => null))?.title
-    : undefined;
+    : undefined);
   const target: RunTarget = o.seriesId ? { seriesId: o.seriesId, ...(label ? { label } : {}) } : {};
   const series = (await one<{ n: number }>(
     `SELECT count(DISTINCT x)::int AS n FROM repair_journal, unnest(series_ids) AS x WHERE run_id = $1::uuid`, [runId]).catch(() => null))?.n ?? 0;

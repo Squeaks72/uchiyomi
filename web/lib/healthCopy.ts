@@ -524,6 +524,8 @@ export function kindLabel(kind: string, target?: RunTarget | null): string {
     : kind === 'hand:merge' ? tr('Merged on Health')
     : kind === 'hand:delete' ? tr('Deleted on Health')
     : kind === 'hand:keep_once' ? tr('Kept one of each on Health')
+    // 2026-12-16 (bff lib/deleteFromLibrary.ts): One by one's Delete from library, undoable the same way.
+    : kind === 'hand:delete-series' ? tr('Deleted from library')
     : ONE_STEP[kind] ? ONE_STEP[kind]()
     : (/^steps:([a-z+]+)/.exec(kind)?.[1] ?? '').split('+')
       .sort((a, b) => REPAIR_STEP_KEYS.indexOf(a as any) - REPAIR_STEP_KEYS.indexOf(b as any))

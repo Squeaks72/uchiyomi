@@ -90,7 +90,7 @@ import { titleExtractionCapabilities } from '../lib/titleExtraction';
 import { titleExtractionBatchTick } from '../lib/titleExtractionBatch';
 import { writePreflight } from '../lib/fsGuard';
 // Admin stats report on the whole library by definition; this route is already behind requireAdmin.
-import { NO_LIBRARIES, SHARED_CTX, visibleToAll, sanitiseAdultList, sanitiseSourceIds, invalidateAdultFilter, applyAdultSources, applyAdultHiding, rateSourceAdult, MAX_ADULT_SOURCES, browsableIds, nameableIds, viewCtxFor, visible, Params, hideAdult, ADULT_RATING } from '../lib/visibility';
+import { NO_LIBRARIES, SHARED_CTX, visibleToAll, sanitiseAdultList, sanitiseSourceIds, invalidateAdultFilter, applyAdultSources, applyAdultHiding, rateSourceAdult, MAX_ADULT_SOURCES, browsableIds, nameableIds, viewCtxFor, seriesVisible, visible, Params, hideAdult, ADULT_RATING } from '../lib/visibility';
 import { cleanSourceOrder, invalidateSourcePrefs } from '../lib/sourcePrefs';
 import { keepRestricted, memberDefaults, memberDefaultsShape, permsShape, saveMemberDefaults } from '../lib/memberDefaults';
 import { FOLLOW_LIMIT_MAX, followerLimit, forgetFollowerLimit } from '../lib/followLimit';
@@ -145,6 +145,7 @@ import { findingOf, groupBySeries, recheckCheck, RECHECKABLE_CHECKS, runHealthCh
 import { autofixRun, autofixSeriesIds, autofixState, scrubAutofixRecord, scrubAutofixRun, startAutofix, stopAutofix } from '../lib/autofix';
 import { undoCounts } from '../lib/repairJournal';
 import { handJournal, isHandKind, settleHand } from '../lib/handUndo';
+import { deleteFromLibrary, deletePreview, nameableDeletedIds } from '../lib/deleteFromLibrary';
 import { IGNORABLE_CHECKS, ignoreFinding, unignoreFinding } from '../lib/healthIgnore';
 import { readHealthReport, readHealthSummary, restoreHealthSummary, scheduleHealthSummaryRefresh, storeHealthSummary } from '../lib/healthSummary';
 import { decorateReport, HISTORY_DAYS, readHistory, snooze as snoozeHealth, snoozesOf, unsnooze } from '../lib/healthHistory';
@@ -1479,6 +1480,12 @@ export default async function adminRoutes(app: FastifyInstance) {
     if (!p.success) return reply.code(400).send({ error: 'bad_request', message: p.error.issues[0]?.message ?? 'Bad query' });
     const content = await listRunRecords({ ...p.data, me: userIdOf(req) });
     const ok = await listable(req, content.flatMap((r) => [r.target.seriesId, ...(r.result?.skips ?? []).map((k) => k.target?.seriesId)]));
+    // 2026-12-16: a series deleted from the library (lib/deleteFromLibrary.ts) has no row left; its run names it as the
+    // undo snapshot keeps it, under the same rule.
+    const goneIds = content.filter((r) => r.kind === 'hand:delete-series' && r.target.seriesId && !ok.has(r.target.seriesId)).map((r) => r.target.seriesId!);
+    if (goneIds.length) {
+      for (const id of await nameableDeletedIds(goneIds, await viewCtxFor(userIdOf(req), roleOf(req), { hideAdult: hideAdult(req) }))) ok.add(id);
+    }
     // `notes` names series by title alone ("<title> ch 5 (3 -> 20)", "<title> -> source"), with no id to hold each
     // one to the listing rule, so an admin who hides 18+ gets none of them rather than an adult title among them
     // (integration-1 review). The page never reads them; a script that wants them asks with "Show 18+" on.
@@ -3112,6 +3119,53 @@ export default async function adminRoutes(app: FastifyInstance) {
       if ('refused' in r) return reply.code(409).send({ error: 'refused', message: r.refused.reason, fix: r.refused.fix });
       const undo = journal ? await settleHand(journal, { action: 'delete', userId: userIdOf(req) ?? null, seriesId: id, startedAt }) : null;
       return { ok: true, applied: r.applied, bytes: r.bytes, skipped: r.skipped, ...(undo ? { undo } : {}) };
+    } finally { claim.release(); }
+  });
+
+  /**
+   * Delete from library (2026-12-16, lib/deleteFromLibrary.ts): One by one's third choice beside Move and Skip. The series
+   * goes from the library, its files moved into .uchiyomi-undo/, everything about it kept in the undo journal for two
+   * weeks under a `hand:delete-series` run; Uchiyomi's tracker links go, the trackers themselves are never called.
+   * Library grants hold: the admin must be able to see the series, and a private one only its owner deletes (404 / 403).
+   *
+   *   GET  /api/admin/series/:id/delete-from-library   what the confirmation shows: `{id, title, files, bytes, outside}`
+   *   POST /api/admin/series/:id/delete-from-library   `{ok, title, files, bytes, undo: {runId, done, undone, total}}`;
+   *                                                    409 `refused` with message (and fix) when nothing was changed
+   */
+  const mayDeleteSeries = async (req: FastifyRequest, id: string): Promise<'ok' | 'not_found' | 'forbidden'> => {
+    const uid = userIdOf(req);
+    if (!(await seriesVisible(id, await viewCtxFor(uid, roleOf(req))))) return 'not_found';
+    const row = await one<{ is_private: boolean; owner_user_id: string | null }>('SELECT is_private, owner_user_id FROM lib_series WHERE id = $1', [id]);
+    if (!row) return 'not_found';
+    return row.is_private && row.owner_user_id !== uid ? 'forbidden' : 'ok';
+  };
+  app.get('/api/admin/series/:id/delete-from-library', async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const may = await mayDeleteSeries(req, id);
+    if (may !== 'ok') return reply.code(may === 'forbidden' ? 403 : 404).send({ error: may });
+    const p = await deletePreview(id);
+    if (!p) return reply.code(404).send({ error: 'not_found' });
+    return p;
+  });
+  app.post('/api/admin/series/:id/delete-from-library', async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const may = await mayDeleteSeries(req, id);
+    if (may !== 'ok') return reply.code(may === 'forbidden' ? 403 : 404).send({ error: may });
+    const owned = await q<{ id: string; folder: string }>('SELECT id, folder FROM lib_series WHERE id = $1 OR merged_into = $1 ORDER BY id', [id]);
+    const claim = claimSeriesWriter(owned.map((s) => s.id), owned.map((s) => s.folder));
+    if (!claim) return reply.code(409).send({ error: 'busy', message: 'Another task is changing that series.' });
+    try {
+      const startedAt = Date.now();
+      const journal = await handJournal(null);
+      const r = await deleteFromLibrary(id, { ctx: journal, userId: userIdOf(req) ?? null, req });
+      if ('refused' in r) {
+        if (r.refused === 'not_found') return reply.code(404).send({ error: 'not_found' });
+        return reply.code(409).send({ error: 'refused', reason: r.refused, message: r.message, ...(r.fix ? { fix: r.fix } : {}) });
+      }
+      const undo = await settleHand(journal, { action: 'delete-series', userId: userIdOf(req) ?? null, seriesId: id, startedAt, label: r.title });
+      libraryChanged();
+      scheduleHealthSummaryRefresh();
+      return { ok: true, title: r.title, files: r.files, bytes: r.bytes, ...(undo ? { undo } : {}) };
     } finally { claim.release(); }
   });
 

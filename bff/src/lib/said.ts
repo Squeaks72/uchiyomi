@@ -780,6 +780,8 @@ const EN = {
   'journal.delete': ({ title, n }: { title: string; n: number; seriesIds?: string[] }) => `Deleted ${n} chapter${s(n, '', 's')} of “${title}”`,
   'journal.merge': ({ from, into }: { from: string; into: string; seriesIds?: string[] }) => `Merged “${from}” into “${into}”`,
   'journal.renumber': ({ title }: { title: string; seriesIds?: string[] }) => `Renumbered “${title}”`,
+  'journal.deleteSeries': ({ title, n }: { title: string; n: number; seriesIds?: string[] }) =>
+    `Deleted “${title}” from the library (${n} downloaded chapter${s(n, '', 's')})`,
   'journal.keepOnce': ({ title, n }: { title: string; n: number; seriesIds?: string[] }) =>
     `Kept one of each of ${n} chapter${s(n, '', 's')} saved twice in “${title}”`,
   // Why a part of the run was passed over: solver_down | engine_down | no_engine | time | stopped | installs.

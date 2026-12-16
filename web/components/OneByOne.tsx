@@ -9,7 +9,9 @@
 //      most used first), what comes along, and whether the old source stays as a backup;
 //   2. each series in turn -- the entry as it is now beside the candidates the chosen sources gave for its title (cover,
 //      title, author, chapter count, latest chapter, why it is or is not sure), a sure one picked already; Search by hand
-//      with your own words; Move here, Add as extra source, or Skip. Undo puts the last move back.
+//      with your own words; Move here, Add as extra source, Skip, or Delete from library (2026-12-16: confirmed with the
+//      title, the chapters downloaded and their size; bff lib/deleteFromLibrary.ts sets the files aside and keeps it
+//      undoable for two weeks in Health's Recent repairs). Undo puts the last move -- or delete -- back.
 //   3. done -- what moved, what was skipped, and going through the skipped ones again.
 // Nothing is lost by stopping: the chosen sources and the skipped series are kept on the account (settings.oneByOne),
 // and a moved series is simply no longer on the source. Moves go through POST /api/admin/series/:id/attach-source (bff
@@ -21,7 +23,7 @@ import { api, ApiError, img } from '@/lib/api';
 import { revealed } from '@/lib/adult';
 import { useAuth } from '@/lib/auth';
 import { t as tr } from '@/lib/i18n';
-import { numberText } from '@/lib/format';
+import { bytes, numberText } from '@/lib/format';
 import { sourceWithLang } from '@/lib/sourceLabel';
 import {
   candidatesUrl, chaptersLine, doubtLine, moveTarget, nextSeries, preselect, savedFor, withSaved,
@@ -31,13 +33,20 @@ import { Sheet, Img } from '@/components/ui';
 import { SourceIcon } from '@/components/SourcePicker';
 import { sourceCover } from '@/components/cards';
 import { msgOf } from '@/components/ConfirmDialog';
+import { undoWhyText, type UndoResult } from '@/lib/undo';
 import { IcCheck, IcSearch, IcX } from '@/components/icons';
 
 type Stage = 'setup' | 'series' | 'done';
+/** What Delete from library's confirmation shows (GET /api/admin/series/:id/delete-from-library). */
+interface DeleteFacts { id: string; title: string; files: number; bytes: number; outside: number }
 interface LastMove {
   seriesId: string; title: string; to: string;
-  /** `follower`: added as an extra source, the series left where it was; Undo unfollows it. */
-  kind: 'main' | 'follower';
+  /**
+   * `follower`: added as an extra source, the series left where it was; Undo unfollows it. `deleted`: deleted from the
+   * library; Undo is its run's (`runId`), which puts the series, its files and everything about it back.
+   */
+  kind: 'main' | 'follower' | 'deleted';
+  runId?: string;
   /** The source the series came from, for Undo: attach it back, or (kept as a backup) make it main again. */
   from: { source: string; sourceSeriesId: string } | null;
   toSource: string;
@@ -104,8 +113,27 @@ export function OneByOne({ sourceId, name, onClose, onBack }: {
     setCurrentId(n?.id ?? null);
     setStage(n ? 'series' : 'done');
   };
+  const afterDelete = (s: OneByOneSeries, runId: string | null) => {
+    const nowMoved = [...moved, s.id];
+    setMoved(nowMoved);
+    setLast(runId ? { seriesId: s.id, title: s.title, to: '', toSource: '', kind: 'deleted', runId, from: null } : null);
+    if (saved.skipped.includes(s.id)) save({ skipped: saved.skipped.filter((x) => x !== s.id) });
+    const n = nextSeries(series, { skipped: saved.skipped, moved: nowMoved, after: s.id });
+    setCurrentId(n?.id ?? null);
+    setStage(n ? 'series' : 'done');
+  };
   const undo = async () => {
     if (!last) return;
+    if (last.kind === 'deleted') {
+      const r = await api<UndoResult>(`/api/admin/repair/runs/${encodeURIComponent(last.runId ?? '')}/undo`, { method: 'POST', json: {} });
+      if (!r.undone) throw new Error(r.failed[0] ? `${tr('Could not put it back')}: ${undoWhyText(r.failed[0].why)}` : tr('Could not put it back'));
+      setMoved((m) => m.filter((x) => x !== last.seriesId));
+      setCurrentId(last.seriesId);
+      setStage('series');
+      setLast(null);
+      void client.invalidateQueries({ queryKey: queueKey });
+      return;
+    }
     const back = last.kind === 'follower'
       ? api(`/api/admin/series/${encodeURIComponent(last.seriesId)}/sources/${encodeURIComponent(last.toSource)}`, { method: 'DELETE' })
       : last.from
@@ -167,7 +195,7 @@ export function OneByOne({ sourceId, name, onClose, onBack }: {
     <SeriesStep key={current.id} title={title} queue={queue.data} s={current} saved={saved} save={save}
       position={series.filter((x) => !moved.includes(x.id)).indexOf(current) + 1} total={left} movedCount={moved.length}
       last={last} onUndo={undo} onClose={onClose} onSources={() => setStage('setup')}
-      onSkip={() => skip(current.id)} onMoved={afterMove}
+      onSkip={() => skip(current.id)} onMoved={afterMove} onDeleted={afterDelete}
       prefetch={nextSeries(series, { skipped: saved.skipped, moved: [...moved, current.id], after: current.id })} />
   );
 }
@@ -262,10 +290,11 @@ function Setup({ title, queue, saved, save, left, onClose, onBack, onStart }: {
 }
 
 /** Step 2: one series, its candidates, and the choice. */
-function SeriesStep({ title, queue, s, saved, save, position, total, movedCount, last, onUndo, onClose, onSources, onSkip, onMoved, prefetch }: {
+function SeriesStep({ title, queue, s, saved, save, position, total, movedCount, last, onUndo, onClose, onSources, onSkip, onMoved, onDeleted, prefetch }: {
   title: string; queue: OneByOneQueue; s: OneByOneSeries; saved: OneByOneSaved; save: (next: Partial<OneByOneSaved>) => void;
   position: number; total: number; movedCount: number; last: LastMove | null; onUndo: () => Promise<void>;
   onClose: () => void; onSources: () => void; onSkip: () => void; onMoved: (s: OneByOneSeries, to: { id: string; name: string }, kind: 'main' | 'follower', kept: boolean) => void;
+  onDeleted: (s: OneByOneSeries, runId: string | null) => void;
   prefetch: OneByOneSeries | null;
 }) {
   const client = useQueryClient();
@@ -297,6 +326,7 @@ function SeriesStep({ title, queue, s, saved, save, position, total, movedCount,
   const [differs, setDiffers] = useState<'main' | 'follower' | null>(null);
   const quiet = answer.data?.asked.filter((a) => !a.answered) ?? [];
   const from = queue.source;
+  const [deleting, setDeleting] = useState(false);
 
   const act = async (as: 'main' | 'follower', force = false) => {
     if (!chosen) return;
@@ -316,6 +346,9 @@ function SeriesStep({ title, queue, s, saved, save, position, total, movedCount,
     }
   };
 
+  // The confirmation takes the sheet's place: a Modal would open under it (a Sheet paints over a Modal).
+  if (deleting) return <DeleteConfirm s={s} onClose={onClose} onCancel={() => setDeleting(false)} onDeleted={(runId) => onDeleted(s, runId)} />;
+
   return (
     <Sheet title={title} onClose={onClose} overBottomNav wrapTitle
       footer={
@@ -331,6 +364,12 @@ function SeriesStep({ title, queue, s, saved, save, position, total, movedCount,
               className="pointer-coarse:size-5 pointer-coarse:shrink-0 accent-[rgb(var(--accent))]" />
             {tr('Keep {name} as a backup source', { name: from.name })}
           </label>
+          <div className="flex justify-end">
+            <button type="button" onClick={() => setDeleting(true)} disabled={!!busy}
+              className="text-xs font-semibold text-rose-300 hover:text-rose-200 disabled:opacity-50" data-onebyone-delete>
+              {tr('Delete from library')}
+            </button>
+          </div>
           <div className="flex gap-2">
             <button type="button" onClick={onSkip} disabled={!!busy} className="btn-key h-auto min-h-8 flex-1 py-1.5 leading-tight" data-onebyone-skip>{tr('Skip')}</button>
             <button type="button" onClick={() => act('follower')} disabled={!chosen || !!busy} className="btn-key h-auto min-h-8 flex-1 py-1.5 leading-tight" data-onebyone-follow>
@@ -437,18 +476,86 @@ function SeriesStep({ title, queue, s, saved, save, position, total, movedCount,
   );
 }
 
+/**
+ * Delete from library's confirmation (bff lib/deleteFromLibrary.ts): the series' title, how many chapters are downloaded
+ * and their size on disk; Delete or Cancel. The delete can be undone for two weeks, from the notice after it or from
+ * Health's Recent repairs.
+ */
+function DeleteConfirm({ s, onClose, onCancel, onDeleted }: {
+  s: OneByOneSeries; onClose: () => void; onCancel: () => void; onDeleted: (runId: string | null) => void;
+}) {
+  const url = `/api/admin/series/${encodeURIComponent(s.id)}/delete-from-library`;
+  const facts = useQuery({ queryKey: ['delete-from-library', s.id], queryFn: () => api<DeleteFacts>(revealed(url)), staleTime: 0, retry: false });
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const f = facts.data;
+  const remove = async () => {
+    setBusy(true); setErr(null);
+    try {
+      const r = await api<{ ok: boolean; undo?: { runId?: string } }>(url, { method: 'POST', json: {} });
+      onDeleted(typeof r.undo?.runId === 'string' ? r.undo.runId : null);
+    } catch (e) {
+      setErr(msgOf(e, tr('Could not delete it')));
+      setBusy(false);
+    }
+  };
+  return (
+    <Sheet title={tr('Delete from library?')} onClose={onClose} overBottomNav wrapTitle
+      footer={
+        <div className="space-y-2 pb-1">
+          {err && <p role="alert" className="text-xs leading-relaxed text-amber-300" data-onebyone-delete-error>{err}</p>}
+          <div className="flex gap-2">
+            <button type="button" onClick={onCancel} disabled={busy} className="btn-key h-auto min-h-8 flex-1 py-1.5" data-onebyone-delete-cancel>{tr('Cancel')}</button>
+            <button type="button" onClick={remove} disabled={busy || !f}
+              className="h-auto min-h-8 flex-1 rounded-lg bg-rose-500/90 py-1.5 text-sm font-semibold text-white hover:bg-rose-500 disabled:opacity-40" data-onebyone-delete-confirm>
+              {busy ? tr('Working…') : tr('Delete')}
+            </button>
+          </div>
+        </div>
+      }>
+      <div className="pb-3 text-sm leading-relaxed text-fog-300" data-onebyone-stage="delete">
+        <div className="flex gap-3 rounded-xl border border-ink-700 bg-ink-900/50 p-2.5">
+          <Img src={img.seriesThumb(s.id)} alt="" className="h-24 w-16 shrink-0 rounded" />
+          <div className="min-w-0 flex-1">
+            <p className="line-clamp-3 text-sm font-semibold leading-snug text-fog-50" dir="auto" data-onebyone-delete-title>{f?.title ?? s.title}</p>
+            {facts.isError ? (
+              <p role="alert" className="mt-1 text-xs text-amber-300">{msgOf(facts.error, tr('Could not read what is downloaded'))}</p>
+            ) : !f ? (
+              <p role="status" className="mt-1 text-xs text-fog-500">{tr('Loading…')}</p>
+            ) : (
+              <p className="mt-1 text-xs text-fog-300" data-onebyone-delete-size>
+                {f.files === 0 ? tr('No chapters downloaded')
+                  : f.files === 1 ? tr('1 chapter downloaded · {size} on disk', { size: bytes(f.bytes) })
+                  : tr('{n} chapters downloaded · {size} on disk', { n: numberText(f.files), size: bytes(f.bytes) })}
+              </p>
+            )}
+          </div>
+        </div>
+        <p className="mt-3 text-[13px]">
+          {tr('The series leaves the library with its downloaded files, read progress, history and categories. Its tracker links in Uchiyomi go too; your lists on AniList, MyAnimeList and other trackers stay as they are.')}
+        </p>
+        <p className="mt-2 text-[13px] text-fog-400">
+          {tr('You can undo this for 14 days, here or in Health → Recent repairs.')}
+        </p>
+      </div>
+    </Sheet>
+  );
+}
+
 function UndoLine({ last, onUndo }: { last: LastMove; onUndo: () => Promise<void> }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   return (
     <div className="mt-2 flex items-center gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1.5 text-xs text-emerald-200" data-onebyone-undo>
       <span className="min-w-0 flex-1 truncate">
-        {err ?? (last.kind === 'follower'
+        {err ?? (last.kind === 'deleted'
+          ? tr('Deleted “{title}” from the library', { title: last.title })
+          : last.kind === 'follower'
           ? tr('“{title}” now also follows {name}', { title: last.title, name: last.to })
           : tr('Moved “{title}” to {name}', { title: last.title, name: last.to }))}
       </span>
       <button type="button" className="shrink-0 font-semibold text-accent disabled:opacity-50" disabled={busy}
-        onClick={() => { setBusy(true); setErr(null); onUndo().catch((e) => { setErr(msgOf(e, tr('Could not undo that move'))); setBusy(false); }); }}>
+        onClick={() => { setBusy(true); setErr(null); onUndo().catch((e) => { setErr(e instanceof ApiError || !e?.message ? msgOf(e, tr('Could not undo that move')) : String(e.message)); setBusy(false); }); }}>
         {busy ? tr('Working…') : tr('Undo')}
       </button>
     </div>

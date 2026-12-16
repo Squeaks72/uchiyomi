@@ -1002,6 +1002,9 @@ const WORDS: Record<string, (p: P) => string | null> = {
     : tr('Deleted {n} chapters of “{title}”', { n: num(p, 'n'), title: titled(p, 'title') })),
   'journal.merge': (p) => tr('Merged “{from}” into “{into}”', { from: titled(p, 'from'), into: titled(p, 'into') }),
   'journal.renumber': (p) => tr('Renumbered “{title}”', { title: titled(p, 'title') }),
+  'journal.deleteSeries': (p) => (num(p, 'n') === 1
+    ? tr('Deleted “{title}” from the library (1 downloaded chapter)', { title: titled(p, 'title') })
+    : tr('Deleted “{title}” from the library ({n} downloaded chapters)', { n: num(p, 'n'), title: titled(p, 'title') })),
   'journal.keepOnce': (p) => (num(p, 'n') === 1
     ? tr('Kept one of each of 1 chapter saved twice in “{title}”', { title: titled(p, 'title') })
     : tr('Kept one of each of {n} chapters saved twice in “{title}”', { n: num(p, 'n'), title: titled(p, 'title') })),

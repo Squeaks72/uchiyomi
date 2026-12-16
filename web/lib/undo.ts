@@ -33,6 +33,7 @@ export function journalLine(e: Pick<JournalEntry, 'said' | 'kind'>): string {
     switch: () => tr('A main source switched'), source_off: () => tr('A source turned off'), link: () => tr('Editions linked'),
     install: () => tr('An extension installed'), delete: () => tr('Chapters deleted'), merge: () => tr('Two series merged'),
     renumber: () => tr('A series renumbered'), keep_once: () => tr('Chapters saved twice kept once'),
+    delete_series: () => tr('A series deleted from the library'),
   };
   return saidText(e.said, (fallback[e.kind] ?? (() => e.kind))());
 }
@@ -77,7 +78,7 @@ export function journalPlan(list: readonly JournalEntry[] | null | undefined): {
  */
 export interface HandUndo { runId: string; done: number; undone?: number; total?: number }
 
-/** The repair_runs kinds of those runs: `hand:merge`, `hand:delete`, `hand:keep_once`. */
+/** The repair_runs kinds of those runs: `hand:merge`, `hand:delete`, `hand:keep_once`, `hand:delete-series`. */
 export const isHandKind = (kind: string | null | undefined): boolean => !!kind && kind.startsWith('hand:');
 
 /** The run's undo, when the answer carries one that can still be undone. */
@@ -102,6 +103,8 @@ export function handLine(r: { kind: string; result?: any }): string {
     case 'merge': return n === 1 ? tr('1 pair merged') : tr('{n} pairs merged', { n });
     case 'delete': return n === 1 ? tr('Chapters deleted in 1 series') : tr('Chapters deleted in {n} series', { n });
     case 'keep_once': return n === 1 ? tr('Chapters saved twice kept once in 1 series') : tr('Chapters saved twice kept once in {n} series', { n });
+    // 2026-12-16 (bff lib/deleteFromLibrary.ts): One by one's Delete from library.
+    case 'delete-series': return tr('Series deleted from the library');
     default: return '';
   }
 }

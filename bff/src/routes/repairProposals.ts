@@ -18,6 +18,7 @@ import {
 } from '../lib/repairProposals';
 import { applyProposal, approveProposals, dismissRepairProposal, undoProposal, undoRun } from '../lib/autofix';
 import { runJournal, undoCounts, UNDO_DAYS, type JournalRow } from '../lib/repairJournal';
+import { nameableDeletedIds } from '../lib/deleteFromLibrary';
 
 /** A proposal on the wire (bff/openapi.yaml RepairProposal). */
 export interface ProposalView {
@@ -76,7 +77,10 @@ const ID = z.string().regex(/^[0-9a-f-]{36}$/i);
 /** A run's journal as an admin reads it: a line naming a series their reach hides reads `proposal.hidden`. */
 async function journalViews(req: FastifyRequest, rows: JournalRow[]): Promise<JournalView[]> {
   const ids = [...new Set(rows.flatMap((r) => r.series_ids ?? []))];
-  const named = ids.length ? await nameableIds(ids, await viewCtxFor(userIdOf(req), roleOf(req), { hideAdult: hideAdult(req) })) : new Set<string>();
+  const ctx = ids.length ? await viewCtxFor(userIdOf(req), roleOf(req), { hideAdult: hideAdult(req) }) : null;
+  const named = ctx ? await nameableIds(ids, ctx) : new Set<string>();
+  // A series deleted from the library (lib/deleteFromLibrary.ts) is judged as its undo snapshot keeps it.
+  if (ctx) for (const id of await nameableDeletedIds(ids.filter((x) => !named.has(x)), ctx)) named.add(id);
   return rows.map((r) => ({
     id: r.id, kind: r.kind, at: new Date(r.at).toISOString(),
     said: (r.series_ids ?? []).every((id) => named.has(id)) ? r.said : HIDDEN,

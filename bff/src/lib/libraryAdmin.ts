@@ -847,7 +847,7 @@ const BOOK_KEYED_USER_TABLES = ['read_progress', 'reading_events', 'bookmarks', 
  */
 // v0.85.0: page_translations (lib/translate/pages.ts) cascades from lib_books; named for the same count. So, since v0.89.0,
 // does spread_marks (lib/spreadMarks.ts), a reader's own merges and splits of a chapter's pages.
-const BOOK_KEYED_TABLES = [...BOOK_KEYED_USER_TABLES, 'book_overrides', 'page_hashes', 'page_translations', 'chapter_comments', 'chapter_reactions', 'spread_marks',
+export const BOOK_KEYED_TABLES = [...BOOK_KEYED_USER_TABLES, 'book_overrides', 'page_hashes', 'page_translations', 'chapter_comments', 'chapter_reactions', 'spread_marks',
   'koreader_hashes','koreader_progress','opds_estimated_bookmarks',
   // Registered 2026-12-02 (forgetSeries.int.test.ts's schema probe found them orphaned on every forget). Cascading:
   // other sources' kept copies (lib_book_versions), a page's panels (page_panels), an account's pick of a chapter's copy
@@ -855,7 +855,7 @@ const BOOK_KEYED_TABLES = [...BOOK_KEYED_USER_TABLES, 'book_overrides', 'page_ha
   // (edge_marks, keyed by path but naming the chapter).
   'lib_book_versions', 'page_panels', 'user_book_version', 'history_hidden', 'edge_marks'] as const;
 /** Every table keyed on the series id. lib_books and lib_series themselves come last, on their own. */
-const SERIES_KEYED_TABLES = [
+export const SERIES_KEYED_TABLES = [
   'favorites', 'collection_items', 'ratings', 'series_colors', 'series_art', 'series_local_art', 'series_title_art', 'series_seen', 'series_trackers',
   'series_title_extractions', 'series_title_extraction_state', 'series_title_extraction_history', 'title_extraction_items',
   'series_overrides', 'notes', 'series_sources', 'series_listing', 'chapter_failures', 'tracker_progress',

@@ -2103,6 +2103,7 @@ POST   /api/admin/sources/find/:runId/dismiss
 POST   /api/admin/sources/find/:runId/promote
 GET    /api/admin/sources/:id/replace-preview
 GET    /api/admin/sources/:id/one-by-one  GET    /api/admin/series/:id/one-by-one
+GET    /api/admin/series/:id/delete-from-library  POST   /api/admin/series/:id/delete-from-library
 POST   /api/admin/sources/reload  GET    /api/admin/sources/custom
 POST   /api/admin/sources/custom  DELETE /api/admin/sources/custom/:id
 PATCH  /api/admin/sources/custom/:id
@@ -3167,6 +3168,17 @@ one step takes the rest a series at a time: `GET /api/admin/sources/:id/one-by-o
 sources to look on, best first), `GET /api/admin/series/:id/one-by-one?sources=a,b[&q=…]` one series' candidates on
 those sources in that order (cover, title, author, chapter count, latest number, `sure` and why not), and a move is
 `POST /api/admin/series/:id/attach-source`.
+
+**Delete from library** (since 2026-12-16, fork; One by one's third choice beside Move and Skip, bff
+lib/deleteFromLibrary.ts). `GET /api/admin/series/:id/delete-from-library` answers what the confirmation shows: `{id, title,
+files, bytes, outside}` (chapters downloaded, their size on disk, and live chapters outside the download folder, which
+refuse the delete). `POST` the same path deletes it: everything the library holds about the series is snapshotted into the
+undo journal (kind `delete_series`) under a repair_runs row of kind `hand:delete-series`, its files are moved into the
+download folder's `.uchiyomi-undo/`, then it is removed and forgotten -- its tracker links in Uchiyomi with it; the
+external trackers are never called. It answers `{ok, title, files, bytes, undo {runId, done, undone, total}}`; `POST
+/api/admin/repair/runs/:runId/undo` puts the series, its files, categories, read progress and history back for 14 days.
+Both need an admin who may see the series (404), and a private series only its owner (403); 409 `busy`, or `refused` with
+`reason` (`outside_download`, `not_writable`, `journal`, `forget`), `message` and `fix`, when nothing was changed.
 
 ### Admin — extensions (Mihon / Tachiyomi)
 
