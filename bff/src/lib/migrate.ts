@@ -1867,15 +1867,9 @@ CREATE TABLE IF NOT EXISTS anilist_scores (
   fetched_at  timestamptz NOT NULL DEFAULT now()
 );
 
--- RETIRED (no longer read or written; the data is left in place): titles an admin marked 18+ from a card's menu on Discover, where a listing is not a library row and has no
--- series id to put a rating on. Keyed on the folded title (the folded title), so every source's copy of it and
--- the trending and recommendation rows hide together while the 18+ reveal is off. The reveal still shows them.
-CREATE TABLE IF NOT EXISTS adult_titles (
-  key        text PRIMARY KEY,
-  title      text NOT NULL,
-  marked_by  uuid REFERENCES users(id) ON DELETE SET NULL,
-  marked_at  timestamptz NOT NULL DEFAULT now()
-);
+-- adult_titles (titles an admin marked 18+ from a Discover card's menu) was retired and nothing has read or written it since
+-- (audit 2026-12-16; its 7 rows on timnode are backed up in /mnt/user/backups/uchiyomi-adult_titles-20261216.csv). Dropped.
+DROP TABLE IF EXISTS adult_titles;
 
 -- "Remove from Keep reading": the series stays in the library, it only leaves that Home row. A row hides the series
 -- until it is read again (read_progress.updated_at moves past hidden_at), so reading it brings it back by itself.

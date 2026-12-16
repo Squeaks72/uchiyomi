@@ -29,3 +29,12 @@ test('no SQL comment contains a backtick or a template placeholder', () => {
     });
   }
 });
+
+/** Retired tables are dropped, never created again: a CREATE left beside the DROP would bring one back empty on every boot. */
+test('the retired tables are dropped and not created', () => {
+  const text = readFileSync(join(SRC, 'migrate.ts'), 'utf8');
+  for (const table of ['adult_titles', 'chapter_watch']) {
+    assert.match(text, new RegExp(`DROP TABLE IF EXISTS ${table};`), `${table} is not dropped`);
+    assert.doesNotMatch(text, new RegExp(`CREATE TABLE (IF NOT EXISTS )?${table}\\b`), `${table} is created again`);
+  }
+});

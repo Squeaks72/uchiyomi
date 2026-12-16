@@ -1264,3 +1264,16 @@ test('migrate: the profile columns only add, and v0.95.0 keeps writing its rows'
     }
   });
 });
+
+test('migrate: the retired tables nothing reads any more are dropped at boot, rows and all', { skip }, async () => {
+  // adult_titles (2026-12-16) and chapter_watch (2026-12-14): recreate each the way an older version left it, with a row in it.
+  await q(`CREATE TABLE IF NOT EXISTS adult_titles (key text PRIMARY KEY, title text NOT NULL,
+    marked_by uuid REFERENCES users(id) ON DELETE SET NULL, marked_at timestamptz NOT NULL DEFAULT now())`);
+  await q(`INSERT INTO adult_titles (key, title) VALUES ('t-retired', 'T retired') ON CONFLICT DO NOTHING`);
+  await q(`CREATE TABLE IF NOT EXISTS chapter_watch (user_id uuid, series_id text)`);
+  await q(`INSERT INTO chapter_watch (user_id, series_id) VALUES (NULL, 't-retired')`);
+  await migrate();
+  const left = await q<{ t: string | null }>(`SELECT to_regclass(t) AS t FROM unnest(ARRAY['adult_titles', 'chapter_watch']) AS t`);
+  assert.deepEqual(left.map((r) => r.t), [null, null], 'a retired table survived the boot');
+  await migrate(); // and a second boot, with nothing left to drop, is fine
+});
