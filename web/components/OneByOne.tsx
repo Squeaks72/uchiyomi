@@ -12,7 +12,7 @@
 //      with your own words; Move here, Add as extra source, Skip, or Delete from library (2026-12-16: confirmed with the
 //      title, the chapters downloaded and their size; bff lib/deleteFromLibrary.ts sets the files aside and keeps it
 //      undoable for two weeks in Health's Recent repairs). Undo puts the last move -- or delete -- back.
-//   3. done -- what moved, what was skipped, and going through the skipped ones again.
+//   3. done -- what moved, what was deleted, what was skipped, and going through the skipped ones again.
 // Nothing is lost by stopping: the chosen sources and the skipped series are kept on the account (settings.oneByOne),
 // and a moved series is simply no longer on the source. Moves go through POST /api/admin/series/:id/attach-source (bff
 // lib/manualAttach.ts), the series page's own checked write: the series keeps its id, so read progress, bookmarks, lists,
@@ -26,7 +26,7 @@ import { t as tr } from '@/lib/i18n';
 import { bytes, numberText } from '@/lib/format';
 import { sourceWithLang } from '@/lib/sourceLabel';
 import {
-  candidatesUrl, chaptersLine, doubtLine, moveTarget, nextSeries, preselect, savedFor, withSaved,
+  candidatesUrl, chaptersLine, doneCounts, doubtLine, moveTarget, nextSeries, preselect, savedFor, withSaved,
   type OneByOneAnswer, type OneByOneCandidate, type OneByOneQueue, type OneByOneSaved, type OneByOneSeries,
 } from '@/lib/oneByOne';
 import { Sheet, Img } from '@/components/ui';
@@ -83,6 +83,8 @@ export function OneByOne({ sourceId, name, onClose, onBack }: {
   const [stage, setStage] = useState<Stage>('setup');
   // This visit's moves: off the queue at once, before the server's answer says so.
   const [moved, setMoved] = useState<string[]>([]);
+  // Those of them deleted from the library rather than moved: their own count on the done screen.
+  const [deleted, setDeleted] = useState<string[]>([]);
   const [currentId, setCurrentId] = useState<string | null>(null);
   const [last, setLast] = useState<LastMove | null>(null);
   const series = queue.data?.series ?? [];
@@ -116,6 +118,7 @@ export function OneByOne({ sourceId, name, onClose, onBack }: {
   const afterDelete = (s: OneByOneSeries, runId: string | null) => {
     const nowMoved = [...moved, s.id];
     setMoved(nowMoved);
+    setDeleted((d) => (d.includes(s.id) ? d : [...d, s.id]));
     setLast(runId ? { seriesId: s.id, title: s.title, to: '', toSource: '', kind: 'deleted', runId, from: null } : null);
     if (saved.skipped.includes(s.id)) save({ skipped: saved.skipped.filter((x) => x !== s.id) });
     const n = nextSeries(series, { skipped: saved.skipped, moved: nowMoved, after: s.id });
@@ -128,6 +131,7 @@ export function OneByOne({ sourceId, name, onClose, onBack }: {
       const r = await api<UndoResult>(`/api/admin/repair/runs/${encodeURIComponent(last.runId ?? '')}/undo`, { method: 'POST', json: {} });
       if (!r.undone) throw new Error(r.failed[0] ? `${tr('Could not put it back')}: ${undoWhyText(r.failed[0].why)}` : tr('Could not put it back'));
       setMoved((m) => m.filter((x) => x !== last.seriesId));
+      setDeleted((d) => d.filter((x) => x !== last.seriesId));
       setCurrentId(last.seriesId);
       setStage('series');
       setLast(null);
@@ -164,6 +168,7 @@ export function OneByOne({ sourceId, name, onClose, onBack }: {
     return <Setup title={title} queue={queue.data} saved={saved} save={save} left={left} onClose={onClose} onBack={onBack} onStart={start} />;
   }
   if (stage === 'done' || !current) {
+    const counts = doneCounts(series, { gone: moved, deleted, skipped: saved.skipped });
     return (
       <Sheet title={title} onClose={onClose} overBottomNav wrapTitle
         footer={
@@ -178,10 +183,11 @@ export function OneByOne({ sourceId, name, onClose, onBack }: {
           </div>
         }>
         <div className="pb-3" data-onebyone-stage="done">
-          <dl className="mt-1 grid grid-cols-3 gap-3">
-            <Count n={moved.length} label={tr('Done')} tone="text-emerald-300" />
-            <Count n={saved.skipped.filter((id) => series.some((s) => s.id === id) && !moved.includes(id)).length} label={tr('Skipped')} tone="text-fog-50" />
-            <Count n={left} label={tr('Left to do')} tone={left ? 'text-amber-300' : 'text-fog-50'} />
+          <dl className="mt-1 grid grid-cols-4 gap-3">
+            <Count n={counts.moved} label={tr('Moved')} tone="text-emerald-300" data="moved" />
+            <Count n={counts.deleted} label={tr('Deleted')} tone={counts.deleted ? 'text-rose-300' : 'text-fog-50'} data="deleted" />
+            <Count n={counts.skipped} label={tr('Skipped')} tone="text-fog-50" data="skipped" />
+            <Count n={counts.left} label={tr('Left to do')} tone={counts.left ? 'text-amber-300' : 'text-fog-50'} data="left" />
           </dl>
           {last && <UndoLine last={last} onUndo={undo} />}
           <p className="mt-3 text-[13px] leading-snug text-fog-300">
@@ -562,9 +568,9 @@ function UndoLine({ last, onUndo }: { last: LastMove; onUndo: () => Promise<void
   );
 }
 
-function Count({ n, label, tone }: { n: number; label: string; tone: string }) {
+function Count({ n, label, tone, data }: { n: number; label: string; tone: string; data: string }) {
   return (
-    <div className="flex min-w-0 flex-col-reverse">
+    <div className="flex min-w-0 flex-col-reverse" data-onebyone-count={data}>
       <dt className="mt-0.5 text-xs leading-tight text-fog-500">{label}</dt>
       <dd className={`font-display text-2xl font-semibold tabular-nums ${tone}`}>{numberText(n)}</dd>
     </div>

@@ -5,7 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'fs';
 import { join } from 'path';
-import { candidatesUrl, chaptersLine, doubtLine, moveTarget, nextSeries, preselect, savedFor, withSaved, type OneByOneCandidate } from '../lib/oneByOne';
+import { candidatesUrl, chaptersLine, doneCounts, doubtLine, moveTarget, nextSeries, preselect, savedFor, withSaved, type OneByOneCandidate } from '../lib/oneByOne';
 
 const read = (p: string) => readFileSync(join(__dirname, '..', p), 'utf8');
 const S = (id: string) => ({ id, title: id, author: null, sourceSeriesId: `x-${id}`, chapters: 1, latest: 1, files: 0 });
@@ -71,4 +71,22 @@ test('wiring: Replace opens it in place, a working source opens it from its shee
   assert.match(step, /\/attach-source`/);
   // The account keeps the place: chosen sources and skipped series.
   assert.match(step, /json: \{ oneByOne: all \}/);
+});
+
+test('the done screen counts deletes apart from moves, and a delete undone as neither', () => {
+  const series = ['a', 'b', 'c', 'd', 'e', 'f'].map(S);
+  // a and b moved, c deleted, d deleted then undone (back on the queue, out of both lists), e skipped, f left.
+  assert.deepEqual(doneCounts(series, { gone: ['a', 'b', 'c'], deleted: ['c'], skipped: ['e'] }), { moved: 2, deleted: 1, skipped: 1, left: 3 });
+  // A deleted id no longer off the queue (its undo raced the list) is not counted either way.
+  assert.deepEqual(doneCounts(series, { gone: ['a'], deleted: ['d'], skipped: [] }), { moved: 1, deleted: 0, skipped: 0, left: 5 });
+  // A skip from an earlier visit that has since moved, or is no longer on the source, is not counted as skipped.
+  assert.deepEqual(doneCounts(series, { gone: ['e'], deleted: [], skipped: ['e', 'zz'] }), { moved: 1, deleted: 0, skipped: 0, left: 5 });
+});
+
+test('the done screen shows Moved, Deleted, Skipped and Left; undoing a delete takes it off the deleted list', () => {
+  const src = read('components/OneByOne.tsx');
+  for (const k of ['moved', 'deleted', 'skipped', 'left']) assert.match(src, new RegExp(`data="${k}"`));
+  assert.match(src, /doneCounts\(series, \{ gone: moved, deleted, skipped: saved\.skipped \}\)/);
+  const undo = src.slice(src.indexOf("if (last.kind === 'deleted')"), src.indexOf('const back = '));
+  assert.match(undo, /setDeleted\(\(d\) => d\.filter\(\(x\) => x !== last\.seriesId\)\)/);
 });

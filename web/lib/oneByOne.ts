@@ -93,6 +93,26 @@ export function nextSeries(series: readonly OneByOneSeries[], o: { skipped: read
   return open.find((s) => series.indexOf(s) > at) ?? open[0] ?? null;
 }
 
+/**
+ * The done screen's counts for this visit. `gone` is every series off the queue this visit (moved or deleted), `deleted`
+ * the ones of those deleted from the library: moved counts the rest, so a delete is never counted as a move. A delete
+ * undone is back on the queue, out of both lists, so it counts as neither. Skipped and left count only series still on
+ * the source.
+ */
+export function doneCounts(series: readonly OneByOneSeries[], o: { gone: readonly string[]; deleted: readonly string[]; skipped: readonly string[] }): {
+  moved: number; deleted: number; skipped: number; left: number;
+} {
+  const gone = new Set(o.gone);
+  const deleted = new Set(o.deleted.filter((id) => gone.has(id)));
+  const here = series.filter((s) => !gone.has(s.id));
+  return {
+    moved: [...gone].filter((id) => !deleted.has(id)).length,
+    deleted: deleted.size,
+    skipped: here.filter((s) => o.skipped.includes(s.id)).length,
+    left: here.length,
+  };
+}
+
 /** "12 chapters · latest 12", "1 chapter", "No chapters listed". */
 export function chaptersLine(chapters: number | null, latest: number | null): string {
   if (chapters == null) return tr('Chapters not known');
