@@ -2104,6 +2104,8 @@ POST   /api/admin/sources/find/:runId/promote
 GET    /api/admin/sources/:id/replace-preview  GET    /api/admin/sources/:id/turn-off-preview
 GET    /api/admin/sources/:id/one-by-one  GET    /api/admin/series/:id/one-by-one
 GET    /api/admin/series/:id/delete-from-library  POST   /api/admin/series/:id/delete-from-library
+GET    /api/admin/series/:id/version-blocks
+POST   /api/admin/series/:id/chapters/ignore-version  POST   /api/admin/series/:id/chapters/unignore-version
 POST   /api/admin/sources/reload  GET    /api/admin/sources/custom
 POST   /api/admin/sources/custom  DELETE /api/admin/sources/custom/:id
 PATCH  /api/admin/sources/custom/:id
@@ -3174,6 +3176,14 @@ answers `{uses, sole}`: how many series use the source (its main ones and its fo
 have no other usable source -- their main source or a followed one, loaded, switched on, not cooling down and not
 failing -- so they stop getting new chapters while it is off (`sole[]`: id, title, `main` when it is their main source).
 The source sheet's Turn off confirmation says all the others keep updating.
+
+**Ignore this version** (since 2026-12-16, fork; bff lib/versionBlocks.ts). `POST /api/admin/series/:id/chapters/ignore-version
+{bookId}` moves the chapter file into `.uchiyomi-undo/` (tombstone reason `ignored`, which is not held) and blocks that source's
+version of the chapter -- keyed on the source and the number, with the engine chapter id and a fingerprint (upload date, group,
+page count). While the block holds the sweep drops that copy before choosing, so it is not downloaded, not behind, no ghost row,
+no gap; a different version on the source lifts it by itself, and other sources' copies are never touched. It answers `{ok,
+block, undo}`; the run's Undo puts the file back and lifts the block. `POST .../chapters/unignore-version {blockId}` undoes the
+run while it can (`restored: true`), else lifts the block. `GET /api/admin/series/:id/version-blocks` lists the blocks in force.
 
 **Delete from library** (since 2026-12-16, fork; One by one's third choice beside Move and Skip, bff
 lib/deleteFromLibrary.ts). `GET /api/admin/series/:id/delete-from-library` answers what the confirmation shows: `{id, title,

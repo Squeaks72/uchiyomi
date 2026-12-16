@@ -336,7 +336,9 @@ async function explainRun(days: number): Promise<void> {
  */
 // 'removed': Remove from series (fork, lib/removedChapters.ts) -- deleted on purpose, so held, like 'deleted'; Restore turns
 // it into 'missing' so the sweep fetches it back.
-export type PrunedReason = 'deleted' | 'missing' | 'rescan_missing' | 'removed';
+// 'ignored' (fork 2026-12-16, lib/versionBlocks.ts): a source's version of the chapter an admin ignored. NOT held: the block
+// keeps that version from coming back, while another source's copy, or a new version of this one, is fetched as usual.
+export type PrunedReason = 'deleted' | 'missing' | 'rescan_missing' | 'removed' | 'ignored';
 
 export async function tombstoneBooks(ids: string[], reason: PrunedReason | null = null): Promise<void> {
   if (!ids.length) return;
@@ -366,7 +368,8 @@ export async function tombstoneBooks(ids: string[], reason: PrunedReason | null 
  */
 export const heldBooks = (alias = ''): string => {
   const col = alias ? `${alias}.` : '';
-  return `(${col}pruned_at IS NULL OR (${col}pruned_reason IS DISTINCT FROM 'missing' AND ${col}pruned_reason IS DISTINCT FROM 'rescan_missing'))`;
+  return `(${col}pruned_at IS NULL OR (${col}pruned_reason IS DISTINCT FROM 'missing' AND ${col}pruned_reason IS DISTINCT FROM 'rescan_missing'
+            AND ${col}pruned_reason IS DISTINCT FROM 'ignored'))`;
 };
 
 /**

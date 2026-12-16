@@ -96,7 +96,8 @@ export const HAVE_SQL = (alias = 'b'): string =>
  */
 export async function haveNumbers(seriesId: string): Promise<number[]> {
   const rows = await q<{ number: number }>(HAVE_SQL(), [seriesId]);
-  const held = rows.map((r) => Number(r.number)).filter((n) => Number.isFinite(n));
+  const found = rows.map((r) => Number(r.number)).filter((n) => Number.isFinite(n));
+  const held = await withBlocked(seriesId, found);
   if (!hiddenNumbersActive() || held.length < 2) return held;
   const row = await one<{ hidden: number[] | null }>('SELECT hidden_numbers AS hidden FROM lib_series WHERE id = $1', [seriesId]);
   const hidden = (row?.hidden ?? []).map(Number).filter((n) => Number.isFinite(n) && n === Math.floor(n));
@@ -106,6 +107,25 @@ export async function haveNumbers(seriesId: string): Promise<number[]> {
   const hi = Math.max(...range);
   const have = new Set(held);
   return [...held, ...hidden.filter((n) => n > lo && n < hi && !have.has(n))];
+}
+
+/**
+ * A number whose version an admin ignored (2026-12-16, lib/versionBlocks.ts) counts as held while its block is in force,
+ * between the series' plausible numbers as a hidden one does: the wrong version is gone on purpose and the right one is
+ * the source's to publish, so it is no gap for Health, no search for the repair and nothing for Fill to fetch. Never
+ * outside them -- a block on a stray 9001 would otherwise make every number up to it a gap.
+ * Reintroduce by returning `held` alone: "Ignore this version" in versionBlocks.int.test.ts finds the ignored number a gap.
+ */
+async function withBlocked(seriesId: string, held: number[]): Promise<number[]> {
+  if (held.length < 2) return held;
+  const { blockedNumbers } = await import('./versionBlocks.js');
+  const blocked = await blockedNumbers(seriesId);
+  if (!blocked.length) return held;
+  const range = plausibleNumbers(held);
+  const lo = Math.min(...range);
+  const hi = Math.max(...range);
+  const have = new Set(held);
+  return [...held, ...blocked.filter((n) => n > lo && n < hi && !have.has(n))];
 }
 
 /** percentile_cont(0.5), in JS: the interpolated median, so this check and the SQL it replaced agree. */

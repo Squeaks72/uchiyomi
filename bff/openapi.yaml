@@ -12237,6 +12237,142 @@ paths:
           description: Not found
         "409":
           description: "refused { message, fix }, one of: live -- still in the library (fix: Content -> Library -> Remove, then Delete files, then Forget); live_books -- N chapter row(s) still claim(s) a file on disk (fix: Delete files, then Forget); missing_files -- a root is not there right now, so nothing can be checked against it (fix: Mount the library and delete the files first); folder_present -- the folder still holds chapters under a root (fix: Delete files first, or remove the folder by hand and rescan); or stranded -- history from an older merge (nothing was changed; fix: report it)."
+  /api/admin/series/{id}/version-blocks:
+    get:
+      tags:
+        - admin
+      summary: The chapter versions of a series an admin ignored, still in force.
+      operationId: getApiAdminSeriesIdVersionBlocks
+      description: >-
+        Since 2026-12-16 (lib/versionBlocks.ts). One per (source, number): the version's engine chapter id and its
+        fingerprint (upload date, group, page count). `sourceId` is null for a file nobody stamped with its source.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [content]
+                properties:
+                  content:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: string }
+                        seriesId: { type: string }
+                        sourceId: { type: string, nullable: true }
+                        number: { type: number }
+                        chapterId: { type: string, nullable: true }
+                        publishedAt: { type: string, nullable: true }
+                        scanlator: { type: string, nullable: true }
+                        pages: { type: integer, nullable: true }
+                        bookId: { type: string, nullable: true }
+                        runId: { type: string, nullable: true }
+                        createdAt: { type: string }
+        "404":
+          description: No such series.
+  /api/admin/series/{id}/chapters/ignore-version:
+    post:
+      tags:
+        - admin
+      summary: Ignore this version of a downloaded chapter, undoably for 14 days.
+      operationId: postApiAdminSeriesIdChaptersIgnoreVersion
+      description: >-
+        Since 2026-12-16 (lib/versionBlocks.ts). The chapter file is moved into .uchiyomi-undo/ (journaled, tombstone
+        reason `ignored`) and that source's version of the chapter is blocked: the sweep drops it before choosing, it is
+        no gap and no finding, and a different version on the source (a new chapter id, or a changed upload date, group
+        or page count) lifts the block by itself. Other sources' copies are unaffected. `undo.runId` is the
+        `hand:ignore_version` run; POST /api/admin/repair/runs/{runId}/undo puts the file back and lifts the block.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [bookId]
+              properties:
+                bookId: { type: string }
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean }
+                  block: { type: object }
+                  undo:
+                    type: object
+                    properties:
+                      runId: { type: string }
+                      done: { type: integer }
+                      undone: { type: integer }
+                      total: { type: integer }
+        "400":
+          description: No chapter named.
+        "404":
+          description: No such series or chapter.
+        "409":
+          description: Refused (a bookmark, a file in the read library, no file) or another task holds the series.
+  /api/admin/series/{id}/chapters/unignore-version:
+    post:
+      tags:
+        - admin
+      summary: Take an ignore back.
+      operationId: postApiAdminSeriesIdChaptersUnignoreVersion
+      description: >-
+        Since 2026-12-16 (lib/versionBlocks.ts). While the ignore's run can still be undone it is (the file comes back,
+        `restored: true`); otherwise the block is lifted and the next check fetches the chapter if a source lists it.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [blockId]
+              properties:
+                blockId: { type: string }
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean }
+                  restored: { type: boolean }
+        "404":
+          description: No such series, or the version is not ignored any more.
+        "409":
+          description: A repair or source check is running.
   /api/admin/series/{id}/delete-from-library:
     get:
       tags:

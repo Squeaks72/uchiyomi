@@ -25,6 +25,8 @@
  *               .uchiyomi-undo/ (libraryAdmin.ts undoKeepOnce).
  *   delete_series  a series deleted from the library (2026-12-16, lib/deleteFromLibrary.ts, One by one's Delete from
  *               library): every row the library held about it put back from the snapshot, its files from .uchiyomi-undo/.
+ *   ignore_version  a chapter version an admin ignored (2026-12-16, lib/versionBlocks.ts): its block lifted. The file went
+ *               by the `delete` row journaled just before it, which the same Undo puts back.
  *   A merge, a delete or a Keep one of each pressed on ONE Health card is journaled too (2026-12-14, lib/handUndo.ts),
  *   under a small run of its own (repair_runs kind `hand:<action>`), so Recent repairs lists it with its Undo.
  *   What is NOT journaled, and why: chapters fetched, failures reset, short chapters re-downloaded, names, reading
@@ -48,8 +50,8 @@ import { containedPath } from './fsGuard';
 import { saidOf, type Part, type Said } from './said';
 import { targetKey, type ProposalTargets } from './repairProposals';
 
-export type JournalKind = 'switch' | 'source_off' | 'link' | 'install' | 'delete' | 'merge' | 'renumber' | 'keep_once' | 'delete_series';
-export const JOURNAL_KINDS: readonly JournalKind[] = ['switch', 'source_off', 'link', 'install', 'delete', 'merge', 'renumber', 'keep_once', 'delete_series'];
+export type JournalKind = 'switch' | 'source_off' | 'link' | 'install' | 'delete' | 'merge' | 'renumber' | 'keep_once' | 'delete_series' | 'ignore_version';
+export const JOURNAL_KINDS: readonly JournalKind[] = ['switch', 'source_off', 'link', 'install', 'delete', 'merge', 'renumber', 'keep_once', 'delete_series', 'ignore_version'];
 export type JournalState = 'done' | 'undone' | 'failed' | 'expired';
 
 /** Who a change is journaled under: the run that made it, and the proposal an admin approved (null: the run itself). */
@@ -262,6 +264,10 @@ export async function undoEntry(row: JournalRow, userId: string | null): Promise
     case 'delete_series': {
       const { undoDeleteSeries } = await import('./deleteFromLibrary.js');
       return undoDeleteSeries(u);
+    }
+    case 'ignore_version': {
+      const { undoIgnoreVersion } = await import('./versionBlocks.js');
+      return undoIgnoreVersion(u);
     }
     default: return { why: 'unknown_kind' };
   }

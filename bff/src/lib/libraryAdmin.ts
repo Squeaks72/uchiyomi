@@ -668,6 +668,8 @@ export async function deleteChapterFiles(
      * is MOVED into the download folder's .uchiyomi-undo/ instead of unlinked, and the change journaled under `undoable`.
      */
     undoable?: JournalCtx | null;
+    /** The tombstone's reason: 'deleted' (the default), or 'ignored' for Ignore this version (lib/versionBlocks.ts). */
+    reason?: 'deleted' | 'ignored';
   },
 ): Promise<DeletedChapters> {
   const row = await getSeriesRow(id);
@@ -786,7 +788,7 @@ export async function deleteChapterFiles(
     }
     // A file already gone -- its folder still there -- is still marked: the row was claiming bytes that
     // do not exist.
-    await tombstoneBooks([t.id], 'deleted');
+    await tombstoneBooks([t.id], o.reason ?? 'deleted');
     bytes += item.bytes;
     applied++;
     await o.journal?.settled({ ...item, outcome: 'applied' });
@@ -900,6 +902,8 @@ export const SERIES_KEYED_TABLES = [
   // 2026-12-14 (forgetSeries.int.test.ts's schema probe): a western comic's run (lib/comicsSchema.ts) -- its issues first,
   // which hang off comic_series, then the run itself. Both cascade from lib_series; named for the counts.
   'comic_issues', 'comic_series',
+  // 2026-12-16: the source versions of its chapters an admin ignored (lib/versionBlocks.ts). Cascades; named for the count.
+  'chapter_version_blocks',
 ] as const;
 
 export interface ForgetRefusal {

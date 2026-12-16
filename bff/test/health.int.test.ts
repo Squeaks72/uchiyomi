@@ -1122,7 +1122,7 @@ test('a short chapter offers Fix only for a file we downloaded, and a confirmed 
     const ours = of(3);
     assert.ok(ours, 'our own short chapter is reported');
     assert.equal(ours.number, 3, 'the chip is told which chapter');
-    assert.deepEqual(ours.actions, ['fix_short', 'confirm_short']);
+    assert.deepEqual(ours.actions, ['fix_short', 'ignore_version', 'confirm_short'], 'Fix, Ignore this version (2026-12-16) and It\'s fine');
     assert.notEqual(ours.info, true);
     const theirs = of(4);
     assert.ok(theirs, 'a read-library chapter is reported too');

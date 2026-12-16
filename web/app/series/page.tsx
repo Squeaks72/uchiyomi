@@ -12,7 +12,7 @@ import { useSearchParams, useRouter } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, img,getCurrentUser } from '@/lib/api';
 import { useLibraries } from '@/components/AdultToggle';
-import { Book, EditionRow, Ghost, Listing, Page, Series, VersionCopy, Versions } from '@/lib/types';
+import { Book, EditionRow, Ghost, Listing, Page, Series, VersionBlock, VersionCopy, Versions } from '@/lib/types';
 import { bookCountText, chapterLabel, chapterName, isVolumeName, languageName, relativeTime } from '@/lib/format';
 import { listDownloads, downloadChapter, deleteDownload } from '@/lib/downloads';
 import { applyCover, clearCover } from '@/lib/theme';
@@ -43,6 +43,9 @@ import { FindMissingDialog } from '@/components/FindMissingDialog';
 import { normGroup } from '@/lib/scanlators';
 import { GHOST_CAP, mergeRows, whyLabel, runLabel, chunkNumbers, countsAsBehind, MARK_CHUNK, heldBy, lastOf, wholesHeld, prunedWords, deliberatelyDeleted, ghostOfDeleted, withoutBlockedDeleted, fetchPlan, type Row } from '@/lib/chapterRows';
 import { chParam, landingNumber } from '@/lib/healthLinks';
+import { pagesLabel } from '@/lib/pageCount';
+import { handUndoOf } from '@/lib/undo';
+import { useUndoNotice } from '@/components/UndoRun';
 import { effectsReduced } from '@/lib/effects';
 import { CHAPTER_PAGE, clampPage, numberingSpan, pageCount, pageLabel, pageOf, pageSizeFor, pageSlice, rowNumbers } from '@/lib/chapterPages';
 import { setVolumeView, volumeViewOn } from '@/lib/volumes';
@@ -489,8 +492,15 @@ function ButtonsWrap({ compact, menuOpen, children }: { compact: boolean; menuOp
 /** Shift+click in select mode picks a range; without this the browser also paints a text selection across it. */
 const keepSelection = (e: { shiftKey: boolean; preventDefault: () => void }) => { if (e.shiftKey) e.preventDefault(); };
 
-function ChapterRow({ book, downloaded, sourceNames, primarySource, versions, group, thumbKey, expanded, onToggleCopies, below, onReader, onToggleDownload, onMark, onEdit, onVersions, onCopyPath, onHide, onRemove, onRefetch, onDelete, onBlock, fresh, selectable, selected, onToggle, compact, lit, talk, onTalk, starred, onStar }: {
+function ChapterRow({ book, downloaded, sourceNames, primarySource, versions, group, thumbKey, expanded, onToggleCopies, below, onReader, onToggleDownload, onMark, onEdit, onVersions, onCopyPath, onHide, onRemove, onRefetch, onDelete, onBlock, onIgnoreVersion, onUnignoreVersion, fresh, selectable, selected, onToggle, compact, lit, talk, onTalk, starred, onStar }: {
   book: Book;
+  /**
+   * Admins only, on a file Uchiyomi downloaded (2026-12-16, bff lib/versionBlocks.ts): remove the file (undoable) and ignore
+   * this source's version of the chapter until the source publishes another. Asks first.
+   */
+  onIgnoreVersion?: () => void;
+  /** Admins only, where a version of this number is ignored: take the ignore back (the file returns while Undo can). */
+  onUnignoreVersion?: () => void;
   /** fork 2026-11-24: this account starred the whole chapter (a page-0 bookmark, routes/personal.ts); the menu stars and unstars it. */
   starred?: boolean;
   onStar?: () => void;
@@ -583,6 +593,8 @@ function ChapterRow({ book, downloaded, sourceNames, primarySource, versions, gr
     // The only way to drop a saved copy: the ✓ on the row is a status, never a button, so a stray click cannot undo it.
     ...(downloaded && !isDesktop() ? [{ label: tr('Remove from this device'), divider: true, onSelect: () => { void onToggleDownload().catch(() => {}); } }] : []),
     ...(onBlock ? [{ label: tr('Block group and remove…'), divider: !onRefetch && !onDelete && !(downloaded && !isDesktop()), danger: true, hook: 'block-remove', onSelect: onBlock }] : []),
+    ...(onIgnoreVersion ? [{ label: tr('Ignore this version…'), danger: true, hook: 'ignore-version', onSelect: onIgnoreVersion }] : []),
+    ...(onUnignoreVersion ? [{ label: tr('Un-ignore this version'), divider: true, hook: 'unignore-version', onSelect: onUnignoreVersion }] : []),
   ], { label: tr('Chapter actions') });
   // Only a name is shown; an id that resolves to nothing (a source since removed) shows no caption at all.
   const altSource = book.sourceId && book.sourceId !== primarySource ? (sourceNames?.[book.sourceId] ?? null) : null;
@@ -637,6 +649,8 @@ function ChapterRow({ book, downloaded, sourceNames, primarySource, versions, gr
           </p>
           <div className="flex min-w-0 items-baseline gap-2">
             <RowCaption via={altSource} versions={onToggleCopies ? undefined : versions} pruned={prunedWords(book)} missing={book.missingPages?.length} talk={talk} />
+            {/* 2026-12-16: the pages its file holds ("24 p"); one or two marked, as a placeholder or a failed download looks. */}
+            {!book.pruned && <PageCount n={book.media?.pagesCount} />}
             {state === 'reading' && rp && (
               <span className="shrink-0 text-xs text-accent">{tr('Page {n} of {m}', { n: rp.page, m: book.media.pagesCount })}</span>
             )}
@@ -698,6 +712,21 @@ function ChapterRow({ book, downloaded, sourceNames, primarySource, versions, gr
     </div>
     {expanded && !selectable && below}
     </div>
+  );
+}
+
+/**
+ * A chapter's page count, "24 p" (lib/pageCount.ts). One or two pages are marked in amber with a border: that is what a
+ * placeholder or a failed download looks like, and Ignore this version (the ⋯ menu) is the way out. Nothing when unknown.
+ */
+function PageCount({ n }: { n: number | null | undefined }) {
+  const l = pagesLabel(n);
+  if (!l) return null;
+  return (
+    <span data-page-count={l.short ? 'short' : ''} title={l.full}
+      className={`shrink-0 text-xs tabular-nums ${l.short ? 'rounded-[4px] border border-amber-400/60 px-1 font-semibold text-amber-300' : 'text-fog-500'}`}>
+      <span aria-hidden>{l.text}</span><span className="sr-only">{l.full}</span>
+    </span>
   );
 }
 
@@ -878,8 +907,12 @@ function GhostRow({ ghost, sourceNames, primarySource, selectable, selected, onT
           </p>
           {/* "waiting for Asura Scans · 2 days left" already names the group; the group part is for the
               other reasons, where the caption would otherwise not say who has it. */}
-          <RowCaption lead={label ? { text: tr(label.key, label.args), amber: ghost.why === 'failed', ...(label.full ? { full: tr(label.full.key, label.full.args) } : {}) } : null}
-            group={ghost.why === 'held' && label?.args.g ? null : ghost.scanlator} via={altSource} />
+          <div className="flex min-w-0 items-baseline gap-2">
+            <RowCaption lead={label ? { text: tr(label.key, label.args), amber: ghost.why === 'failed', ...(label.full ? { full: tr(label.full.key, label.full.args) } : {}) } : null}
+              group={ghost.why === 'held' && label?.args.g ? null : ghost.scanlator} via={altSource} />
+            {/* 2026-12-16: what the source's engine says the copy holds, when it says. */}
+            <PageCount n={ghost.pages} />
+          </div>
           {ghost.publishedAt && <RowDate iso={ghost.publishedAt} className={selected ? '' : 'opacity-60'} />}
         </div>
       </button>
@@ -1067,6 +1100,19 @@ function SeriesInner() {
   // What a confirm acts on: the select bar's subset, or the one chapter a row's ⋯ names (v0.62.0).
   // The fork's Remove from series has its own state (`removing`, by number), as Hide has `hiding`.
   const [confirming, setConfirming] = useState<null | { what: 'delete' | 'refetch'; books: Book[] }>(null);
+  // 2026-12-16 (bff lib/versionBlocks.ts): the chapter whose version an admin is about to ignore, and the versions ignored now.
+  const [ignoring, setIgnoring] = useState<Book | null>(null);
+  const undoNotice = useUndoNotice();
+  const versionBlocks = useQuery({
+    queryKey: ['series-version-blocks', id],
+    queryFn: () => api<{ content: VersionBlock[] }>(`/api/admin/series/${encodeURIComponent(id)}/version-blocks`),
+    enabled: !!id && isAdmin,
+  });
+  const blockAt = useMemo(() => {
+    const m = new Map<number, VersionBlock>();
+    for (const b of versionBlocks.data?.content ?? []) m.set(b.number, b);
+    return m;
+  }, [versionBlocks.data]);
   // The chosen chapters no source this series follows lists (bff lib/sourceLeftovers.ts): the Delete confirmation warns
   // that nothing can fetch them again. Asked when it opens; a failure warns of nothing rather than block the delete.
   const deletingIds = confirming?.what === 'delete' ? confirming.books.map((b) => b.id) : [];
@@ -1291,7 +1337,8 @@ function SeriesInner() {
   // The admin's "Show deleted chapters as ghosts" (Listing.deletedAsGhosts): a chapter deleted on purpose leaves the
   // chapter rows and joins the ghosts (chapterRows.ts ghostOfDeleted) -- unless this device saved a copy, which keeps
   // it a chapter you can open. The dedupe above still counts it, so a listed ghost on its number is not drawn twice.
-  const asGhost = useCallback((b: Book) => listing?.deletedAsGhosts === true && deliberatelyDeleted(b) && !downloaded.has(b.id), [listing?.deletedAsGhosts, downloaded]);
+  // An ignored version (bff lib/versionBlocks.ts) stays a chapter row: it says "Ignored", and its menu holds Un-ignore.
+  const asGhost = useCallback((b: Book) => listing?.deletedAsGhosts === true && deliberatelyDeleted(b) && b.prunedReason !== 'ignored' && !downloaded.has(b.id), [listing?.deletedAsGhosts, downloaded]);
   const visibleBooks = useMemo(() => withoutBlockedDeleted(allBooks, listing?.blockedDeletedBookIds ?? [], downloaded), [allBooks, listing?.blockedDeletedBookIds, downloaded]);
   const rowBooks = useMemo(() => visibleBooks.filter((b) => !asGhost(b)), [visibleBooks, asGhost]);
   const deletedGhosts = useMemo(() => visibleBooks.filter(asGhost).map(ghostOfDeleted), [visibleBooks, asGhost]);
@@ -1875,7 +1922,28 @@ function SeriesInner() {
     setExtrasBusy(false);
   };
   const invalidateChapters = () => {
-    for (const k of [['series-books', id], ['series-listing', id], ['series-versions', id], ['series-groups', id], ['series-scanlators', id], ['series', id], ['series-removed', id], ['home'], ['source-jobs']]) qc.invalidateQueries({ queryKey: k });
+    for (const k of [['series-books', id], ['series-listing', id], ['series-versions', id], ['series-groups', id], ['series-scanlators', id], ['series', id], ['series-removed', id], ['series-version-blocks', id], ['home'], ['source-jobs']]) qc.invalidateQueries({ queryKey: k });
+  };
+  // Ignore this version (bff lib/versionBlocks.ts): the file goes aside with Undo, and the version stays out until its source
+  // publishes another. Un-ignore puts the file back while Undo still can, else lets the next check fetch it again.
+  const ignoreVersion = async (b: Book) => {
+    setActing(true);
+    try {
+      const r = await api<{ ok: boolean; undo?: { runId: string; done: number } }>(
+        `/api/admin/series/${encodeURIComponent(id)}/chapters/ignore-version`, { method: 'POST', json: { bookId: b.id } });
+      undoNotice(tr('Chapter {number}: this version is ignored until its source publishes a different one', { number: b.number }), handUndoOf(r));
+    } catch (e) { toast(msgOf(e, tr('Could not ignore this version')), 'error'); }
+    invalidateChapters();
+    setActing(false);
+    setIgnoring(null);
+  };
+  const unignoreVersion = async (v: VersionBlock) => {
+    try {
+      const r = await api<{ ok: boolean; restored: boolean }>(
+        `/api/admin/series/${encodeURIComponent(id)}/chapters/unignore-version`, { method: 'POST', json: { blockId: v.id } });
+      toast(r.restored ? tr('Chapter {number} is back', { number: v.number }) : tr('Chapter {number} is no longer ignored: the next check fetches it if its source still lists it', { number: v.number }), 'success');
+    } catch (e) { toast(msgOf(e, tr('Could not un-ignore this version')), 'error'); }
+    invalidateChapters();
   };
   // The picked chapters AND the picked grey rows (#69): select mode is how a reader who reads elsewhere ticks
   // a stretch of chapters this server never fetched. Two requests, one per kind, and one toast that counts
@@ -2533,6 +2601,8 @@ function SeriesInner() {
                 onRefetch={isAdmin && b.owned ? () => setConfirming({ what: 'refetch', books: [b] }) : undefined}
                 onDelete={isAdmin && b.owned && !b.pruned ? () => setConfirming({ what: 'delete', books: [b] }) : undefined}
                 onBlock={isAdmin && b.owned && b.numberEnd == null ? () => setBlocking({ books: [b], ghosts: [] }) : undefined}
+                onIgnoreVersion={isAdmin && b.owned && !b.pruned && b.numberEnd == null ? () => setIgnoring(b) : undefined}
+                onUnignoreVersion={isAdmin && blockAt.has(b.number) ? () => void unignoreVersion(blockAt.get(b.number)!) : undefined}
                 selectable={selecting} selected={pickedBooks.has(b.id)} onToggle={(shift) => pickRow(`b:${b.id}`, shift)}
                 versions={accordion ? copies.length : versionsOf.get(b.number)?.length}
                 onVersions={versionsOf.has(b.number) ? () => setChapterSheet({ number: b.number, book: b }) : undefined}
@@ -3188,6 +3258,22 @@ function SeriesInner() {
           onApply={applyCull} onClose={() => setCulling(false)} />
       )}
       
+      {ignoring && (
+        <ConfirmDialog
+          title={tr('Ignore this version of chapter {number}?', { number: ignoring.number })}
+          danger
+          busy={acting}
+          confirmLabel={tr('Ignore this version')}
+          body={
+            <>
+              <p>{tr('The file is removed from the server, and this source’s version of the chapter is not downloaded again, nor counted as missing or as a gap, until the source publishes a different version: then that one downloads as usual. Other sources’ copies are not affected.')}</p>
+              <p className="mt-2">{tr('Undo is offered right after, and in Health → Recent repairs for two weeks. Un-ignore is on this chapter’s menu.')}</p>
+            </>
+          }
+          onConfirm={() => void ignoreVersion(ignoring)}
+          onClose={() => setIgnoring(null)}
+        />
+      )}
       {confirming?.what === 'refetch' && (
         <ConfirmDialog
           title={confirming.books.length === 1 ? tr('Fetch 1 chapter again?') : tr('Fetch {n} chapters again?', { n: confirming.books.length })}

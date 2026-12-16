@@ -323,6 +323,8 @@ export function prunedLabel(b: Pick<Book, 'pruned' | 'prunedReason' | 'owned'>):
  */
 export function prunedWords(b: Pick<Book, 'pruned' | 'prunedReason' | 'owned'>): { full: string; short: string } | null {
   if (!b.pruned) return null;
+  // 2026-12-16 (bff lib/versionBlocks.ts): Ignore this version -- the file went on purpose, and this version will not come back.
+  if (b.prunedReason === 'ignored') return { full: tr('Version ignored: not downloaded again until its source publishes a different one'), short: tr('Ignored') };
   return b.prunedReason === 'rescan_missing'
     ? { full: tr('File no longer on disk'), short: tr('No file') }
     : { full: tr('Deleted from the server'), short: tr('Deleted') };

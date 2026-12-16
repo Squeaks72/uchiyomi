@@ -3123,6 +3123,55 @@ export default async function adminRoutes(app: FastifyInstance) {
   });
 
   /**
+   * Ignore this version (2026-12-16, lib/versionBlocks.ts): the chapter row's menu and Health's short-chapter card. The file
+   * goes the undoable way (14 days, the answer's `undo`), and that source's version of the chapter is blocked until the
+   * source publishes another; Un-ignore puts it back while it can, else lifts the block.
+   *
+   *   GET  /api/admin/series/:id/version-blocks              `{content: VersionBlock[]}`: the blocks in force
+   *   POST /api/admin/series/:id/chapters/ignore-version     `{bookId}` -> `{ok, block, undo}`; 409 `refused` with message
+   *   POST /api/admin/series/:id/chapters/unignore-version   `{blockId}` -> `{ok, restored}`; 404, 409 `busy`
+   */
+  app.get('/api/admin/series/:id/version-blocks', async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const row = await getSeriesRow(id);
+    if (!row) return reply.code(404).send({ error: 'not_found' });
+    const { activeBlocks } = await import('../lib/versionBlocks.js');
+    return { content: await activeBlocks(id) };
+  });
+
+  app.post('/api/admin/series/:id/chapters/ignore-version', async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const b = z.object({ bookId: z.string().min(1).max(64) }).safeParse(req.body);
+    if (!b.success) return reply.code(400).send({ error: 'bad_request', message: 'Which chapter?' });
+    const row = await getSeriesRow(id);
+    if (!row) return reply.code(404).send({ error: 'not_found' });
+    const claim = claimSeriesWriter([id], [row.folder]);
+    if (!claim) return reply.code(409).send({ error: 'busy', message: 'Another task is changing that series.' });
+    try {
+      const { ignoreVersion } = await import('../lib/versionBlocks.js');
+      const r = await ignoreVersion(id, b.data.bookId, { userId: userIdOf(req) ?? null, req });
+      if ('refused' in r) {
+        return reply.code(r.refused.code === 'not_found' ? 404 : 409)
+          .send({ error: r.refused.code === 'not_found' ? 'not_found' : 'refused', code: r.refused.code, message: r.refused.message, fix: r.refused.fix });
+      }
+      return { ok: true, block: r.block, ...(r.undo ? { undo: r.undo } : {}) };
+    } finally { claim.release(); }
+  });
+
+  app.post('/api/admin/series/:id/chapters/unignore-version', async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const b = z.object({ blockId: z.string().regex(/^\d{1,18}$/) }).safeParse(req.body);
+    if (!b.success) return reply.code(400).send({ error: 'bad_request', message: 'Which ignored version?' });
+    const row = await getSeriesRow(id);
+    if (!row) return reply.code(404).send({ error: 'not_found' });
+    const { unignoreVersion } = await import('../lib/versionBlocks.js');
+    const r = await unignoreVersion(id, b.data.blockId, { userId: userIdOf(req) ?? null, req });
+    if ('notFound' in r) return reply.code(404).send({ error: 'not_found', message: 'That version is not ignored any more.' });
+    if ('busy' in r) return reply.code(409).send({ error: 'busy', message: 'A repair or source check is running. Try again when it ends.' });
+    return r;
+  });
+
+  /**
    * Delete from library (2026-12-16, lib/deleteFromLibrary.ts): One by one's third choice beside Move and Skip. The series
    * goes from the library, its files moved into .uchiyomi-undo/, everything about it kept in the undo journal for two
    * weeks under a `hand:delete-series` run; Uchiyomi's tracker links go, the trackers themselves are never called.

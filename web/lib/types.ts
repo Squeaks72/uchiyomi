@@ -369,7 +369,7 @@ export interface Book {
    * 'rescan_missing' when Rescan found somebody's own file absent, and null for the read cleanup, a chapter's own
    * delete or an older mark. Null or absent while the chapter has its file. The row's chip is worded by it.
    */
-  prunedReason?: 'deleted' | 'missing' | 'rescan_missing' | 'removed' | null;
+  prunedReason?: 'deleted' | 'missing' | 'rescan_missing' | 'removed' | 'ignored' | null;
   /**
    * The file lives under the downloads root, i.e. Uchiyomi fetched it and can fetch it again. Only these
    * may be deleted from the server or fetched again: a chapter in a library somebody assembled by hand is
@@ -434,7 +434,23 @@ export interface Ghost {
    * The viewer marked this number read although the server does not hold it (#69). Only ever `true`; absent
    * for everyone with no mark on it, and on a server older than v0.43.0.
    */
-  read?: boolean;
+  read?: boolean;  /** 2026-12-16: the page count the source's engine reports for the copy the rules would take, when above 0. */
+  pages?: number;
+}
+
+/** A source's version of a chapter an admin ignored (bff lib/versionBlocks.ts), from GET /api/admin/series/:id/version-blocks. */
+export interface VersionBlock {
+  id: string;
+  seriesId: string;
+  sourceId: string | null;
+  number: number;
+  chapterId: string | null;
+  publishedAt: string | null;
+  scanlator: string | null;
+  pages: number | null;
+  bookId: string | null;
+  runId: string | null;
+  createdAt: string;
 }
 
 export interface Listing {
@@ -642,6 +658,9 @@ export type HealthAction =
   // The same chapter saved twice, two files of one chapter in one series: Keep one of each for the row's series
   // (POST /api/admin/series/:id/chapters/keep-once), confirmed first.
   | 'keep_one'
+  // 2026-12-16: Ignore this version on a short chapter (POST /api/admin/series/:id/chapters/ignore-version), confirmed first:
+  // its file set aside for two weeks, and that source's version blocked until the source publishes another.
+  | 'ignore_version'
   // The second round of tools: accept a gap as how the series is (hide the missing numbers), switch a source back on, and for a
   // member's tracker sign-in remind them to renew it, or disconnect it.
   | 'accept_gap' | 'enable' | 'remind' | 'disconnect';

@@ -18,6 +18,7 @@ import { checkCompletions } from './volumes';
 import { visibleToAll } from './visibility';
 import { runtime } from './runtime';
 import { chooseReleases, copiesOf, notifiableOf, releaseOrder } from './releases';
+import { applyVersionBlocks } from './versionBlocks';
 import { effectivePrefsFor, readSeriesPrefs } from './scanlatorPrefs';
 import { automaticChapterAllowedFor, automaticCopiesFor, copyToChapter, listingRows, replaceListing, seriesFollowsSource, type ListingCopy } from './seriesListing';
 import { heldBooks } from './chapterCleanup';
@@ -606,6 +607,15 @@ async function visitSeries(seriesId: string, maxNew: number, opts: UpdateOpts): 
         for (const copy of row.copies ?? []) if (keep.has(copy.source)) tagged.push(copyToChapter(copy, row));
       }
     }
+  }
+  // Ignore this version (2026-12-16, lib/versionBlocks.ts): a copy that is a version an admin ignored is dropped here,
+  // before the chooser, so it is not downloaded, not behind and not in the listing; a different version of it lifts the
+  // block and is taken as usual. After the stale merge, so a stored copy is judged too. Other sources' copies stay.
+  // Reintroduce by dropping it: "a re-sync with the same version stays blocked" in versionBlocks.int.test.ts downloads it.
+  {
+    const vb = await applyVersionBlocks(seriesId, tagged);
+    tagged = vb.kept;
+    for (const b of vb.lifted) console.log(`[updater] ${s.title}: chapter ${b.number} has a new version on its source; the ignore is lifted`);
   }
   const { releases, waiting: held } = chooseReleases(tagged, prefs, chooseOpts);
 

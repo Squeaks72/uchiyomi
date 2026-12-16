@@ -2732,6 +2732,31 @@ CREATE INDEX IF NOT EXISTS repair_journal_undone ON repair_journal (kind, target
 -- Whether the unattended nightly Fix everything only PROPOSES what needs an OK (merges, deletes, renumbers, main-source
 -- switches) -- the default -- or does it, journaled so Undo this run puts it back (2026-12-14, Admin -> Settings).
 ALTER TABLE server_settings ADD COLUMN IF NOT EXISTS nightly_proposals boolean NOT NULL DEFAULT true;
+
+-- Ignore this version (2026-12-16, fork, lib/versionBlocks.ts): one source's copy of one chapter an admin said is wrong
+-- (Frieren's one-page chapter 148). Keyed on the series, the source (NULL: a file nobody stamped with its source) and the
+-- number; the rest is that version's identity -- the engine's chapter id, its upload date, group and page count -- so a
+-- different version (a new id, or the same id with a changed fingerprint) lifts the block by itself. A lifted block is
+-- kept (lifted_at, lifted_why) for the record; only one block per (series, source, number) is active.
+CREATE TABLE IF NOT EXISTS chapter_version_blocks (
+  id           bigserial PRIMARY KEY,
+  series_id    text NOT NULL REFERENCES lib_series(id) ON DELETE CASCADE,
+  source_id    text,
+  number       real NOT NULL,
+  chapter_id   text,
+  published_at timestamptz,
+  scanlator    text,
+  pages        int,
+  book_id      text,
+  run_id       uuid,
+  created_by   uuid REFERENCES users(id) ON DELETE SET NULL,
+  created_at   timestamptz NOT NULL DEFAULT now(),
+  lifted_at    timestamptz,
+  lifted_why   text,
+  lifted_by    jsonb
+);
+CREATE UNIQUE INDEX IF NOT EXISTS chapter_version_blocks_active
+  ON chapter_version_blocks (series_id, COALESCE(source_id, ''), number) WHERE lifted_at IS NULL;
 `;
 
 // Serialises migrate() across processes. CREATE TABLE IF NOT EXISTS is not safe to run concurrently:

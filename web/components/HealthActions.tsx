@@ -299,7 +299,7 @@ export function HealthRow({ check, item: itemIn, rowKey, links, children, compac
   const slot = slots[slotKey];
   // Answers-at-once actions keep their own state: pressed, asked, re-checked, then what they said.
   const [sync, setSync] = useState<{ action: HealthAction; state: ActionState; at: number } | null>(null);
-  const [asking, setAsking] = useState<'delete' | 'disconnect' | 'disable' | 'merge' | 'link' | 'find' | 'hand' | 'pick' | 'hand-picked' | 'replace' | 'remove' | 'keep_one' | null>(null);
+  const [asking, setAsking] = useState<'delete' | 'disconnect' | 'disable' | 'merge' | 'link' | 'find' | 'hand' | 'pick' | 'hand-picked' | 'replace' | 'remove' | 'keep_one' | 'ignore_version' | null>(null);
   // The series an admin picked from a source row to search by hand for ('pick' -> 'hand-picked').
   const [handSeries, setHandSeries] = useState<{ id: string; title: string } | null>(null);
   // #116: the renumbering plan a numbering key opened, and which key opened it (its row state is that key's).
@@ -429,6 +429,23 @@ export function HealthRow({ check, item: itemIn, rowKey, links, children, compac
   };
 
   /**
+   * Ignore this version of the row's chapter (bff lib/versionBlocks.ts): its file set aside with Undo, and that source's
+   * version blocked until the source publishes another. A refusal (a bookmark, a file not ours) is said on the row.
+   */
+  const doIgnoreVersion = async (): Promise<ActOutcome> => {
+    setAsking(null);
+    try {
+      const r = await api<{ ok: boolean; undo?: HandUndo }>(`/api/admin/series/${encodeURIComponent(item.seriesId || '')}/chapters/ignore-version`,
+        { method: 'POST', json: { bookId: item.bookId } });
+      const text = tr('Version ignored — it will not be downloaded again until its source publishes a different one');
+      undoNotice(text, handUndoOf(r));
+      return { text };
+    } catch (e) {
+      return { text: msgOf(e, tr('Could not ignore this version')), ok: false };
+    }
+  };
+
+  /**
    * Keep one of each for the row's series: the route pairs its chapters held twice afresh and keeps one copy of each.
    * The row goes when Health answers, taking this line with it: said in a notice too. Nothing removed while a bookmark
    * kept a pair is not a success.
@@ -515,6 +532,9 @@ export function HealthRow({ check, item: itemIn, rowKey, links, children, compac
         return { ...base, danger: true, label: bookIds.length === 1 ? tr('Delete chapter') : tr('Delete chapters'), onRun: () => setAsking('delete') };
       case 'keep_one':
         return { ...base, danger: true, label: tr('Keep one of each'), onRun: () => setAsking('keep_one') };
+      // 2026-12-16 (bff lib/versionBlocks.ts): the series page's Ignore this version, for a short chapter.
+      case 'ignore_version':
+        return { ...base, danger: true, label: tr('Ignore this version'), onRun: () => setAsking('ignore_version') };
       // v0.72.0, Chapter files: the series page's Fetch again for the files the row names, which are only ones Uchiyomi
       // downloaded itself (bff lib/healthFiles.ts). The route keeps each old file until its new copy lands, so there is
       // nothing to confirm. The chapters leave the card while they download -- the route marks them -- and the row goes
@@ -703,6 +723,19 @@ export function HealthRow({ check, item: itemIn, rowKey, links, children, compac
               </>
             }
             onConfirm={() => act('delete', doDelete)}
+            onClose={() => setAsking(null)}
+          />
+        </OnBody>
+      )}
+
+      {asking === 'ignore_version' && (
+        <OnBody>
+          <ConfirmDialog
+            title={tr('Ignore this version of chapter {number}?', { number: item.number ?? '' })}
+            confirmLabel={tr('Ignore this version')}
+            danger
+            body={<p>{ACTION_COPY.ignore_version.what(ctx)}</p>}
+            onConfirm={() => act('ignore_version', doIgnoreVersion)}
             onClose={() => setAsking(null)}
           />
         </OnBody>

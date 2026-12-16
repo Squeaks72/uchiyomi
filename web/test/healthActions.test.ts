@@ -69,6 +69,8 @@ const ACTIONS: { action: string; labels: string[]; wants: RegExp }[] = [
   { action: 'confirm_short', labels: ["tr('Not fine')", "tr('It’s fine')"], wants: /\/api\/admin\/books\/\$\{encodeURIComponent\(item\.bookId \|\| ''\)\}\/confirm-short[\s\S]*json: \{ confirmed: !confirmed \}/ },
   { action: 'delete', labels: ["tr('Delete chapter')", "tr('Delete chapters')"], wants: /setAsking\('delete'\)/ },
   { action: 'keep_one', labels: ["tr('Keep one of each')"], wants: /setAsking\('keep_one'\)/ },
+  // 2026-12-16 (bff lib/versionBlocks.ts): a short chapter's version ignored, after a confirmation.
+  { action: 'ignore_version', labels: ["tr('Ignore this version')"], wants: /setAsking\('ignore_version'\)/ },
   { action: 'fill', labels: ["tr('Fill now')"], wants: /const b = itemBody\(a, item\); if \(b\) void rr\.start\(slotKey, a, b\);/ },
   { action: 'retry', labels: ["tr('Retry now')"], wants: /const b = itemBody\(a, item\); if \(b\) void rr\.start\(slotKey, a, b\);/ },
   { action: 'test', labels: ["tr('Test')"], wants: /\/api\/admin\/sources\/\$\{encodeURIComponent\(item\.sourceId \|\| ''\)\}\/test/ },
@@ -224,7 +226,7 @@ test('every dialog a Health card opens is on <body>, out of the card', () => {
   // its overflow-hidden cuts the dialog off. Reintroduce by rendering a ConfirmDialog in place: this names it.
   const src = code(read(KEYS));
   const opens = [...src.matchAll(/<ConfirmDialog\b/g)].map((m) => m.index!);
-  assert.equal(opens.length, 10, 'the Health confirmations moved -- update this count');
+  assert.equal(opens.length, 11, 'the Health confirmations moved -- update this count');
   for (const at of opens) {
     const before = src.slice(0, at);
     assert.ok(before.lastIndexOf('<OnBody>') > before.lastIndexOf('</OnBody>'), `a Health confirmation is rendered inside its card: ${src.slice(at, at + 90)}`);

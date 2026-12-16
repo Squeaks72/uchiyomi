@@ -748,6 +748,8 @@ export interface Ghost {
    * lib/listingProgress). Absent rather than false, so the answer for anyone with no marks is unchanged.
    */
   read?: true;
+  /** 2026-12-16: the page count the engine reports for the copy the rules would take (copies[0]), only when above 0. */
+  pages?: number;
 }
 
 /**
@@ -896,6 +898,8 @@ export async function listingFor(seriesId: string, opts: { floor: number | null;
         why: whyOf(r.status, Number(r.number), opts.floor, attempts, opts.archiveBoundary ?? null, cap),
       };
       if (attempts > 0) g.attempts = attempts;
+      const pages = Number((r.copies ?? [])[0]?.pages ?? 0);
+      if (pages > 0) g.pages = pages;
       if (opts.admin && r.reason) g.reason = r.reason;
       if (r.marked) g.read = true;
       // Both fields or neither: a name with no end date, or a count with no name, is half a caption.

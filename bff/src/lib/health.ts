@@ -118,7 +118,10 @@ export type HealthAction =
   | 'refetch'
   // The same chapter saved twice, two files of one chapter in one series (lib/heldTwice.ts): Keep one of each, for the
   // row's series (POST /api/admin/series/{id}/chapters/keep-once). Like a merge's keep-once, never run by itself.
-  | 'keep_one';
+  | 'keep_one'
+  // 2026-12-16 (lib/versionBlocks.ts): a short chapter's version ignored -- its file set aside (undoable) and that source's
+  // version blocked until the source publishes another (POST /api/admin/series/{id}/chapters/ignore-version).
+  | 'ignore_version';
 
 export interface FailedChapter {
   seriesId: string;
@@ -967,7 +970,10 @@ async function shortChapters(): Promise<HealthCheck> {
       ...detailOf([say('short.detail', { number: Number(r.number), pages: r.pages })]),
       // Confirmed rows keep exactly one chip, and it is the one that undoes the confirmation: the repair
       // skips a chapter somebody has already called short, so "Fix" on one would do nothing at all.
-      actions: confirmed || partial ? ['confirm_short'] : owned ? ['fix_short', 'confirm_short'] : ['confirm_short'],
+      // Ignore this version (2026-12-16, lib/versionBlocks.ts) beside Fix on a file this server downloaded: the version is
+      // wrong (a one-page placeholder) and the right one is not out yet, so Fix finds nothing longer, and "It's fine" would
+      // keep it. Not on a confirmed row: that one somebody already called right.
+      actions: confirmed || partial ? ['confirm_short'] : owned ? ['fix_short', 'ignore_version', 'confirm_short'] : ['confirm_short'],
       ...(outcome ? { outcome } : {}),
       ...(confirmed
         ? {

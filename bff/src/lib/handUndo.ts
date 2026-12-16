@@ -24,11 +24,12 @@ import { q, one } from './db';
 import { clearRunDigest, type RunTarget } from './repairRuns';
 import { undoCounts, type JournalCtx } from './repairJournal';
 
-export type HandAction = 'merge' | 'delete' | 'keep_once' | 'delete-series';
-export const HAND_ACTIONS: readonly HandAction[] = ['merge', 'delete', 'keep_once', 'delete-series'];
+export type HandAction = 'merge' | 'delete' | 'keep_once' | 'delete-series' | 'ignore_version';
+export const HAND_ACTIONS: readonly HandAction[] = ['merge', 'delete', 'keep_once', 'delete-series', 'ignore_version'];
 /**
  * The repair_runs kinds these runs are kept under: `hand:merge`, `hand:delete`, `hand:keep_once`, and since 2026-12-16
- * `hand:delete-series` (One by one's Delete from library, lib/deleteFromLibrary.ts).
+ * `hand:delete-series` (One by one's Delete from library, lib/deleteFromLibrary.ts), and `hand:ignore_version` (Ignore this
+ * version, lib/versionBlocks.ts).
  */
 export const HAND_PREFIX = 'hand:';
 export const isHandKind = (kind: string | null | undefined): boolean => !!kind && kind.startsWith(HAND_PREFIX);

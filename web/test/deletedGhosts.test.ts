@@ -58,7 +58,8 @@ test('deleted ghosts are rows before the switch and stay rows: never folded behi
 
 test('the series page turns them into ghost rows only under the switch, and keeps a copy saved on this device a chapter', () => {
   const src = readFileSync(join(__dirname, '..', 'app/series/page.tsx'), 'utf8');
-  assert.match(src, /listing\?\.deletedAsGhosts === true && deliberatelyDeleted\(b\) && !downloaded\.has\(b\.id\)/);
+  // 2026-12-16: an ignored version (bff lib/versionBlocks.ts) stays a chapter row, where its menu holds Un-ignore.
+  assert.match(src, /listing\?\.deletedAsGhosts === true && deliberatelyDeleted\(b\) && b\.prunedReason !== 'ignored' && !downloaded\.has\(b\.id\)/);
   assert.match(src, /visibleBooks\.filter\(asGhost\)\.map\(ghostOfDeleted\)/);
   // 2026-11-18: the chapter-number box filters first when it holds a number; otherwise the list's own rules, wholeOnly among them.
   assert.match(src, /rowBooks\.filter\(\(b\) => \(numMatch \? numMatch\(b\.number\) : wholeOnly\(b\.number\)/, 'the deleted chapters are still drawn as chapter rows');

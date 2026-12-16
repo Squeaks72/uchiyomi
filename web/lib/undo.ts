@@ -33,7 +33,7 @@ export function journalLine(e: Pick<JournalEntry, 'said' | 'kind'>): string {
     switch: () => tr('A main source switched'), source_off: () => tr('A source turned off'), link: () => tr('Editions linked'),
     install: () => tr('An extension installed'), delete: () => tr('Chapters deleted'), merge: () => tr('Two series merged'),
     renumber: () => tr('A series renumbered'), keep_once: () => tr('Chapters saved twice kept once'),
-    delete_series: () => tr('A series deleted from the library'),
+    delete_series: () => tr('A series deleted from the library'), ignore_version: () => tr('A chapter version ignored'),
   };
   return saidText(e.said, (fallback[e.kind] ?? (() => e.kind))());
 }
@@ -105,6 +105,8 @@ export function handLine(r: { kind: string; result?: any }): string {
     case 'keep_once': return n === 1 ? tr('Chapters saved twice kept once in 1 series') : tr('Chapters saved twice kept once in {n} series', { n });
     // 2026-12-16 (bff lib/deleteFromLibrary.ts): One by one's Delete from library.
     case 'delete-series': return tr('Series deleted from the library');
+    // 2026-12-16 (bff lib/versionBlocks.ts): Ignore this version.
+    case 'ignore_version': return tr('A chapter version ignored');
     default: return '';
   }
 }

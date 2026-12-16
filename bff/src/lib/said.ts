@@ -782,6 +782,8 @@ const EN = {
   'journal.renumber': ({ title }: { title: string; seriesIds?: string[] }) => `Renumbered “${title}”`,
   'journal.deleteSeries': ({ title, n }: { title: string; n: number; seriesIds?: string[] }) =>
     `Deleted “${title}” from the library (${n} downloaded chapter${s(n, '', 's')})`,
+  'journal.ignoreVersion': ({ title, number }: { title: string; number: number; seriesIds?: string[] }) =>
+    `Ignored this version of chapter ${number} of “${title}”`,
   'journal.keepOnce': ({ title, n }: { title: string; n: number; seriesIds?: string[] }) =>
     `Kept one of each of ${n} chapter${s(n, '', 's')} saved twice in “${title}”`,
   // Why a part of the run was passed over: solver_down | engine_down | no_engine | time | stopped | installs.

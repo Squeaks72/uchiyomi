@@ -227,6 +227,12 @@ export const ACTION_COPY: Readonly<Record<string, ActionCopy>> = {
     what: () => tr('Keeps one file of each chapter this series holds twice: the first one saved, unless it is incomplete. The other is deleted from the download folder, or set aside where Uchiyomi may not delete; reading progress moves to the copy that stays, and a bookmarked copy is kept. It can be undone for two weeks.'),
     eta: moment,
   },
+  // 2026-12-16 (bff lib/versionBlocks.ts): the series page's Ignore this version, for a short chapter.
+  ignore_version: {
+    label: () => tr('Ignore this version'),
+    what: () => tr('Removes this chapter’s file and ignores this version of it: it is not downloaded again, and is no gap or finding, until its source publishes a different version, which then downloads as usual. Other sources’ copies are not affected. It can be undone for two weeks.'),
+    eta: moment,
+  },
   merge: {
     label: () => tr('Merge'),
     what: () => tr('Makes the two copies one series. Progress, bookmarks, ratings and tracker links move to the kept copy. It can be undone for two weeks.'),
@@ -526,6 +532,8 @@ export function kindLabel(kind: string, target?: RunTarget | null): string {
     : kind === 'hand:keep_once' ? tr('Kept one of each on Health')
     // 2026-12-16 (bff lib/deleteFromLibrary.ts): One by one's Delete from library, undoable the same way.
     : kind === 'hand:delete-series' ? tr('Deleted from library')
+    // 2026-12-16 (bff lib/versionBlocks.ts): Ignore this version, from the series page or Health.
+    : kind === 'hand:ignore_version' ? tr('Version ignored')
     : ONE_STEP[kind] ? ONE_STEP[kind]()
     : (/^steps:([a-z+]+)/.exec(kind)?.[1] ?? '').split('+')
       .sort((a, b) => REPAIR_STEP_KEYS.indexOf(a as any) - REPAIR_STEP_KEYS.indexOf(b as any))
