@@ -60,7 +60,15 @@ jobs:
           echo "immutable=v${version}-tim.${sha}" >> "$GITHUB_OUTPUT"
           echo "::notice title=Building::${IMAGE}:latest and :v${version}-tim.${sha}"
 
+      # Docker Hub rate-limits GitHub's runners (2026-12-16: five builds in a row failed on a 429 pulling buildkit), so
+      # buildkit itself, and every docker.io image the Dockerfile pulls (node:24-alpine), come from Google's Docker Hub
+      # mirror. Configured here rather than in Dockerfile.aio, so nightly upstream merges never conflict over FROM lines.
       - uses: docker/setup-buildx-action@v3
+        with:
+          driver-opts: image=mirror.gcr.io/moby/buildkit:buildx-stable-1
+          buildkitd-config-inline: |
+            [registry."docker.io"]
+              mirrors = ["mirror.gcr.io"]
 
       - name: Log in to GHCR
         uses: docker/login-action@v3
