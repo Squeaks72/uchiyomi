@@ -22,6 +22,7 @@ import { SourcePicker, SourceLatest, Src, SrcState } from '@/components/SourcePi
 import { SourceFiltersLink } from '@/components/SourceFilters';
 import { aloneEmpty, answeredPage, budgetForMode, wallHasMore, WALL_MAX_PAGES, creatorSearchBudget, supportsCreatorSearch, discoverSources, WALL_IN_FLIGHT, type ListMode, type SrcExtension, type StackSource } from '@/lib/sourceGroups';
 import { normTitle } from '@/lib/normTitle';
+import { noRounds, placeRounds } from '@/lib/searchRounds';
 import { applyWorks, foldByWork, followWorks, mergeGroups, unknownWorks, workKey, type WallProvider } from '@/lib/wall';
 import { useLiveWorks } from '@/lib/useLiveWorks';
 import { AddSeriesDialog, AddSeed } from '@/components/AddSeriesDialog';
@@ -62,11 +63,11 @@ interface SearchAnswer { content: SearchGroup[]; sources?: SearchSourceLine[]; p
 
 /**
  * How long the server may hold the FIRST answer to a search while the sources are still being asked. The
- * server clamps it to its own ceiling; six seconds is the owner's "a few seconds", and a Cloudflare source
- * that needs longer fills in afterwards. Every later poll asks for a short wait only: by then the server
+ * server clamps it to its own ceiling. Three seconds since review #12 (2026-12-21): a round took 4-5 s, and the first
+ * cards now stay in place while slower sources fill in below them (lib/searchRounds.ts). Every later poll asks for a short wait only: by then the server
  * answers from the entry it is still filling, so the poll is a cheap join, not a second search.
  */
-const SEARCH_FIRST_WAIT_MS = 6000;
+const SEARCH_FIRST_WAIT_MS = 3000;
 const SEARCH_POLL_WAIT_MS = 1500;
 /** How often to poll while the answer says some sources are still pending. */
 const SEARCH_POLL_MS = 1500;
@@ -78,6 +79,8 @@ const SEARCH_NAMES_SHOWN = 3;
  * (v0.58.0) this stayed the most the wall had asked before: ten.
  */
 const HERO_FIND_SOURCES = 10;
+/** How many sources the Newest wall asks at first, and how many more each time its end comes near (review #11). */
+const WALL_FIRST_SOURCES = 8;
 
 /** Catalog origins used by the personal hub. */
 const TREND_RAILS = ['KR', 'JP', 'CN'] as const;
@@ -294,6 +297,19 @@ function DiscoverInner() {
   // 25-second per-source timeout, repeatedly, while the wall filled in behind it.
   const budgetIds = useMemo(() => budget.slice(0, HERO_FIND_SOURCES).map((s) => s.id), [budget]);
 
+  /**
+   * The sources the wall has asked so far (review #11, 2026-12-21): the best-ranked WALL_FIRST_SOURCES, then that many more
+   * each time the end of the wall comes near, and only once every one of them is in does the wall page on. Every source in
+   * the pool from the first moment was 23 requests a page, about 0.9 s each, and three pages (69) before anyone scrolled.
+   * The one browsed alone is always asked.
+   */
+  const [reach, setReach] = useState(WALL_FIRST_SOURCES);
+  const asking = useMemo(() => {
+    const out = budget.slice(0, reach);
+    const chosen = selected ? budget.find((s) => s.id === selected) : undefined;
+    return chosen && !out.includes(chosen) ? [...out, chosen] : out;
+  }, [budget, reach, selected]);
+
   const onSettled = useCallback((id: string, items: SourceItem[], ok: boolean, at = 1) => {
     const seenHere = seenRows.current[id] ?? (seenRows.current[id] = new Set());
     let brought = false;
@@ -314,11 +330,11 @@ function DiscoverInner() {
   // skeletons. Counted within the current listing only, or switching modes would look already-finished -- and among the
   // sources asked NOW: one that has left the list (Show 18+ turned off hides every adult one) answered once and stays in
   // `order`, and counting it read "done" while sources still on the list had not answered.
-  const settled = budget.filter((s) => order.includes(kOf(s.id))).length;
+  const settled = asking.filter((s) => order.includes(kOf(s.id))).length;
   // The concurrency gate. Four at a time; each settle releases the next -- on every page. Counted by the page being
   // fetched (v0.58.0): `settled` counts a source once, so from page 2 on it opened the gate to every source at once,
   // and with every source asked that would have been a burst of all of them.
-  const answered = answeredPage(budget.map((s) => kOf(s.id)), upTo, page);
+  const answered = answeredPage(asking.map((s) => kOf(s.id)), upTo, page);
   const gate = WALL_IN_FLIGHT + answered;
 
   const nameOf = useCallback((id: string) => sources.find((s) => s.id === id)?.name, [sources]);
@@ -445,12 +461,25 @@ function DiscoverInner() {
    */
   const waitingOn = useMemo(() => {
     if (mode === 'search') return (searchQ.data?.sources ?? []).filter((s) => s.state === 'pending').map((s) => s.name);
-    return budget.filter((s) => (!selected || s.id === selected) && (upTo[kOf(s.id)] ?? 0) < page).map((s) => s.name);
-  }, [mode, searchQ.data, budget, selected, upTo, kOf, page]);
+    return asking.filter((s) => (!selected || s.id === selected) && (upTo[kOf(s.id)] ?? 0) < page).map((s) => s.name);
+  }, [mode, searchQ.data, asking, selected, upTo, kOf, page]);
 
+  // The search's rounds (lib/searchRounds.ts, review #12): its first answer's cards keep their places, and what slower sources
+  // find afterwards goes below them under "More from slow sources", instead of the wall being laid out again on every poll.
+  const roundsKey = JSON.stringify([term, selected, ratingAsked, adultOn, searchKind]);
+  const rounds = useRef(noRounds(roundsKey));
+  const searchPlaced = useMemo(() => {
+    if (rounds.current.key !== roundsKey) rounds.current = noRounds(roundsKey);
+    const out = placeRounds(rounds.current, searchHits, workKey, !!searchQ.data && !searchQ.data.pending);
+    rounds.current = out.rounds;
+    return out;
+  }, [roundsKey, searchHits, searchQ.data]);
   const wall = useMemo(() => {
     // Search arrives already folded: the server grouped it, and searchGroups merges what it has placed since.
-    if (mode === 'search') return { items: moreCards.length ? [...searchHits, ...moreCards] : searchHits, groups: searchProviders };
+    if (mode === 'search') {
+      const items = [...searchPlaced.first, ...searchPlaced.late, ...moreCards];
+      return { items, groups: searchProviders };
+    }
     const seen = new Set<string>();
     const out: SourceItem[] = [];
     // Only the sources asked now. Everything loaded stays loaded (nothing is cleared, as above), but a source that has
@@ -475,7 +504,9 @@ function DiscoverInner() {
     // ones only join its provider list, so its icons grow and the add dialog offers a choice without anything
     // on screen moving.
     return foldByWork(out, nameOf, rankOf, wallAdded);
-  }, [mode, listMode, selected, searchHits, moreCards, searchProviders, order, rows, nameOf, rankOf, wallAdded, budget, kOf]);
+  }, [mode, listMode, selected, searchPlaced, moreCards, searchProviders, order, rows, nameOf, rankOf, wallAdded, budget, kOf]);
+  // Where "More from slow sources" starts on a search's wall, or -1 for none (lib/searchRounds.ts).
+  const lateFrom = mode === 'search' && searchPlaced.late.length ? searchPlaced.first.length : -1;
   // What this visit added, in the keys of the view on screen: each view follows the works through its own answers.
   const shownAdded = mode === 'search' ? searchAdded : wallAdded;
   // Each card's icons: every provider behind it, with the extension it came out of, so MangaDex's languages are one
@@ -493,7 +524,7 @@ function DiscoverInner() {
   // After that the wall shows what has landed and its last card (and in a search the progress line) says what has
   // not, so a skeleton would sit beside real tiles and read as a stuck load. Since v0.58.0 browsing too: with every
   // source asked, eighteen skeletons sat under the covers for as long as the slowest source took.
-  const pending = mode === 'newest' ? Math.max(0, budget.length - settled) : (!searchQ.data && !searchQ.isError ? 3 : 0);
+  const pending = mode === 'newest' ? Math.max(0, asking.length - settled) : (!searchQ.data && !searchQ.isError ? 3 : 0);
 
   // The empty card for ONE source browsed alone says that source's own reason and wait, the way its sheet
   // row does -- "Rate-limited … · back in ~12 min", not the wall's "nothing new". `selected` names a
@@ -569,17 +600,22 @@ function DiscoverInner() {
   // The next page once every source has answered this one (v0.58.0: once each had answered at all, so a page could
   // start while the last one was still being asked -- and with the gate counting by page, the sources it had not
   // reached yet would have been skipped).
-  const canPage = tab === 'sources' && mode === 'newest' && answered >= budget.length && budget.length > 0
+  const canPage = tab === 'sources' && mode === 'newest' && answered >= asking.length && asking.length > 0
     // On while a source shown still brings new rows, to a ceiling of WALL_MAX_PAGES (#491: a fixed five stopped every
     // source at page five). Only the one browsed alone counts when one is.
-    && wallHasMore((selected ? [selected] : budget.map((s) => s.id)).map(kOf), grew, page);
+    // More sources still to ask count as more (review #11): the next ones are asked before the next page.
+    && ((!selected && reach < budget.length) || wallHasMore((selected ? [selected] : asking.map((s) => s.id)).map(kOf), grew, page));
   useEffect(() => {
     const el = sentinel.current;
     if (!el || !canPage) return;
-    const io = new IntersectionObserver((e) => { if (e[0].isIntersecting) setPage((p) => Math.min(WALL_MAX_PAGES, p + 1)); }, { rootMargin: '800px' });
+    const io = new IntersectionObserver((e) => {
+      if (!e[0].isIntersecting) return;
+      if (!selected && reach < budget.length) setReach((r) => r + WALL_FIRST_SOURCES);
+      else setPage((p) => Math.min(WALL_MAX_PAGES, p + 1));
+    }, { rootMargin: '800px' });
     io.observe(el);
     return () => io.disconnect();
-  }, [canPage]);
+  }, [canPage, selected, reach, budget.length]);
   // A search on one source, its next page (#331): asked when the end of the wall comes near, one page at a time, until a
   // page brings nothing new. A failure ends it too: a search typed again starts over.
   const canMore = tab === 'sources' && canSearchMore({
@@ -750,7 +786,7 @@ function DiscoverInner() {
           The key carries the listing mode, so switching Newest/Popular REMOUNTS these and they fetch the
           other listing. That pairing is not optional: a child that keeps its key keeps its cached query,
           never re-reports, and the wall waits forever on a source it thinks it has not heard from. */}
-      {mode === 'newest' && budget.map((s, i) => (
+      {mode === 'newest' && asking.map((s, i) => (
         <SourceLatest key={`${listMode}:${s.id}:${page}`} source={s} listMode={listMode}
           page={page} enabled={i < gate} onSettled={onSettled} />
       ))}
@@ -809,9 +845,9 @@ function DiscoverInner() {
           <button onClick={backToNewest} className="chip shrink-0 text-xs">
             <IcChevronLeft width={13} height={13} />{tr('Newest')}
           </button>
-        ) : budget.length > 0 && settled < budget.length ? (
+        ) : asking.length > 0 && settled < asking.length ? (
           <span className="shrink-0 text-xs tabular-nums text-fog-500">
-            {tr('{done} of {total} sources', { done: settled, total: budget.length })}
+            {tr('{done} of {total} sources', { done: settled, total: asking.length })}
           </span>
         ) : null}
         {/* The 18+ filter (v0.55.4, #158), on its own row under the heading: three chips do not fit beside it at 390 px.
@@ -835,7 +871,11 @@ function DiscoverInner() {
       </div>
 
       <div className={WALL_GRID} data-wall-part>
-        {cardsOf(0, wall.items.length)}
+        {lateFrom < 0 ? cardsOf(0, wall.items.length) : <>
+          {cardsOf(0, lateFrom)}
+          <h3 className="col-span-full mt-3 text-sm font-semibold text-fog-300" data-search-late>{tr('More from slow sources')}</h3>
+          {cardsOf(lateFrom, wall.items.length)}
+        </>}
         {/* The next page of a search on one source on its way (#331), after the cards: it is asked only once every source
             has answered, so the still-loading card below is never beside it. */}
         {mode === 'search' && moreBusy && Array.from({ length: 3 }).map((_, i) => (
@@ -861,7 +901,7 @@ function DiscoverInner() {
               : alone ? alone.text
               // The sources asked now, as the wall and its count read them (#319): a source hidden since, or the other
               // listing's, says nothing about whether these could be reached.
-              : budget.every((s) => states[kOf(s.id)] === 'blocked')
+              : asking.every((s) => states[kOf(s.id)] === 'blocked')
                 ? tr('No source could be reached right now.')
                 : tr('Nothing new from these sources right now.')}
           </p>

@@ -23,7 +23,7 @@ test('the wall shows only the sources asked now', () => {
 
 test('"done" counts only the sources asked now', () => {
   // Reintroduce `order.filter((k) => k.startsWith(`${listMode}:`)).length`: a hidden source counts as answered.
-  assert.match(code, /const settled = budget\.filter\(\(s\) => order\.includes\(kOf\(s\.id\)\)\)\.length;/, 'settled counts sources no longer asked');
+  assert.match(code, /const settled = asking\.filter\(\(s\) => order\.includes\(kOf\(s\.id\)\)\)\.length;/, 'settled counts sources no longer asked');
 });
 
 test('a chosen source that has left the list is let go', () => {
@@ -44,6 +44,15 @@ test('flipping Newest/Popular keeps the source chosen where the other listing ha
 test('the empty wall says "could not be reached" of the sources asked now', () => {
   // Reintroduce `Object.values(states).every((s) => s === 'blocked')`: with Show 18+ off, or after a flip, a source no
   // longer asked decides whether the sources asked now "could not be reached".
-  assert.match(code, /: budget\.every\(\(s\) => states\[kOf\(s\.id\)\] === 'blocked'\)\s*\? tr\('No source could be reached right now\.'\)/);
+  assert.match(code, /: asking\.every\(\(s\) => states\[kOf\(s\.id\)\] === 'blocked'\)\s*\? tr\('No source could be reached right now\.'\)/);
   assert.doesNotMatch(code, /Object\.values\(states\)\.every/, 'every source that ever answered, in either listing');
+});
+
+test('the wall asks its best sources first and the rest as its end comes near (review #11)', () => {
+  // Every source from the first moment was 23 requests a page and 69 before anyone scrolled. Reintroduce
+  // `budget.map((s, i) => <SourceLatest`: every source is asked at once.
+  assert.match(code, /mode === 'newest' && asking\.map\(\(s, i\) => \(\s*<SourceLatest/, 'the wall asks every source at once');
+  assert.match(code, /const out = budget\.slice\(0, reach\);/);
+  assert.match(code, /if \(!selected && reach < budget\.length\) setReach\(\(r\) => r \+ WALL_FIRST_SOURCES\);\s*else setPage/,
+    'the end of the wall pages on before every source has been asked');
 });

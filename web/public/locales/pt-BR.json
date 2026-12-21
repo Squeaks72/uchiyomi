@@ -6896,5 +6896,6 @@
   "Browse with {n} filters": "Navegar com {n} filtros",
   "Asking {name}…": "Consultando {name}…",
   "Nothing on {name} matches those filters.": "Nada em {name} corresponde a esses filtros.",
-  "Some sources list nothing without words in the title: try adding some.": "Algumas fontes não mostram nada sem palavras do título: tente adicionar algumas."
+  "Some sources list nothing without words in the title: try adding some.": "Algumas fontes não mostram nada sem palavras do título: tente adicionar algumas.",
+  "More from slow sources": "Mais de fontes lentas"
 }

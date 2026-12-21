@@ -83,7 +83,8 @@ test('only the first request waits the long wait; every poll asks for a short on
   const src = code(read(PAGE));
   assert.match(src, /search-all\?q=\$\{encodeURIComponent\(term\)\}&wait=\$\{first \? SEARCH_FIRST_WAIT_MS : SEARCH_POLL_WAIT_MS\}/, 'no wait= on the request, or every request waits the long wait');
   assert.match(src, /const first = \(client\.getQueryState\(queryKey\)\?\.dataUpdateCount \?\? 0\) === 0;/, 'first is not read from dataUpdateCount');
-  assert.match(src, /const SEARCH_FIRST_WAIT_MS = 6000;/, 'the first wait is not six seconds');
+  // Three seconds since review #12 (2026-12-21): the first cards then hold their places (lib/searchRounds.ts).
+  assert.match(src, /const SEARCH_FIRST_WAIT_MS = 3000;/, 'the first wait is not three seconds');
   assert.match(src, /const SEARCH_POLL_WAIT_MS = 1500;/, 'the poll wait moved');
 });
 
@@ -106,7 +107,7 @@ test('skeletons make way for the first answer; "no results" waits for the last',
   // skeletons on `searchQ.isFetching`: "skeletons are not gated on the answer" fails; by dropping
   // `!stillAsking` from the empty state: "no results is shown while sources are pending" fails.
   const src = code(read(PAGE));
-  assert.match(src, /const pending = mode === 'newest' \? Math\.max\(0, budget\.length - settled\) : \(!searchQ\.data && !searchQ\.isError \? 3 : 0\);/, 'skeletons are not gated on the answer');
+  assert.match(src, /const pending = mode === 'newest' \? Math\.max\(0, asking\.length - settled\) : \(!searchQ\.data && !searchQ\.isError \? 3 : 0\);/, 'skeletons are not gated on the answer');
   assert.match(src, /const stillAsking = mode === 'search' \? \(searchQ\.data\?\.pending \?\? 0\) : 0;/, 'stillAsking does not read pending');
   assert.match(src, /\{!wall\.items\.length && !pending && !stillAsking && \(/, 'no results is shown while sources are pending');
   // A failed search says so in the same card and gets the same Try again button; a toast vanished with the

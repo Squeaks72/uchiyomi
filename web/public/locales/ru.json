@@ -6896,5 +6896,6 @@
   "Browse with {n} filters": "Показать с фильтрами: {n}",
   "Asking {name}…": "Запрос к {name}…",
   "Nothing on {name} matches those filters.": "В {name} ничего не подходит под эти фильтры.",
-  "Some sources list nothing without words in the title: try adding some.": "Некоторые источники ничего не показывают без слов из названия: добавьте их."
+  "Some sources list nothing without words in the title: try adding some.": "Некоторые источники ничего не показывают без слов из названия: добавьте их.",
+  "More from slow sources": "Ещё из медленных источников"
 }

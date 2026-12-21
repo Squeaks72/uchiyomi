@@ -6896,5 +6896,6 @@
   "Browse with {n} filters": "{n} 件のフィルターで閲覧",
   "Asking {name}…": "{name} に問い合わせ中…",
   "Nothing on {name} matches those filters.": "{name} にこれらのフィルターに合う作品はありません。",
-  "Some sources list nothing without words in the title: try adding some.": "タイトルの語句がないと何も表示しないソースもあります。語句を追加してみてください。"
+  "Some sources list nothing without words in the title: try adding some.": "タイトルの語句がないと何も表示しないソースもあります。語句を追加してみてください。",
+  "More from slow sources": "遅いソースからの追加結果"
 }

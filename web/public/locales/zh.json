@@ -6896,5 +6896,6 @@
   "Browse with {n} filters": "用 {n} 个筛选浏览",
   "Asking {name}…": "正在询问 {name}…",
   "Nothing on {name} matches those filters.": "{name} 上没有符合这些筛选的作品。",
-  "Some sources list nothing without words in the title: try adding some.": "有些来源不输入标题关键词就不显示内容：请试着添加。"
+  "Some sources list nothing without words in the title: try adding some.": "有些来源不输入标题关键词就不显示内容：请试着添加。",
+  "More from slow sources": "来自较慢来源的更多结果"
 }

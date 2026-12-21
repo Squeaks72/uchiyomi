@@ -6903,5 +6903,6 @@
   "Browse with {n} filters": "تصفح بـ {n} مرشحات",
   "Asking {name}…": "جارٍ سؤال {name}…",
   "Nothing on {name} matches those filters.": "لا شيء في {name} يطابق هذه المرشحات.",
-  "Some sources list nothing without words in the title: try adding some.": "بعض المصادر لا تعرض شيئًا دون كلمات من العنوان: جرّب إضافة بعضها."
+  "Some sources list nothing without words in the title: try adding some.": "بعض المصادر لا تعرض شيئًا دون كلمات من العنوان: جرّب إضافة بعضها.",
+  "More from slow sources": "المزيد من المصادر البطيئة"
 }

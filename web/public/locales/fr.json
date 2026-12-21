@@ -6896,5 +6896,6 @@
   "Browse with {n} filters": "Parcourir avec {n} filtres",
   "Asking {name}…": "Interrogation de {name}…",
   "Nothing on {name} matches those filters.": "Rien sur {name} ne correspond à ces filtres.",
-  "Some sources list nothing without words in the title: try adding some.": "Certaines sources n’affichent rien sans mots du titre : essayez d’en ajouter."
+  "Some sources list nothing without words in the title: try adding some.": "Certaines sources n’affichent rien sans mots du titre : essayez d’en ajouter.",
+  "More from slow sources": "Plus de sources lentes"
 }
