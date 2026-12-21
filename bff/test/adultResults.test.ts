@@ -96,3 +96,37 @@ test('the engine adapter reads stored genres first and fetches only rows it neve
   assert.deepEqual(fetched, [165], 'one fetch allowed, the first unread row');
   assert.deepEqual([...got], [['164', ['Action']], ['165', ['Drama']]], "another source's row is not answered");
 });
+
+// 2026-12-21: b525827d's genre lookup showed Simply Hentai's titles with Show 18+ off. The admin had rated the source Adult only,
+// but in a column nothing read, so its results were judged title by title, and genres like "Series: Blue Archive" name nothing
+// adult. A source on the Adult only list is adult for every result, before any genre, rating, lookup or library evidence.
+test('a source rated Adult only stays hidden however safe its genres look', async () => {
+  const { withCheckedGenres } = await import('../src/lib/adultResults');
+  const { applyAdultSources } = await import('../src/lib/visibility');
+  const rated = { id: 'sw:298934354390867671', name: 'Simply Hentai (EN)', isNsfw: true };
+  const lists = { genres: ['hentai'], sources: ['sw:298934354390867671'] };
+  const safeLooking = { title: 'Bunny Slave 2nd period', genres: ['Series: Blue Archive', 'Characters: Toki'], genresChecked: true };
+  assert.equal(judgeResult(safeLooking, rated, lists), 'adult', 'checked genres naming nothing adult');
+  assert.equal(judgeResult({ ...safeLooking, contentRating: 'safe' }, rated, lists), 'adult', 'a safe content rating');
+  assert.equal(judgeResult(safeLooking, { ...rated, id: 'SW:298934354390867671' }, lists), 'adult', 'the id case-blind');
+  // The server's own copy of the list rates it too, when the lists a judge was handed are empty (a failed or stale read).
+  applyAdultSources(['sw:298934354390867671']);
+  try {
+    assert.equal(judgeResult(safeLooking, rated, { genres: [], sources: [] }), 'adult');
+  } finally { applyAdultSources([]); }
+  // And the lookup never asks the site: nothing it could answer would make one of its titles safe.
+  let asked = 0;
+  const src = { ...rated, async checkedGenres() { asked++; return new Map([['1', ['Comedy']]]); } };
+  const judge = (item: Parameters<typeof judgeResult>[0], s: Parameters<typeof judgeResult>[1]) => judgeResult(item, s, lists);
+  const results = [{ sourceId: '1', title: 'Bunny Slave 2nd period' }, { sourceId: '2', title: 'Bunny Slave 4th period' }];
+  const out = await withCheckedGenres(results, src, { fetch: 12 }, judge);
+  assert.equal(asked, 0);
+  assert.deepEqual(out.filter((r) => judge(r, src) === 'safe'), [], 'nothing shows with Show 18+ off');
+});
+
+test('a source only its extension flags (not rated Adult only) keeps the genre lookup', () => {
+  const lists = { genres: ['hentai'], sources: ['sw:298934354390867671'] };
+  const mangadot = { id: 'sw:5900936305360403385', isNsfw: true };
+  assert.equal(judgeResult({ title: 'MAD', genres: ['Action', 'Sci-Fi'], genresChecked: true }, mangadot, lists), 'safe');
+  assert.equal(judgeResult({ title: 'MAD' }, mangadot, lists), 'flagged');
+});

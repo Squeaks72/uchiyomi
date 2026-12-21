@@ -3183,6 +3183,29 @@ const DATA_MIGRATIONS: { id: string; run: (c: PoolClient) => Promise<void> }[] =
           AND NOT EXISTS (SELECT 1 FROM series_sources ss WHERE ss.series_id = s.id)`);
     },
   },
+  {
+    // Fork, 2026-12-21: an earlier fork stored the admin's per-source ratings in `server_settings.source_ratings`
+    // ({ "<source id>": 18 }), a column no code reads since the fork was rebuilt on upstream's Adult only list
+    // (`adult_sources`, lib/visibility.ts). On such an install every source the admin had rated 18 was treated as
+    // unrated: its results were judged title by title, and a lookup of their genres showed Simply Hentai's titles with
+    // Show 18+ off. Each source rated 18 or more joins the Adult only list, once, so a later Unrate in Sources stands.
+    // The old column is left as it was. A database that never had it is untouched.
+    id: 'fork-source-ratings-into-adult-sources',
+    run: async (c) => {
+      const has = await c.query(`SELECT 1 FROM information_schema.columns
+        WHERE table_name = 'server_settings' AND column_name = 'source_ratings' AND table_schema = current_schema()`);
+      if (!has.rowCount) return;
+      await c.query(`UPDATE server_settings s SET adult_sources = (
+          SELECT COALESCE(jsonb_agg(DISTINCT v), '[]'::jsonb) FROM (
+            SELECT jsonb_array_elements_text(CASE WHEN jsonb_typeof(s.adult_sources) = 'array' THEN s.adult_sources ELSE '[]'::jsonb END) AS v
+            UNION
+            SELECT lower(trim(r.key)) FROM jsonb_each(s.source_ratings) r
+             WHERE jsonb_typeof(r.value) = 'number' AND (r.value)::numeric >= 18
+          ) u WHERE v <> ''), updated_at = now()
+        WHERE s.id = 1 AND jsonb_typeof(s.source_ratings) = 'object'
+          AND EXISTS (SELECT 1 FROM jsonb_each(s.source_ratings) r WHERE jsonb_typeof(r.value) = 'number' AND (r.value)::numeric >= 18)`);
+    },
+  },
 ];
 
 export async function migrate(): Promise<void> {

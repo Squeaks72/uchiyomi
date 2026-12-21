@@ -15,7 +15,7 @@ import { q } from './db';
 import { EXPLICIT_TITLE_WORDS } from './ageRating';
 import { ratingOf, type AdultLists, type Judged } from './searchAll';
 import { nameKey } from './onlineMatch';
-import { adultFilter, browsable, Params, SYSTEM_CTX, type ViewCtx } from './visibility';
+import { adultFilter, browsable, Params, sourceRatedAdult, SYSTEM_CTX, type ViewCtx } from './visibility';
 import { withMangadexRatings } from './mangadexRatings';
 import type { SourceAdapter } from './sources/types';
 
@@ -37,6 +37,11 @@ type Src = { id?: string; name?: string; isNsfw?: boolean } | null | undefined;
 
 /** One result's rating by every signal it carries itself (ratingOf, plus the explicit genres and title words). */
 export function judgeResult(item: Item, src: Src, lists: AdultLists): Judged | undefined {
+  // A source the admin rated Adult only is adult for every result, before any genre, rating or library evidence (2026-12-21).
+  // By the lists this judge was given and by the server's own copy (sourceRatedAdult), so a stale or failed read of one
+  // cannot let a rated source's titles through. Reintroduce by dropping this: "a source rated Adult only stays hidden
+  // however safe its genres look" in adultResults.test.ts sees its results shown.
+  if (src?.id && (lists.sources.includes(String(src.id).trim().toLowerCase()) || sourceRatedAdult(src))) return 'adult';
   const genres = (Array.isArray(item.genres) ? item.genres : []).filter((g): g is string => typeof g === 'string').map((g) => g.trim().toLowerCase());
   if (genres.some((g) => EXPLICIT_GENRES.has(g))) return 'adult';
   if (item.title && EXPLICIT_WORDS.test(item.title)) return 'adult';

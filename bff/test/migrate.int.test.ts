@@ -52,6 +52,37 @@ test('manual uploads are unmonitored once and later monitoring choices survive m
   }
 });
 
+// 2026-12-21: an earlier fork kept the admin's source ratings in `server_settings.source_ratings`, which nothing reads now, so
+// every source Tim had rated 18 (Simply Hentai among them) counted as unrated and its titles showed with Show 18+ off.
+test('sources rated 18 in the old source_ratings join the Adult only list, once', { skip }, async () => {
+  const ID = 'fork-source-ratings-into-adult-sources';
+  const read = async () => (await q<{ a: string[] }>('SELECT adult_sources AS a FROM server_settings WHERE id = 1'))[0].a;
+  const was = (await q<{ a: unknown }>('SELECT adult_sources AS a FROM server_settings WHERE id = 1'))[0]?.a ?? [];
+  await q(`ALTER TABLE server_settings ADD COLUMN IF NOT EXISTS source_ratings jsonb NOT NULL DEFAULT '{}'::jsonb`);
+  try {
+    await q(`UPDATE server_settings SET adult_sources = '["sw:already"]'::jsonb,
+      source_ratings = '{"sw:298934354390867671": 18, "SW:Upper": 18, "sw:allages": 0, "sw:teen": 16, "sw:already": 18}'::jsonb WHERE id = 1`);
+    await q('DELETE FROM schema_migrations WHERE id = $1', [ID]);
+    await migrate();
+    assert.deepEqual([...(await read())].sort(), ['sw:298934354390867671', 'sw:already', 'sw:upper']);
+    // An Unrate afterwards stands: the fold does not run again on the next boot.
+    await q(`UPDATE server_settings SET adult_sources = '[]'::jsonb WHERE id = 1`);
+    await migrate();
+    assert.deepEqual(await read(), []);
+  } finally {
+    await q('ALTER TABLE server_settings DROP COLUMN IF EXISTS source_ratings');
+    await q('UPDATE server_settings SET adult_sources = $1::jsonb WHERE id = 1', [JSON.stringify(was)]);
+  }
+});
+
+test('a database without source_ratings is left as it was', { skip }, async () => {
+  await q('ALTER TABLE server_settings DROP COLUMN IF EXISTS source_ratings');
+  await q(`DELETE FROM schema_migrations WHERE id = 'fork-source-ratings-into-adult-sources'`);
+  const before = (await q('SELECT adult_sources FROM server_settings WHERE id = 1'))[0];
+  await migrate();
+  assert.deepEqual((await q('SELECT adult_sources FROM server_settings WHERE id = 1'))[0], before);
+});
+
 before(async () => {
   if (!DSN) return;
   ({ runOnce, migrate } = await import('../src/lib/migrate'));
