@@ -114,6 +114,8 @@ export interface HeldRun {
   id: string;
   /** Every name it goes by: the library title, a comic run's names, AniList's other titles. */
   names: string[];
+  /** Its names without their subtitles (shortNames), tried only when no series goes by the list's name in full. */
+  shortNames?: string[];
   /** The year the run began, from comic_series or a "(2016)" in the title. */
   year: number | null;
   metronId?: number | null;
@@ -125,6 +127,20 @@ export interface HeldIssue { seriesId: string; number: string; metronId: number 
 export interface HeldBook { id: string; seriesId: string; number: number }
 
 export interface Match { seriesId: string | null; bookId: string | null }
+
+/**
+ * Each name's main title without its subtitle ("Frieren - Beyond Journey's End" is also "Frieren"), when that part is long
+ * enough to mean something. Matched only when no series goes by the list's name in full, so "Civil War" stays the Civil
+ * War run and never becomes "Civil War: Front Line".
+ */
+export function shortNames(names: readonly string[]): string[] {
+  const out: string[] = [];
+  for (const n of names) {
+    const short = n.split(/\s+[-–—:]\s+|:\s+/)[0]?.trim();
+    if (short && short !== n && titleKey(short).length >= 4 && !names.includes(short) && !out.includes(short)) out.push(short);
+  }
+  return out;
+}
 
 /** The year in a title's trailing "(2016)", the way comic folders name a run's volume. */
 export function titleYear(title: string): number | null {
@@ -147,14 +163,19 @@ export function matchOrder(entries: readonly OrderEntry[], runs: readonly HeldRu
     if (i.cvId) byCvIssue.set(i.cvId, i);
   }
   const byMetronRun = new Map<number, HeldRun>(), byCvRun = new Map<number, HeldRun>(), byName = new Map<string, HeldRun[]>();
+  const byShort = new Map<string, HeldRun[]>();
+  const index = (m: Map<string, HeldRun[]>, r: HeldRun, names: readonly string[]) => {
+    for (const n of new Set(names.map(titleKey).filter(Boolean))) {
+      const l = m.get(n) ?? [];
+      if (!l.includes(r)) l.push(r);
+      m.set(n, l);
+    }
+  };
   for (const r of runs) {
     if (r.metronId) byMetronRun.set(r.metronId, r);
     if (r.cvId) byCvRun.set(r.cvId, r);
-    for (const n of new Set(r.names.map(titleKey).filter(Boolean))) {
-      const l = byName.get(n) ?? [];
-      if (!l.includes(r)) l.push(r);
-      byName.set(n, l);
-    }
+    index(byName, r, r.names);
+    index(byShort, r, r.shortNames ?? []);
   }
   const booksOf = new Map<string, HeldBook[]>();
   for (const b of books) { const l = booksOf.get(b.seriesId) ?? []; l.push(b); booksOf.set(b.seriesId, l); }
@@ -166,7 +187,8 @@ export function matchOrder(entries: readonly OrderEntry[], runs: readonly HeldRu
     if (m) return m;
     const c = e.ids?.cv?.series ? byCvRun.get(e.ids.cv.series) : undefined;
     if (c) return c;
-    const named = byName.get(titleKey(e.seriesName)) ?? [];
+    const key = titleKey(e.seriesName);
+    const named = byName.get(key) ?? byShort.get(key) ?? [];
     if (named.length <= 1) return named[0] ?? null;
     const vy = yearOf(e.volume);
     if (vy != null) { const exact = named.find((r) => r.year === vy); if (exact) return exact; }

@@ -6,7 +6,7 @@
 // decided again at read time, per viewer, like every list -- a held chapter they may not open reads as not held.
 import { q, tx } from './db';
 import { browsableIds, type ViewCtx } from './visibility';
-import { matchOrder, titleYear, type HeldBook, type HeldIssue, type HeldRun, type Match, type OrderEntry } from './readingOrderCore';
+import { matchOrder, shortNames, titleYear, type HeldBook, type HeldIssue, type HeldRun, type Match, type OrderEntry } from './readingOrderCore';
 
 export * from './readingOrderCore';
 
@@ -32,9 +32,11 @@ async function heldRuns(): Promise<HeldRun[]> {
       WHERE s.deleted_at IS NULL AND s.merged_into IS NULL`);
   return rows.map((r) => {
     const title = r.own ?? r.title;
+    const names = [title, r.title, ...(r.names ?? []), ...(r.other ?? [])].filter(Boolean);
     return {
       id: r.id,
-      names: [title, r.title, ...(r.names ?? []), ...(r.other ?? [])].filter(Boolean),
+      names,
+      shortNames: shortNames(names),
       year: r.run_year ?? titleYear(title) ?? titleYear(r.title),
       metronId: r.metron_id, cvId: r.cv_id,
     };
@@ -165,7 +167,7 @@ export async function orderFor(listId: string, ctx: ViewCtx, owner: boolean): Pr
         AND (matched_at IS NULL OR matched_at < now() - ($2 || ' milliseconds')::interval)`, [listId, String(REMATCH_MS)]);
   if ((stale[0]?.n ?? 0) > 0) await rematch(listId, ctx).catch(() => undefined);
   const rows = await q<Row & { book_series: string | null; book_title: string | null; series_title: string | null; s_ok: boolean }>(
-    `SELECT c.*, b.series_id AS book_series, COALESCE(NULLIF(btrim(b.chapter_name), ''), b.title) AS book_title,
+    `SELECT c.*, b.series_id AS book_series, NULLIF(btrim(b.chapter_name), '') AS book_title,
             COALESCE(NULLIF(btrim(o.title), ''), s.title) AS series_title, (s.id IS NOT NULL) AS s_ok
        FROM collection_order c
        LEFT JOIN lib_books b ON b.id = c.matched_book AND b.pruned_at IS NULL

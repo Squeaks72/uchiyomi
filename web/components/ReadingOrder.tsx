@@ -45,6 +45,13 @@ export function entryLabel(e: Pick<OrderEntry, 'seriesTitle' | 'seriesName' | 'n
   return `${e.seriesTitle || e.seriesName} #${e.number}`;
 }
 
+/** A chapter's own name, or null when it is only its number again ("#3", "Chapter 3", "Issue 3"). Pure. */
+export function namedTitle(t: string | null): string | null {
+  const s = (t ?? '').trim();
+  if (!s || /^(?:#|ch(?:apter|\.)?|issue|no\.?)?\s*#?\s*\d+(?:\.\d+)?$/i.test(s)) return null;
+  return s;
+}
+
 /**
  * The rows to show folded: from a little before Continue's entry, so a reader halfway through a long order lands where they
  * are, SHOWN of them. Pure, for the test.
@@ -125,7 +132,7 @@ export function ReadingOrder({ listId, listName, canEdit }: { listId: string; li
           {canEdit && <button type="button" onClick={() => setAdding(true)} disabled={busy} className="chip text-xs" data-order-add>{tr('Add chapters…')}</button>}
           {canEdit && missing > 0 && <button type="button" onClick={() => void matchAgain()} disabled={busy} className="chip text-xs" data-order-match>{tr('Look again')}</button>}
           <button type="button" onClick={() => void exportCbl()} disabled={busy} className="chip text-xs" data-order-export>{tr('Export .cbl')}</button>
-          {canEdit && <button type="button" onClick={() => setEditing((v) => !v)} aria-pressed={editing} className={`chip text-xs ${editing ? 'chip-active' : ''}`}>{editing ? tr('Done') : tr('Edit')}</button>}
+          {canEdit && <button type="button" onClick={() => setEditing((v) => !v)} aria-pressed={editing} className={`chip text-xs ${editing ? 'chip-active' : ''}`}>{editing ? tr('Done') : tr('Edit order')}</button>}
         </div>
       </div>
       {next && !editing && (
@@ -151,7 +158,7 @@ export function ReadingOrder({ listId, listName, canEdit }: { listId: string; li
               <span className="min-w-0 flex-1">
                 <span dir="auto" className={`block truncate text-sm ${e.bookId ? 'text-fog-100' : 'text-fog-500'}`}>{label}</span>
                 <span className="block truncate text-xs text-fog-500">
-                  {e.bookId ? (e.bookTitle && e.bookTitle !== label ? e.bookTitle : (e.year ? String(e.year) : '')) : tr('Not in your library')}
+                  {e.bookId ? (namedTitle(e.bookTitle) ?? (e.year ? String(e.year) : '')) : tr('Not in your library')}
                 </span>
               </span>
               {e.read

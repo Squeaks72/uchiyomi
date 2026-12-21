@@ -2,7 +2,7 @@
 // the Import dialog telling a .cbl from a list file.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { entryLabel, foldedRange } from '../components/ReadingOrder';
+import { entryLabel, foldedRange, namedTitle } from '../components/ReadingOrder';
 import { cblInfo } from '../components/ListShare';
 
 test('a long order folds to where the reader is', () => {
@@ -23,4 +23,9 @@ test('the Import dialog knows a .cbl', () => {
   assert.deepEqual(cblInfo('<?xml version="1.0"?><ReadingList><Name>Civil War &amp; More</Name><Books><Book Series="A" Number="1"/><Book Series="B" Number="2"></Book></Books></ReadingList>'),
     { name: 'Civil War & More', count: 2 });
   assert.equal(cblInfo('{"format":"uchiyomi-list"}'), null);
+});
+
+test('a chapter title that is only its number again is not repeated under the label', () => {
+  for (const t of ['#1', 'Chapter 2', 'Ch. 3', 'Issue 4', '5', '', null]) assert.equal(namedTitle(t), null, String(t));
+  assert.equal(namedTitle('The Journey Begins'), 'The Journey Begins');
 });

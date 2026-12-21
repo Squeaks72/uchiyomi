@@ -2,7 +2,7 @@
 // held run and chapter each entry is (lib/readingOrderCore.ts). The table and routes: readingOrder.int.test.ts.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { matchOrder, numberOf, parseCbl, titleYear, writeCbl, type HeldRun } from '../src/lib/readingOrderCore';
+import { matchOrder, numberOf, parseCbl, titleYear, shortNames, writeCbl, type HeldRun } from '../src/lib/readingOrderCore';
 
 const CBL = `<?xml version="1.0"?>
 <ReadingList xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
@@ -103,4 +103,18 @@ test('without a volume, the run nearest before the issue year; a manga by any of
   [], [...BOOKS, { id: 'fr12', seriesId: 'fr', number: 12 }]);
   assert.deepEqual(m[0], { seriesId: 'asm18', bookId: 'asm18-1' });
   assert.deepEqual(m[1], { seriesId: 'fr', bookId: 'fr12' });
+});
+
+test('a series is also found by its main title without the subtitle, but a full name wins', () => {
+  assert.deepEqual(shortNames(["Frieren - Beyond Journey's End", 'Civil War: Front Line', 'X: Y']), ['Frieren', 'Civil War']);
+  const runs: HeldRun[] = [
+    { id: 'fr', names: ["Frieren - Beyond Journey's End"], shortNames: ['Frieren'], year: null },
+    { id: 'cw', names: ['Civil War'], year: 2006 },
+    { id: 'cwfl', names: ['Civil War: Front Line'], shortNames: ['Civil War'], year: 2006 },
+  ];
+  const m = matchOrder([
+    { seriesName: 'Frieren', number: '1', volume: null, year: null, ids: null },
+    { seriesName: 'Civil War', number: '1', volume: '2006', year: 2006, ids: null },
+  ], runs, [], [{ id: 'fr1', seriesId: 'fr', number: 1 }, { id: 'cw1', seriesId: 'cw', number: 1 }, { id: 'fl1', seriesId: 'cwfl', number: 1 }]);
+  assert.deepEqual(m, [{ seriesId: 'fr', bookId: 'fr1' }, { seriesId: 'cw', bookId: 'cw1' }]);
 });

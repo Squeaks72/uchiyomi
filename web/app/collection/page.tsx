@@ -278,8 +278,8 @@ function CollectionInner() {
         </p>
       ) : (<>
         {hasOrder && <h2 className="px-4 pt-6 text-xs font-semibold uppercase tracking-wider text-fog-500 lg:px-0">{tr('Series in this list')}</h2>}
-        // The Library's own tile (#164): the same unread count, NEW mark, favourite and offline marks, from the same
-        // per-reader numbers, and the same right-click menu.
+        {/* The Library's own tile (#164): the same unread count, NEW mark, favourite and offline marks, from the same
+            per-reader numbers, and the same right-click menu. */}
         <div className="grid grid-cols-3 gap-x-3 gap-y-5 px-4 pt-3 sm:grid-cols-4 lg:grid-cols-6 lg:px-0 2xl:grid-cols-8">
           {shown.map((s, i) => editing ? (
             <div key={s.id} {...drag.item(i)} className="relative">
