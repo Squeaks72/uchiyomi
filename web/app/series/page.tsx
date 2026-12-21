@@ -3385,7 +3385,7 @@ function SeriesInner() {
 
       {/* v0.61.0: what AniList relates this series to -- sequels, prequels, side stories -- just above More like this. */}
       {/* The page's foot is asked for as it comes near (components/WhenNear.tsx, review #11), not with the first screen. */}
-      <WhenNear key={id}>
+      <WhenNear key={id} ready={!!books && !!series}>
         <RelatedRail seriesId={id} />
         <MoreLikeThis seriesId={id} />
         {/* Fork: More like this, narrowed by the genres and tags a person picks (components/FindSimilar.tsx). */}
