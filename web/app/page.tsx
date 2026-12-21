@@ -163,8 +163,9 @@ export default function HomePage() {
   // after each visit, mid-scroll on a phone; the query's own staleTime already refetches a stale Home on arrival.
   // ⚠️ That refetch was also what moved Keep reading after a chapter read inside those 30 s: the reader marks Home stale
   // as each page of progress is saved instead (app/reader/page.tsx sendProgress).
+  // 2026-12-21 (review #3): `auto` -- the server scans only for an admin, only when its last scan is over an hour old.
   useEffect(() => {
-    triggerRefresh().then((r) => { if (r.scanned) setTimeout(() => qc.invalidateQueries({ queryKey: ['home'] }), 1800); });
+    triggerRefresh(undefined, { auto: true }).then((r) => { if (r.scanned) setTimeout(() => qc.invalidateQueries({ queryKey: ['home'] }), 1800); });
   }, [qc]);
 
   const onRefresh = async () => {

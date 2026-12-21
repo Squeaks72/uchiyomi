@@ -180,6 +180,8 @@ const PICK_UP_LIMIT = 20;
  * so a test can shorten it.
  */
 const refreshFirstAnswerMs = (): number => Number(process.env.REFRESH_FIRST_ANSWER_MS) || 15_000;
+/** How old the last scan must be before Home's scan on open runs one (admins only). */
+const AUTO_SCAN_EVERY_MS = 60 * 60_000;
 
 export default async function catalogRoutes(app: FastifyInstance) {
   app.addHook('preHandler', authenticate);
@@ -391,6 +393,16 @@ export default async function catalogRoutes(app: FastifyInstance) {
 
   app.post('/api/refresh', async (req) => {
     const now = Date.now();
+    // Home's scan on open (`{ auto: true }`, 2026-12-21 review #3): it walked the whole library over Unraid's FUSE
+    // mount (26.5 s for 29,100 books) for anyone who opened Home, once a minute, and held the request 15 s. Now only
+    // for an admin, only when the last scan is over an hour old, and answered at once as running. Downloads, uploads
+    // and the sweep write their own rows; Scan library now and pull-to-refresh still scan on demand.
+    // Reintroduce by dropping the guard: "Home's scan on open" in repairRoutes.int.test.ts scans for a member.
+    const auto = (req.body as any)?.auto === true;
+    if (auto) {
+      const lastAt = Math.max(runtime.lastScan, Date.parse(lastScanReport()?.at ?? '') || 0);
+      if (!actsAsAdmin(req) || now - lastAt < AUTO_SCAN_EVERY_MS || scanRunning()) return { scanned: false, reason: 'rate_limited' };
+    }
     if (now - runtime.lastScan < 60_000) return { scanned: false, reason: 'rate_limited' };
     runtime.lastScan = now;
     // A rescan walks the disk on everyone's behalf, so it is deliberately not a per-viewer read.
@@ -409,7 +421,7 @@ export default async function catalogRoutes(app: FastifyInstance) {
     // /api/refresh follows the rest (web lib/refresh.ts). Reintroduce by awaiting `run`: "a scan longer than the first
     // answer is answered running" in repairRoutes.int.test.ts waits the whole scan out.
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const answers = await Promise.race([run, new Promise<null>((r) => { timer = setTimeout(() => r(null), refreshFirstAnswerMs()); })]);
+    const answers = await Promise.race([run, new Promise<null>((r) => { timer = setTimeout(() => r(null), auto ? 0 : refreshFirstAnswerMs()); })]);
     clearTimeout(timer);
     if (!answers) return { scanned: true, running: true, since: new Date(now).toISOString(), libraries: libs.length };
     const failed = answers.find((x) => 'failed' in x) as { failed: string } | undefined;

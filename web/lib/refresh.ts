@@ -47,14 +47,15 @@ const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
  * proxy in front of the server giving up on a long one, which every press of a big library's scan met on v0.55.4
  * and read "Scan failed" -- is not the scan failing either: the scan it started is followed all the same.
  */
-export async function triggerRefresh(onProgress?: (p: ScanProgress) => void): Promise<RefreshAnswer> {
+export async function triggerRefresh(onProgress?: (p: ScanProgress) => void, opts?: { auto?: boolean }): Promise<RefreshAnswer> {
   if (inflight) return { scanned: false, reason: 'in_flight' };
   inflight = true;
   const asked = Date.now();
   try {
     let r: RefreshAnswer | null = null;
     try {
-      r = await api<RefreshAnswer>('/api/refresh', { method: 'POST' });
+      // `auto`: Home's scan on open, which the server runs only for an admin whose last scan is over an hour old.
+      r = await api<RefreshAnswer>('/api/refresh', opts?.auto ? { method: 'POST', json: { auto: true } } : { method: 'POST' });
     } catch {
       r = null;
     }

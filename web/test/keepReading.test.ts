@@ -34,5 +34,5 @@ test('Keep reading moves after a chapter is read, whether or not Home\'s scan ru
   assert.match(reader, /api\(`\/api\/books\/\$\{chId\}\/progress`, \{ method: 'PUT'[^\n]*\)\.then\(\(\) => \{ void qc\.invalidateQueries\(\{ queryKey: \['home'\], refetchType: 'none' \}\); \}/,
     'reading no longer marks Home stale: Keep reading can show the chapter as it was before it was read');
   // …and Home's own refetch after its auto-scan follows a scan that ran (#476).
-  assert.match(page, /triggerRefresh\(\)\.then\(\(r\) => \{ if \(r\.scanned\) setTimeout\(\(\) => qc\.invalidateQueries\(\{ queryKey: \['home'\] \}\), 1800\); \}\);/);
+  assert.match(page, /triggerRefresh\(undefined, \{ auto: true \}\)\.then\(\(r\) => \{ if \(r\.scanned\) setTimeout\(\(\) => qc\.invalidateQueries\(\{ queryKey: \['home'\] \}\), 1800\); \}\);/);
 });

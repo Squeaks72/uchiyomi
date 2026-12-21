@@ -256,6 +256,28 @@ test('Scan library now answers what it found, and a second press within a minute
   }
 });
 
+test("Home's scan on open runs for an admin only, and not within an hour of the last scan (review #3)", { skip }, async () => {
+  // Home walked the whole library over Unraid's FUSE (26.5 s) for anyone who opened it, once a minute. Reintroduce by
+  // dropping the `auto` guard in catalog.ts: the member's press scans.
+  const catalog = (await import('../src/routes/catalog')).default;
+  const Fastify = (await import('fastify')).default;
+  const jwt = (await import('@fastify/jwt')).default;
+  const c = Fastify();
+  await c.register(jwt, { secret: process.env.JWT_SECRET! });
+  await c.register(catalog);
+  await c.ready();
+  const auto = (authorization: string) => c.inject({ method: 'POST', url: '/api/refresh', headers: { authorization }, payload: { auto: true } });
+  try {
+    runtime.lastScan = 0;
+    assert.deepEqual((await auto(memberTok)).json(), { scanned: false, reason: 'rate_limited' }, 'a member never starts one');
+    runtime.lastScan = Date.now() - 30 * 60_000;
+    assert.deepEqual((await auto(adminTok)).json(), { scanned: false, reason: 'rate_limited' }, 'nor an admin half an hour after the last');
+  } finally {
+    runtime.lastScan = 0;
+    await c.close();
+  }
+});
+
 test('a scan longer than the first answer is answered running, and GET /api/refresh follows it to its counts (v0.55.6)', { skip }, async () => {
   // Kedryn (#150): a big library on Unraid scanned for longer than the proxy in front of the server would hold the
   // request, and the button said "Scan failed" every time while the scan went on. Here the scan is held (a renumber's
