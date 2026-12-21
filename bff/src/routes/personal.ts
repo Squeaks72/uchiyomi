@@ -88,6 +88,7 @@ const titleKey = (title: string): string =>
   String(title ?? '').normalize('NFKD').replace(/\p{M}+/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
 
 import readingOrderRoutes from './readingOrder';
+import seriesFirstScreenRoutes from './seriesFirstScreen';
 
 export default async function personalRoutes(app: FastifyInstance) {
   // server.ts registers the limiter at the root; a test or a tool that mounts this plugin bare gets it here instead,
@@ -101,6 +102,8 @@ export default async function personalRoutes(app: FastifyInstance) {
   const vc = (req: any): ViewCtx => req.viewCtx as ViewCtx;
   // Fork: reading orders (chapter-level lists, .cbl import), under the hooks above.
   await app.register(readingOrderRoutes);
+  // Fork: the series page's first screen in one request (routes/seriesFirstScreen.ts).
+  await app.register(seriesFirstScreenRoutes);
 
   // issue/rotate the caller's OPDS token (shown once); used as the HTTP Basic password in an external reader
   // Not from a session entered without a password: the token would open the library from anywhere.

@@ -3094,6 +3094,40 @@ paths:
           description: Not authenticated
         "404":
           description: Not found, or not visible to this account
+  /api/series/{id}/first-screen:
+    get:
+      tags:
+        - library
+      summary: Everything a series page's first screen asks for, in one request.
+      operationId: getApiSeriesIdFirstScreen
+      description: >-
+        Asks the routes the series page opens with (series, chapters, listing, versions, volumes, subscription, kept,
+        groups or scanlators, version blocks, comic run, starred chapters, comments, other titles, sources, translate) as
+        the caller and answers `{answers: {<url>: {status, body?, ms}}, ms}`, keyed by each route's own URL. An answer is
+        exactly what that route gives this account; `status: 0` means it was left out (slower than 1.2 s, or not JSON) and
+        the client asks for it itself. Only that fixed list can be asked for.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: parts
+          in: query
+          required: false
+          description: Comma-separated part names (series, books, listing, versions, volumes, subscription, kept, groups,
+            scanlators, versionBlocks, comicsRun, stars, comments, otherTitles, sources, translate). Absent = all.
+          schema:
+            type: string
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "400":
+          description: Not a series id
+        "401":
+          description: Not authenticated
   /api/series/{id}/books:
     get:
       tags:

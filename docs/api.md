@@ -1365,6 +1365,14 @@ answer is kept (`series_other_titles`) and asked again after a month, or after a
 AniList only then, and AniList being busy or down answers with what is kept. A series this account may not open is a
 `404`.
 
+**A series page's first screen.** `GET /api/series/:id/first-screen?parts=series,books,…` asks the routes the series page
+opens with (the series, the first 1000 chapters, listing, versions, volumes, follow state, kept copies, groups or
+scanlators, version blocks, comic run, starred chapters, talk counts, other titles, source names, translation offer) in
+one request, as the caller, and answers `{answers: {<url>: {status, body?, ms}}, ms}` keyed by each route's own URL.
+Every answer is the one that route gives this account (an admin route answers `403` to anyone else); `status: 0` means
+the part was left out (slower than 1.2 s, or not JSON) and the client asks for it itself. Only the fixed list of parts
+can be asked; `parts` absent asks for all of them. `adult=1` on the request is passed on to every part.
+
 **Filtering the library by source** (since v0.49.2; the filters are @TIGamingTV's, PR #124). On the owned
 backend, `POST /api/series/search` accepts two more conditions: `mainSource` (the source a series was added from,
 by id) and `anySource` (that, or a source it follows as a fallback). Both take `is` / `isNot`, and a source whose
@@ -1843,6 +1851,7 @@ PUT    /api/collections/:id/order GET    /api/collections/:id/order.cbl
 POST   /api/collections/:id/order/match
 POST   /api/collections/:id/order/remove
 GET    /api/series/:id/other-titles
+GET    /api/series/:id/first-screen
 GET    /api/tokens                POST   /api/tokens
 GET    /api/bookmarks             PUT    /api/bookmarks/:bookId/:page
 DELETE /api/bookmarks/:bookId/:page

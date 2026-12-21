@@ -66,6 +66,7 @@ import { useTitleArtPolling } from '@/lib/useTitleArtPolling';
 import { Segmented } from '@/components/settings';
 import { useChapterStars } from '@/lib/chapterStars';
 import { seriesBooksQuery, seriesQuery } from '@/lib/seriesPrefetch';
+import { useSeriesFirstScreen } from '@/lib/seriesFirstScreen';
 import { fetchAllBooks } from '@/lib/seriesBooks';
 import { fetchingToast } from '@/lib/jobs';
 import { ALL_GROUPS, copySourceId, groupsOfRow, matchesGroup } from '@/lib/groupFilter';
@@ -995,6 +996,8 @@ function SeriesInner() {
   const qc = useQueryClient();
   const toast = useToast();
   const { isAdmin, user, status: authStatus, setSettings } = useAuth();
+  // Fork: the first screen's questions asked in one request, into these same queries (lib/seriesFirstScreen.ts).
+  useSeriesFirstScreen(id);
   const [editChapter, setEditChapter] = useState<Book | null>(null);
   const [culling, setCulling] = useState(false);
   // Chapters asked for from this page: `fetching` until the job is over, then `landed` for a few seconds once the
