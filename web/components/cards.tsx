@@ -1,6 +1,8 @@
 'use client';
 import { actionFailure } from '@/components/ConfirmDialog';
 import Link from 'next/link';
+// Every card's link is `prefetch={false}` (review #18, 2026-12-21): Next fetched a route payload for each card on screen,
+// 53 of the phone Home's 139 requests, every one the same /series/ or /reader/ page under another id.
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { img } from '@/lib/api';
 import { Book, Series } from '@/lib/types';
@@ -281,7 +283,7 @@ export function SeriesCard({ series, w = CARD_W, eager = false, note }: {
   if (isHidden(title, series.id)) return null;
   return (
     <div className={`group relative shrink-0 ${w} [scroll-snap-align:start]`}>
-    <Link href={`/series/?id=${series.id}`} className="block" {...menu.bind}>
+    <Link prefetch={false} href={`/series/?id=${series.id}`} className="block" {...menu.bind}>
       <div
         onPointerMove={tilt.onPointerMove}
         onPointerLeave={tilt.onPointerLeave}
@@ -378,17 +380,18 @@ export function ContinueCard({ book, eager = false, note, keepReading = false, h
     // The ⋯ is a sibling of the card's link, never inside it: a button in a link is two targets in one.
     <div className="group relative h-44 w-72 shrink-0 transition-transform duration-300 hover:-translate-y-1 [scroll-snap-align:start]">
     <Link
+      prefetch={false}
       href={`/reader/?book=${book.id}`}
       {...(keepReading ? menu.bind : {})}
       className="relative block h-full w-full overflow-hidden rounded-3xl border border-ink-700/60 shadow-lift transition-shadow duration-300 group-hover:shadow-glow"
     >
       <Img src={img.bookThumb(book.id)} alt="" eager={eager} className="absolute inset-0 h-full w-full transition-transform duration-500 group-hover:scale-105" />
       <div className="absolute inset-0 bg-linear-to-t from-black via-black/45 to-black/10" />
-      <Link href={`/reader/?book=${book.id}`} aria-label={`${book.seriesTitle}, ${chapterLabel(book)}`} data-continue-chapter
+      <Link prefetch={false} href={`/reader/?book=${book.id}`} aria-label={`${book.seriesTitle}, ${chapterLabel(book)}`} data-continue-chapter
         className="absolute inset-0 z-10 rounded-3xl" />
       <div className="pointer-events-none absolute inset-x-0 bottom-0 p-4">
         <p className="line-clamp-1 font-display text-base font-semibold text-white">
-          <Link href={`/series/?id=${encodeURIComponent(book.seriesId)}`} data-continue-series
+          <Link prefetch={false} href={`/series/?id=${encodeURIComponent(book.seriesId)}`} data-continue-series
             className="pointer-events-auto relative z-20 rounded-sm hover:underline focus-visible:underline">{book.seriesTitle}</Link>
         </p>
         <p className="mb-2 text-xs text-fog-300">
@@ -529,7 +532,7 @@ export function SeriesTile({ series, eager = false, selectable, selected, onTogg
   }
   return (
     <div className="group relative">
-      <Link href={`/series/?id=${series.id}`} className="block" {...menu.bind}>{body}</Link>
+      <Link prefetch={false} href={`/series/?id=${series.id}`} className="block" {...menu.bind}>{body}</Link>
       {/* The cover's box, lifted and tilted with it, so the ⋯ stays on its corner. */}
       <div style={{ transform: tilt.style?.transform, transition: tilt.style?.transition }}
         className="pointer-events-none absolute inset-x-0 top-0 hidden aspect-[2/3] transition-all duration-300 group-hover:-translate-y-1 lg:pointer-fine:block">
@@ -627,7 +630,7 @@ export function SeriesRow({ series, eager = false, selectable, selected, onToggl
   }
   return (
     <div className="group relative">
-      <Link href={`/series/?id=${series.id}`} className="block" {...menu.bind}>{body}</Link>
+      <Link prefetch={false} href={`/series/?id=${series.id}`} className="block" {...menu.bind}>{body}</Link>
       <MoreKey menu={menu} title={title} className="absolute end-2.5 top-1/2 hidden -translate-y-1/2 lg:pointer-fine:grid pointer-coarse:grid pointer-coarse:size-10 pointer-coarse:opacity-100" />
       {menu.element}
     </div>
@@ -794,7 +797,7 @@ export function SourceCard({ item, providers, altCovers, onAdd, onSearch, eager 
   return (
     <>
       {libraryHref
-        ? <Link href={libraryHref} aria-label={item.title} aria-describedby={described} className={rootCls} {...menu.bind}>{body}</Link>
+        ? <Link prefetch={false} href={libraryHref} aria-label={item.title} aria-describedby={described} className={rootCls} {...menu.bind}>{body}</Link>
         : <button type="button" onClick={onAdd} disabled={owned} aria-label={owned ? item.title : `${item.title} · ${tr('Add to library')}`} aria-describedby={described} className={rootCls} {...menu.bind}>{body}</button>}
       {menu.element}
       </>

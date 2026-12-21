@@ -143,7 +143,7 @@ export function HeroCarousel({ slides, meta, seconds }: { slides: Series[]; meta
       {/* Click-through above the text (pointer-events-none), so the side zones below take a tap anywhere but on the text and keys. */}
       <div data-home-hero-content className="pointer-events-none relative z-10 flex h-full items-end px-5 pb-12 lg:pb-14 lg:pe-14 lg:ps-[calc(var(--rail-w)+3.5rem)]">
         <div className="pointer-events-auto flex w-full min-w-0 items-end gap-7">
-          <Link href={`/series/?id=${cur.id}`} className="hidden h-72 w-48 shrink-0 overflow-hidden rounded-2xl border border-white/10 shadow-lift transition hover:-translate-y-1 lg:block">
+          <Link prefetch={false} href={`/series/?id=${cur.id}`} className="hidden h-72 w-48 shrink-0 overflow-hidden rounded-2xl border border-white/10 shadow-lift transition hover:-translate-y-1 lg:block">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src={withCoverBust(img.seriesThumb(cur.id, undefined, 800))} alt={cur.metadata?.title || cur.name} className="h-full w-full object-cover" />
           </Link>
@@ -151,7 +151,7 @@ export function HeroCarousel({ slides, meta, seconds }: { slides: Series[]; meta
             <span data-home-hero-badge className="mb-2 inline-flex items-center gap-1.5 rounded-md bg-white/10 px-2.5 py-1 text-2xs font-semibold uppercase tracking-wider text-fog-100 backdrop-blur rtl:tracking-normal">{m?.kind === 'new' || m?.kind === 'continue' ? '▶' : '★'} {badge}</span>
             {/* A phone's hero is the cover, lettering and all: the title logo is a computer's (HeroTitle `logo`). */}
             {/* The title opens the series page (the Read button of a chapter slide opens the chapter). */}
-            <Link href={`/series/?id=${cur.id}`} className="block w-fit max-w-full transition hover:opacity-85 focus-visible:rounded-md" data-hero-title-link><HeroTitle series={cur} logo={wide} /></Link>
+            <Link prefetch={false} href={`/series/?id=${cur.id}`} className="block w-fit max-w-full transition hover:opacity-85 focus-visible:rounded-md" data-hero-title-link><HeroTitle series={cur} logo={wide} /></Link>
             <div data-home-hero-meta className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-fog-300 lg:text-sm">
               {cur.metadata?.status && <span className="capitalize text-fog-200">{statusText(cur.metadata.status)}</span>}
               {ch?.name ? <span className="text-fog-100">· {ch.name}</span> : null}

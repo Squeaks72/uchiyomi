@@ -96,7 +96,7 @@ export function MemberDiscover() {
             {mine.data!.content.map((r) => (
               <li key={r.id} className="flex items-center gap-3 px-3 py-2.5 text-sm">
                 <span className="min-w-0 flex-1">
-                  {r.seriesId ? <Link href={`/series/?id=${r.seriesId}`} dir="auto" className="block truncate text-fog-100 hover:text-accent">{r.title}</Link>
+                  {r.seriesId ? <Link prefetch={false} href={`/series/?id=${r.seriesId}`} dir="auto" className="block truncate text-fog-100 hover:text-accent">{r.title}</Link>
                     : <span dir="auto" className="block truncate text-fog-100">{r.title}</span>}
                   <span className="text-xs text-fog-500">
                     {r.status === 'open' ? tr('Waiting · asked {when}', { when: relativeTime(r.createdAt) })
@@ -151,7 +151,7 @@ function TrendingRow({ country, label, Card }: { country: string; label: string;
       <SectionTitle>{label}</SectionTitle>
       <ScrollRail label={label} className={CARD_RAIL}>
         {held.map((h) => (
-          <Link key={`h${h.seriesId}`} href={`/series/?id=${h.seriesId}`} className="w-36 shrink-0 sm:w-40" data-member-held>
+          <Link key={`h${h.seriesId}`} prefetch={false} href={`/series/?id=${h.seriesId}`} className="w-36 shrink-0 sm:w-40" data-member-held>
             <div className="relative aspect-[2/3] overflow-hidden rounded-xl border border-accent/40 bg-ink-900">
               {h.cover && <Img src={sourceCover(undefined, h.cover)} alt="" className="h-full w-full" />}
               <span className="absolute start-1.5 top-1.5 rounded-[4px] bg-black/70 px-1 text-[10px] font-semibold uppercase tracking-wide text-accent">{tr('In the library')}</span>
