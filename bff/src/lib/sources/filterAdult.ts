@@ -50,3 +50,35 @@ export function tameChanges(list: SourceFilter[], changes: FilterChange[], adult
     return true;
   });
 }
+
+/** A source's own content-rating control, by its name (MangaDot "Content Rating", MangaDex "Content rating"). */
+const RATING_CONTROL = /content[\s_-]*rating/i;
+const SAFE = /^\s*safe\s*$/i;
+
+/**
+ * Whether a browse asks the source itself for safe titles only (2026-12-21): its content-rating control, as the extension's
+ * defaults and these changes leave it, has "Safe" on and every other rating off. A group of tags or checkboxes (MangaDot's
+ * tri-states, MangaDex's checkboxes) counts when Safe is included and nothing else is; a select counts when "Safe" is picked.
+ * Only an explicit Safe: "Suggestive", nothing chosen, or Safe beside anything else is not. With Show 18+ off the results of
+ * such a browse are shown without the per-title genre lookup (lib/adultResults.ts judgeResult `safeFilter`).
+ */
+export function safeRatingOnly(list: SourceFilter[], changes: FilterChange[]): boolean {
+  const changed = (path: number[]) => changes.find((c) => c.path.length === path.length && c.path.every((p, i) => p === path[i]));
+  for (const f of list) {
+    if (!RATING_CONTROL.test(f.name)) continue;
+    if (f.kind === 'select') {
+      const c = changed([f.pos]);
+      const v = typeof c?.select === 'number' ? c.select : f.value;
+      if (SAFE.test(f.values[v] ?? '')) return true;
+    } else if (f.kind === 'group') {
+      const on = f.filters.filter((x) => {
+        const c = changed([f.pos, x.pos]);
+        if (x.kind === 'tri') return (c?.tri ?? x.value) === 'INCLUDE';
+        if (x.kind === 'checkbox') return (typeof c?.checkbox === 'boolean' ? c.checkbox : x.value) === true;
+        return false;
+      });
+      if (on.length === 1 && SAFE.test(on[0].name)) return true;
+    }
+  }
+  return false;
+}

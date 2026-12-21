@@ -59,3 +59,32 @@ test('a browse cannot ask for an 18+ tag, but may leave one out', async () => {
     { path: [5], sort: { index: 1, ascending: true } },
   ]);
 });
+
+// 2026-12-21 (Tim): the source's own content rating set to Safe is evidence its results are safe. MangaDot's ratings are tri-state
+// tags that default to ignored; MangaDex's are checkboxes that default to Safe and Suggestive. Only Safe alone counts.
+test('a browse asks for Safe only when the content rating, after defaults and changes, has Safe on and nothing else', async () => {
+  const { safeRatingOnly } = await load();
+  const mangadot: SourceFilter[] = [
+    { kind: 'select', pos: 0, name: 'Browse', values: ['None', 'Latest Updates'], value: 0 },
+    { kind: 'group', pos: 6, name: 'Content Rating', filters: ['Safe', 'Suggestive', 'Erotica', 'Pornographic'].map((name, pos) => ({ kind: 'tri' as const, pos, name, value: 'IGNORE' as const })) },
+  ];
+  assert.equal(safeRatingOnly(mangadot, []), false, 'nothing chosen');
+  assert.equal(safeRatingOnly(mangadot, [{ path: [6, 0], tri: 'INCLUDE' }]), true, 'Safe');
+  assert.equal(safeRatingOnly(mangadot, [{ path: [6, 0], tri: 'INCLUDE' }, { path: [6, 2], tri: 'EXCLUDE' }]), true, 'Safe, Erotica left out');
+  assert.equal(safeRatingOnly(mangadot, [{ path: [6, 1], tri: 'INCLUDE' }]), false, 'Suggestive');
+  assert.equal(safeRatingOnly(mangadot, [{ path: [6, 0], tri: 'INCLUDE' }, { path: [6, 1], tri: 'INCLUDE' }]), false, 'Safe and Suggestive');
+  assert.equal(safeRatingOnly(mangadot, [{ path: [0], select: 1 }]), false, 'another control');
+  const mangadex: SourceFilter[] = [
+    { kind: 'group', pos: 3, name: 'Content rating', filters: [
+      { kind: 'checkbox', pos: 0, name: 'Safe', value: true }, { kind: 'checkbox', pos: 1, name: 'Suggestive', value: true },
+      { kind: 'checkbox', pos: 2, name: 'Erotica', value: false }, { kind: 'checkbox', pos: 3, name: 'Pornographic', value: false },
+    ] },
+  ];
+  assert.equal(safeRatingOnly(mangadex, []), false, 'the defaults: Safe and Suggestive');
+  assert.equal(safeRatingOnly(mangadex, [{ path: [3, 1], checkbox: false }]), true, 'Suggestive unticked');
+  assert.equal(safeRatingOnly(mangadex, [{ path: [3, 0], checkbox: false }]), false, 'Suggestive alone');
+  const select: SourceFilter[] = [{ kind: 'select', pos: 0, name: 'Content rating', values: ['Any', 'Safe', 'Suggestive'], value: 0 }];
+  assert.equal(safeRatingOnly(select, [{ path: [0], select: 1 }]), true);
+  assert.equal(safeRatingOnly(select, [{ path: [0], select: 2 }]), false);
+  assert.equal(safeRatingOnly([{ kind: 'group', pos: 0, name: 'Genres', filters: [{ kind: 'tri', pos: 0, name: 'Safe', value: 'INCLUDE' }] }], []), false, 'not a rating control');
+});

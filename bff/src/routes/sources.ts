@@ -2,7 +2,7 @@ import { automaticLibraryFor, automaticMayUse, automaticFallback, isExplicitSeri
 import { COMICS_SOURCE } from '../lib/comics/source';
 import { addComicRun, wantNumbers } from '../lib/comics';
 import { resultJudge, tameResults, withCheckedGenres, adultGenreName, CHECK_FETCH, CHECK_BUDGET_MS } from '../lib/adultResults';
-import { tameChanges, tameFilters } from '../lib/sources/filterAdult';
+import { safeRatingOnly, tameChanges, tameFilters } from '../lib/sources/filterAdult';
 import { resolveAddScope, scopeForSeries, scopeSql, folderForScope, defaultPrivateFor, privateFolderOwner, reservedPrivateFolder, type AddScope } from '../lib/contentScope';
 // Search across sources and add a new series to the library (queues its download). Backed by the source
 // adapters + the downloader. The cover proxy lives under /img (cookie auth) so <img> tags can load it.
@@ -2666,7 +2666,7 @@ export default async function sourceRoutes(app: FastifyInstance) {
   // `fetch`: how many results' details the 18+ lookup may fetch from the site (lib/adultResults.ts withCheckedGenres). A search
   // asks for some; a listing reads only what the engine already holds, so browsing a page never costs a dozen site requests.
   const ratedForViewer = async <T extends { title?: string; contentRating?: string; genres?: string[]; sourceId?: string }>(
-    req: FastifyRequest, items: T[], src: SourceAdapter, opts: { fetch?: number } = { fetch: 0 },
+    req: FastifyRequest, items: T[], src: SourceAdapter, opts: { fetch?: number; safeFilter?: boolean } = { fetch: 0 },
   ): Promise<T[]> =>
     cappedBelowAdult(req) || vc(req).hideAdultLibraries ? tameResults(items, src, opts) : items;
   /**
@@ -3967,12 +3967,16 @@ export default async function sourceRoutes(app: FastifyInstance) {
     try {
       // With Show 18+ off, a change that would ask for an 18+ tag is not sent (the screen never offers one, lib/sources/filterAdult.ts).
       const changes = tamesFilters(req) ? tameChanges(await filtersOfSource(src), b.data.changes, await adultName()) : b.data.changes;
+      // The source's own content rating set to Safe alone (lib/sources/filterAdult.ts safeRatingOnly) counts as the evidence a flagged
+      // source's results lack, so they show without a genre lookup each (2026-12-21). Show 18+ off only: an account capped below 18
+      // keeps the strict per-title rule.
+      const safeFilter = vc(req).hideAdultLibraries && !cappedBelowAdult(req) && safeRatingOnly(await filtersOfSource(src), changes);
       const raw = await src.filteredSearch!(b.data.q ?? '', changes, b.data.page ?? 1);
       const seen = new Set<string>();
       const unique = raw.filter((r) => !!r.sourceId && !seen.has(r.sourceId) && (seen.add(r.sourceId), true));
       // Judged like a search (it is one, with filters): a flagged source's results may have their genres looked up, and the count
       // Show 18+ kept back is said, so a page of hidden results does not read as the source having nothing (2026-12-21).
-      const shown = await ratedForViewer(req, unique, src, { fetch: CHECK_FETCH });
+      const shown = await ratedForViewer(req, unique, src, { fetch: CHECK_FETCH, safeFilter });
       const hidden = hiddenBySwitch(req, unique.length, shown.length);
       // `more`: whether the source answered anything on this page, so the screen pages on past a page the 18+ filter emptied.
       return { content: await decorate(shown, src.id, vc(req)), more: unique.length > 0, ...(hidden ? { hidden } : {}) };

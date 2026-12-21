@@ -34,9 +34,14 @@ const EXPLICIT_WORDS = EXPLICIT_TITLE_WORDS;
 
 type Item = { title?: string; genres?: string[]; contentRating?: string; genresChecked?: boolean };
 type Src = { id?: string; name?: string; isNsfw?: boolean } | null | undefined;
+/**
+ * `safeFilter`: the results come from a browse that asked the source itself for Safe titles only (lib/sources/filterAdult.ts
+ * safeRatingOnly), which is the evidence an unknown result from a site that flags itself NSFW otherwise lacks.
+ */
+type JudgeOpts = { safeFilter?: boolean };
 
 /** One result's rating by every signal it carries itself (ratingOf, plus the explicit genres and title words). */
-export function judgeResult(item: Item, src: Src, lists: AdultLists): Judged | undefined {
+export function judgeResult(item: Item, src: Src, lists: AdultLists, opts: JudgeOpts = {}): Judged | undefined {
   // A source the admin rated Adult only is adult for every result, before any genre, rating or library evidence (2026-12-21).
   // By the lists this judge was given and by the server's own copy (sourceRatedAdult), so a stale or failed read of one
   // cannot let a rated source's titles through. Reintroduce by dropping this: "a source rated Adult only stays hidden
@@ -56,6 +61,12 @@ export function judgeResult(item: Item, src: Src, lists: AdultLists): Judged | u
   // so with Show 18+ off a search on either showed nothing at all. Reintroduce by dropping this: "a checked title with no
   // adult genre shows from a flagged source" in adultResults.test.ts finds it hidden.
   if (j === 'flagged' && item.genresChecked && genres.length) return 'safe';
+  // The source's own content-rating filter set to Safe outranks its flag as well (2026-12-21, Tim): browsing MangaDot with Content
+  // Rating = Safe, or MangaDex with Safe alone, the site has already left its adult titles out, so a dozen detail lookups a page
+  // were all that let any of it through. Everything above still holds: the admin's Adult only sources, an adult genre the title
+  // lists and an explicit title word stay hidden. Reintroduce by dropping this: "a Safe-only browse of a flagged source shows its
+  // unknown results" in adultResults.test.ts finds them hidden.
+  if (opts.safeFilter && (j === 'flagged' || j === undefined)) return 'safe';
   return j;
 }
 
@@ -73,10 +84,10 @@ export async function safeLibraryTitles(): Promise<Set<string>> {
 }
 
 /** The judge for one search, with the library's safe titles folded in: what lib/searchAll.ts's Rated.of takes. */
-export async function resultJudge(): Promise<(item: Item, src: Src) => Judged | undefined> {
+export async function resultJudge(opts: JudgeOpts = {}): Promise<(item: Item, src: Src) => Judged | undefined> {
   const [lists, safe] = await Promise.all([adultFilter(), safeLibraryTitles()]);
   return (item, src) => {
-    const j = judgeResult(item, src, lists);
+    const j = judgeResult(item, src, lists, opts);
     return (j === undefined || j === 'flagged') && item.title && safe.has(nameKey(item.title)) ? 'safe' : j;
   };
 }
@@ -114,12 +125,13 @@ export async function withCheckedGenres<T extends Item & { sourceId?: string }>(
 
 /** One source's results with Show 18+ off: the adult ones out, and an unknown one out when its source declares itself NSFW. */
 export async function tameResults<T extends Item & { url?: string; path?: string; sourceId?: string }>(
-  items: T[], src: Src & { checkedGenres?: SourceAdapter['checkedGenres'] }, opts: { fetch?: number } = {},
+  items: T[], src: Src & { checkedGenres?: SourceAdapter['checkedGenres'] }, opts: { fetch?: number } & JudgeOpts = {},
 ): Promise<T[]> {
   // Results that link to a MangaDex title get MangaDex's rating first (lib/mangadexRatings.ts): the MangaDex extension's
   // lists carry none, so its whole Newest list was hidden as unknown-from-an-NSFW-source.
-  const [judge, mdRated] = await Promise.all([resultJudge(), withMangadexRatings(items, src)]);
-  const rated = await withCheckedGenres(mdRated, src, opts, judge);
+  const [judge, mdRated] = await Promise.all([resultJudge({ safeFilter: opts.safeFilter }), withMangadexRatings(items, src)]);
+  // A Safe-only browse needs no genre lookup: the judge already counts its unknown results as safe (judgeResult `safeFilter`).
+  const rated = opts.safeFilter ? mdRated : await withCheckedGenres(mdRated, src, opts, judge);
   return rated.filter((r) => {
     const j = judge(r, src);
     return j === 'safe' || (j === undefined && !src?.isNsfw);

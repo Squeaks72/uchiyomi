@@ -130,3 +130,28 @@ test('a source only its extension flags (not rated Adult only) keeps the genre l
   assert.equal(judgeResult({ title: 'MAD', genres: ['Action', 'Sci-Fi'], genresChecked: true }, mangadot, lists), 'safe');
   assert.equal(judgeResult({ title: 'MAD' }, mangadot, lists), 'flagged');
 });
+
+// 2026-12-21 (Tim): browsing MangaDot with Content Rating = Safe showed 12-18 of 56 a page, only what a dozen genre lookups could
+// clear. The site's own Safe filter is the evidence now; adult genres it lists, title words and Adult only sources still hide.
+test('a Safe-only browse of a flagged source shows its unknown results', async () => {
+  const { tameResults } = await import('../src/lib/adultResults');
+  const lists = { genres: ['Ecchi'], sources: ['sw:298934354390867671'] };
+  const mangadot = { id: 'sw:5900936305360403385', isNsfw: true };
+  assert.equal(judgeResult({ title: 'MAD' }, mangadot, lists, { safeFilter: true }), 'safe');
+  assert.equal(judgeResult({ title: 'MAD' }, plain, lists, { safeFilter: true }), 'safe');
+  assert.equal(judgeResult({ title: 'MAD' }, mangadot, lists), 'flagged', 'without the filter, still strict');
+  assert.equal(judgeResult({ title: 'MAD', genres: ['Action', 'ecchi'] }, mangadot, lists, { safeFilter: true }), 'adult', "the admin's genre");
+  assert.equal(judgeResult({ title: 'MAD', genres: ['Smut'] }, mangadot, lists, { safeFilter: true }), 'adult', 'a built-in genre');
+  assert.equal(judgeResult({ title: 'Uncensored Night' }, mangadot, lists, { safeFilter: true }), 'adult', 'a title word');
+  assert.equal(judgeResult({ title: 'MAD' }, { id: 'sw:298934354390867671', isNsfw: true }, lists, { safeFilter: true }), 'adult', 'Adult only');
+  // And no genre lookup is made: tameResults keeps the unknown results without asking the site.
+  let asked = 0;
+  const src = { ...mangadot, name: 'MangaDot', async checkedGenres() { asked++; return new Map<string, string[]>(); } };
+  const items = [{ sourceId: '1', title: 'MAD' }, { sourceId: '2', title: 'Other', genres: ['Hentai'] }];
+  const out = await tameResults(items, src, { fetch: 12, safeFilter: true });
+  assert.deepEqual(out.map((r) => r.title), ['MAD']);
+  assert.equal(asked, 0);
+  // Without the filter the same page asks for the unknown one's genres, and hides it when none come back.
+  assert.deepEqual(await tameResults(items, src, { fetch: 12 }), []);
+  assert.equal(asked, 1);
+});
