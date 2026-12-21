@@ -81,3 +81,12 @@ test('"18+ only" is offered only while Show 18+ is on, and never to an account c
   assert.match(page, /if \(adultOn && ratingAsked !== 'safe' && searchQ\.data\?\.rating === 'safe'\) setCapped\(true\);/,
     'the cap is not learned from the answer');
 });
+
+test("a Newest / Popular listing says how many titles Show 18+ kept back, with the key that shows them (2026-12-21)", () => {
+  // A flagged source's listing (Weeb Central, MangaDot...) read "Nothing new from these sources" with every title kept back.
+  // Reintroduce by dropping the line under the wall, or by not passing the answer's `hidden` up from SourceLatest.
+  const page = code(read('app/discover/page.tsx'));
+  assert.match(page, /mode === 'newest' && !adultOn && !pending && listHidden > 0 && <HiddenByAdult n=\{listHidden\} \/>/);
+  assert.match(page, /onClick=\{\(\) => setAdultShown\(true\)\}>\{tr\('Show them'\)\}/);
+  assert.match(code(read('components/SourcePicker.tsx')), /onSettled\(key, data\?\.content \?\? \[\], true, page, data\?\.hidden \?\? 0\)/);
+});

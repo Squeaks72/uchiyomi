@@ -196,7 +196,7 @@ export function SourceLatest({ source, listMode, page, enabled, onSettled }: {
    * The key is namespaced by listing mode; the parent stores everything under it. `page` is the page answered: the
    * parent's gate counts the page being fetched (v0.58.0), so page 2 asks four at a time as page 1 does.
    */
-  onSettled: (key: string, items: any[], ok: boolean, page: number) => void;
+  onSettled: (key: string, items: any[], ok: boolean, page: number, hidden: number) => void;
 }) {
   const { data, isError, isSuccess } = useQuery({
     // The mode is part of the key here for the same reason it is part of the server's cache key: without
@@ -208,7 +208,7 @@ export function SourceLatest({ source, listMode, page, enabled, onSettled }: {
     // writes a five-to-thirty-minute cooldown against that source. Abandoning a request used to make the
     // wall worse for the next half hour.
     queryFn: ({ signal }) =>
-      api<{ content: any[] }>(
+      api<{ content: any[]; hidden?: number }>(
         `/api/sources/${listMode === 'popular' ? 'popular' : 'latest'}?source=${encodeURIComponent(source.id)}&page=${page}`,
         { signal },
       ),
@@ -225,8 +225,9 @@ export function SourceLatest({ source, listMode, page, enabled, onSettled }: {
   // answered instantly from cache must still release the concurrency gate or the wall stalls behind it.
   useEffect(() => {
     const key = `${listMode}:${source.id}`;
-    if (isSuccess) onSettled(key, data?.content ?? [], true, page);
-    else if (isError) onSettled(key, [], false, page);
+    // `hidden` (2026-12-21): how many titles Show 18+ being off kept off this page, for the wall to say so.
+    if (isSuccess) onSettled(key, data?.content ?? [], true, page, data?.hidden ?? 0);
+    else if (isError) onSettled(key, [], false, page, 0);
   }, [isSuccess, isError, data, source.id, listMode, page, onSettled]);
 
   return null;

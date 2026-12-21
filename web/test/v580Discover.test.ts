@@ -85,7 +85,7 @@ test('the burst does not grow: four sources asking at once, on every page, and a
   assert.match(page, /const canPage = tab === 'sources' && mode === 'newest' && answered >= budget\.length && budget\.length > 0\s*&& wallHasMore\(/,
     'a page starts while the last one is still being asked: the sources the gate had not reached are skipped');
   assert.match(code(read('components/SourcePicker.tsx')),
-    /if \(isSuccess\) onSettled\(key, data\?\.content \?\? \[\], true, page\);\s*else if \(isError\) onSettled\(key, \[\], false, page\);/,
+    /if \(isSuccess\) onSettled\(key, data\?\.content \?\? \[\], true, page(, data\?\.hidden \?\? 0)?\);\s*else if \(isError\) onSettled\(key, \[\], false, page(, 0)?\);/,
     'a source does not say which page it answered');
 });
 

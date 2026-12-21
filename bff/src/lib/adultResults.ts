@@ -95,6 +95,13 @@ export async function resultJudge(opts: JudgeOpts = {}): Promise<(item: Item, sr
 /** How many result details one shaping may fetch from a site, and how long it may wait for them (withCheckedGenres). */
 export const CHECK_FETCH = 12;
 export const CHECK_BUDGET_MS = 4000;
+/**
+ * The same lookup for a source's Newest / Popular / filter listing (2026-12-21). It read only what the engine already held
+ * (fetch 0), so with Show 18+ off a flagged source's page was nearly empty: on timnode Weeb Central, Atsumaru, MangaDot,
+ * Tapas, MangaPanda and MangaReader showed 0 of 24 newest. A page now fetches a few details itself; the engine keeps them,
+ * so each later visit reads those locally and fetches the next few. Fewer than a search: the wall asks several sources at once.
+ */
+export const LIST_CHECK_FETCH = 8;
 
 /**
  * Results of a source that declares itself NSFW, with their own genres where its catalogue can give them (2026-12-21).

@@ -2,7 +2,7 @@
   "_meta": {
     "language": "fr",
     "note": "Machine-assisted translation, reviewed for tone but not by a native speaker. Corrections are very welcome: edit this file and open a pull request. Keys are the English source strings, so a missing entry falls back to English.",
-    "strings": 6894
+    "strings": 6896
   },
   "1 check found something": "1 vérification a trouvé quelque chose",
   "1 member": "1 membre",
@@ -6897,5 +6897,7 @@
   "Asking {name}…": "Interrogation de {name}…",
   "Nothing on {name} matches those filters.": "Rien sur {name} ne correspond à ces filtres.",
   "Some sources list nothing without words in the title: try adding some.": "Certaines sources n’affichent rien sans mots du titre : essayez d’en ajouter.",
-  "More from slow sources": "Plus de sources lentes"
+  "More from slow sources": "Plus de sources lentes",
+  "1 more title is hidden because Show 18+ is off.": "1 more title is hidden because Show 18+ is off.",
+  "{n} more titles are hidden because Show 18+ is off.": "{n} more titles are hidden because Show 18+ is off."
 }

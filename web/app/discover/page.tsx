@@ -224,6 +224,9 @@ function DiscoverInner() {
   const [grew, setGrew] = useState<Record<string, number>>({});
   // What each key has put on the wall, kept beside `byId` so a settle can tell at once whether its page added anything.
   const seenRows = useRef<Record<string, Set<string>>>({});
+  // How many titles Show 18+ being off kept off each page of each source's listing (2026-12-21), keyed `${key}@${page}`:
+  // the wall says so with the key that shows them, instead of a flagged source's page reading "Nothing new".
+  const [hiddenOn, setHiddenOn] = useState<Record<string, number>>({});
   const [seed, setSeed] = useState<AddSeed | null>(null);
   /**
    * What this visit added, by work (v0.56.0; by title before): off the wall at once, and "In library" in a search, with
@@ -310,7 +313,8 @@ function DiscoverInner() {
     return chosen && !out.includes(chosen) ? [...out, chosen] : out;
   }, [budget, reach, selected]);
 
-  const onSettled = useCallback((id: string, items: SourceItem[], ok: boolean, at = 1) => {
+  const onSettled = useCallback((id: string, items: SourceItem[], ok: boolean, at = 1, hidden = 0) => {
+    setHiddenOn((prev) => ((prev[`${id}@${at}`] ?? 0) === hidden ? prev : { ...prev, [`${id}@${at}`]: hidden }));
     const seenHere = seenRows.current[id] ?? (seenRows.current[id] = new Set());
     let brought = false;
     for (const it of items) { const key = `${it.source}:${it.sourceId}`; if (!seenHere.has(key)) { seenHere.add(key); brought = true; } }
@@ -331,6 +335,11 @@ function DiscoverInner() {
   // sources asked NOW: one that has left the list (Show 18+ turned off hides every adult one) answered once and stays in
   // `order`, and counting it read "done" while sources still on the list had not answered.
   const settled = asking.filter((s) => order.includes(kOf(s.id))).length;
+  // What Show 18+ kept off the listing now on screen: the sources asked now, every page loaded.
+  const listHidden = useMemo(() => {
+    const asked = new Set(asking.map((s) => kOf(s.id)));
+    return Object.entries(hiddenOn).reduce((n, [k, v]) => n + (asked.has(k.slice(0, k.lastIndexOf('@'))) ? v : 0), 0);
+  }, [asking, hiddenOn, kOf]);
   // The concurrency gate. Four at a time; each settle releases the next -- on every page. Counted by the page being
   // fetched (v0.58.0): `settled` counts a source once, so from page 2 on it opened the gate to every source at once,
   // and with every source asked that would have been a burst of all of them.
@@ -917,13 +926,11 @@ function DiscoverInner() {
       {/* Results Show 18+ being off kept back (2026-12-21): said, with the key that shows them, instead of a blank "no results"
           that reads as the source having nothing. A search on MangaDot or Atsumaru alone answered exactly that. */}
       {mode === 'search' && !pending && !stillAsking && (searchQ.data?.hidden ?? 0) > 0 && (
-        <div className="card col-span-full mt-2 flex flex-wrap items-center justify-center gap-3 p-4 text-center" data-search-hidden-adult>
-          <p className="text-sm text-fog-300">
-            {searchQ.data!.hidden === 1 ? tr('1 more result is hidden because Show 18+ is off.') : tr('{n} more results are hidden because Show 18+ is off.', { n: searchQ.data!.hidden! })}
-          </p>
-          <button type="button" className="btn-key px-4 py-1.5 text-sm" onClick={() => setAdultShown(true)}>{tr('Show them')}</button>
-        </div>
+        <HiddenByAdult n={searchQ.data!.hidden!} search />
       )}
+      {/* The same line under a Newest / Popular listing (2026-12-21): a flagged source's page, Weeb Central's or MangaDot's,
+          read "Nothing new from these sources" with every title kept back. */}
+      {mode === 'newest' && !adultOn && !pending && listHidden > 0 && <HiddenByAdult n={listHidden} />}
 
       <div ref={sentinel} className="h-16" />
 
@@ -965,5 +972,19 @@ export default function DiscoverPage() {
     <Suspense fallback={<div className="min-h-screen-d" />}>
       <DiscoverInner />
     </Suspense>
+  );
+}
+
+/** How many results Show 18+ being off kept back (2026-12-21), with the key that shows them. */
+function HiddenByAdult({ n, search }: { n: number; search?: boolean }) {
+  return (
+    <div className="card col-span-full mt-2 flex flex-wrap items-center justify-center gap-3 p-4 text-center" {...(search ? { 'data-search-hidden-adult': '' } : { 'data-list-hidden-adult': '' })}>
+      <p className="text-sm text-fog-300">
+        {search
+          ? (n === 1 ? tr('1 more result is hidden because Show 18+ is off.') : tr('{n} more results are hidden because Show 18+ is off.', { n }))
+          : (n === 1 ? tr('1 more title is hidden because Show 18+ is off.') : tr('{n} more titles are hidden because Show 18+ is off.', { n }))}
+      </p>
+      <button type="button" className="btn-key px-4 py-1.5 text-sm" onClick={() => setAdultShown(true)}>{tr('Show them')}</button>
+    </div>
   );
 }

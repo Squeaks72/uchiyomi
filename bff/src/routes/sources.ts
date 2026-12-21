@@ -1,7 +1,7 @@
 import { automaticLibraryFor, automaticMayUse, automaticFallback, isExplicitSeries, libraryAllowsAdult, adultLibraryFor, kindOfSeries } from '../lib/libraryKind';
 import { COMICS_SOURCE } from '../lib/comics/source';
 import { addComicRun, wantNumbers } from '../lib/comics';
-import { resultJudge, tameResults, withCheckedGenres, adultGenreName, CHECK_FETCH, CHECK_BUDGET_MS } from '../lib/adultResults';
+import { resultJudge, tameResults, withCheckedGenres, adultGenreName, CHECK_FETCH, CHECK_BUDGET_MS, LIST_CHECK_FETCH } from '../lib/adultResults';
 import { safeRatingOnly, tameChanges, tameFilters } from '../lib/sources/filterAdult';
 import { resolveAddScope, scopeForSeries, scopeSql, folderForScope, defaultPrivateFor, privateFolderOwner, reservedPrivateFolder, type AddScope } from '../lib/contentScope';
 // Search across sources and add a new series to the library (queues its download). Backed by the source
@@ -2664,7 +2664,7 @@ export default async function sourceRoutes(app: FastifyInstance) {
    * unknown one left out unless the library holds the title outside the 18+ filter.
    */
   // `fetch`: how many results' details the 18+ lookup may fetch from the site (lib/adultResults.ts withCheckedGenres). A search
-  // asks for some; a listing reads only what the engine already holds, so browsing a page never costs a dozen site requests.
+  // asks for a dozen, a listing for a few (LIST_CHECK_FETCH, listedForViewer); the default reads only what the engine holds.
   const ratedForViewer = async <T extends { title?: string; contentRating?: string; genres?: string[]; sourceId?: string }>(
     req: FastifyRequest, items: T[], src: SourceAdapter, opts: { fetch?: number; safeFilter?: boolean } = { fetch: 0 },
   ): Promise<T[]> =>
@@ -2675,6 +2675,21 @@ export default async function sourceRoutes(app: FastifyInstance) {
    */
   const hiddenBySwitch = (req: FastifyRequest, before: number, after: number): number =>
     !cappedBelowAdult(req) && vc(req).hideAdultLibraries ? Math.max(0, before - after) : 0;
+  /**
+   * A source's Newest / Popular / filter listing as this viewer may be shown it, with `hidden` (2026-12-21): the 18+ lookup
+   * fetches a few results' details from a flagged source (LIST_CHECK_FETCH), and the answer counts what Show 18+ kept back,
+   * so a flagged source's page says "24 more are hidden" with the key that shows them instead of an empty wall. Before, a
+   * listing read only what the engine held and said nothing: Weeb Central's newest showed 0 of 24. Reintroduce the silent
+   * answer by returning `content` alone: "a flagged source's newest list shows its safe titles and counts the rest" in
+   * flaggedSourceListing.int.test.ts finds no `hidden`.
+   */
+  const listedForViewer = async (
+    req: FastifyRequest, items: SourceSeries[], src: SourceAdapter,
+  ) => {
+    const shown = await ratedForViewer(req, items, src, { fetch: LIST_CHECK_FETCH });
+    const hidden = hiddenBySwitch(req, items.length, shown.length);
+    return { content: await decorate(shown, src.id, vc(req)), ...(hidden ? { hidden } : {}) };
+  };
   /** The sources this viewer may reach, in registry order. This is the ACCESS rule and nothing else. */
   const reachable = (req: FastifyRequest): SourceAdapter[] =>
     listSources().filter((s) => sourceAllowedFor(s, vc(req).maxAgeRating));
@@ -3911,10 +3926,10 @@ export default async function sourceRoutes(app: FastifyInstance) {
     const resting = await blockedNow(source!).catch(() => null);
     if (resting) {
       const stale = cachedLatest(src.id, p);
-      if (stale.length || !restingForSlowness(resting)) return { content: await decorate(await ratedForViewer(req, stale, src), src.id, vc(req)) };
+      if (stale.length || !restingForSlowness(resting)) return listedForViewer(req, stale, src);
     }
     const results = await latestPage(src, p);
-    return { content: await decorate(await ratedForViewer(req, results, src), src.id, vc(req)) };
+    return listedForViewer(req, results, src);
   });
 
   // A source's own search filters, for Discover -> a source's filters (web app/discover/source). Cached a while: an extension's lists
@@ -4005,10 +4020,10 @@ export default async function sourceRoutes(app: FastifyInstance) {
     const resting = await blockedNow(source!).catch(() => null);
     if (resting) {
       const stale = cachedLatest(src.id, p, 'popular');
-      if (stale.length || !restingForSlowness(resting)) return { content: await decorate(await ratedForViewer(req, stale, src), src.id, vc(req)) };
+      if (stale.length || !restingForSlowness(resting)) return listedForViewer(req, stale, src);
     }
     const results = await latestPage(src, p, 'popular');
-    return { content: await decorate(await ratedForViewer(req, results, src), src.id, vc(req)) };
+    return listedForViewer(req, results, src);
   });
 
   /**

@@ -4454,6 +4454,9 @@ paths:
         Since v0.42.0 an adult source answers `{ content: [] }` while the 18+ reveal is off, without being
         asked — the same answer a disabled source gives, and deliberately not a 403: the hide is a
         preference, the age cap is the permission and still answers 403 by id.
+        Since 2026-12-21, with Show 18+ off, the titles of a source that flags itself NSFW and lists no genres are rated
+        by their own genres, read from their details (a few fetched per page; the engine keeps them), and the answer
+        carries `hidden`: how many titles Show 18+ being off kept back (absent when none, and for an account capped below 18).
       parameters:
         - name: source
           in: query
@@ -4493,6 +4496,7 @@ paths:
       operationId: getApiSourcesPopular
       description: >-
         Every guard on GET /api/sources/latest applies identically, including the v0.42.0 18+ hide.
+        The 2026-12-21 genre lookup and `hidden` count apply too.
       parameters:
         - name: source
           in: query
