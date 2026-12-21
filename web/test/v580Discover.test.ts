@@ -41,7 +41,9 @@ test('the wall asks every source in the pool, best first, in Newest and Popular 
   assert.match(page, /const pool = useMemo\(\(\) => budgetForMode\(sources, listMode, Infinity\), \[sources, listMode\]\);/);
   assert.match(page, /const budget = useMemo\(\(\) => creatorSearchBudget\(pool, mode, searchKind\), \[pool, mode, searchKind\]\);/, 'the wall no longer uses the full browse pool or creator-role budget');
   assert.doesNotMatch(page, /pool\.slice\(|\branked\b|6 \+ emptied|emptiedCount/, 'a cap on the sources asked is back');
-  assert.match(page, /\{mode === 'newest' && budget\.map\(\(s, i\) => \(\s*<SourceLatest key=\{`\$\{listMode\}:\$\{s\.id\}:\$\{page\}`\} source=\{s\} listMode=\{listMode\}\s*page=\{page\} enabled=\{i < gate\} onSettled=\{onSettled\} \/>/,
+  // Review #11 (2026-12-21): every source in the pool is still asked, the best WALL_FIRST_SOURCES first and the rest as
+  // the end of the wall comes near (`asking`, a prefix of `budget`).
+  assert.match(page, /\{mode === 'newest' && asking\.map\(\(s, i\) => \(\s*<SourceLatest key=\{`\$\{listMode\}:\$\{s\.id\}:\$\{page\}`\} source=\{s\} listMode=\{listMode\}\s*page=\{page\} enabled=\{i < gate\} onSettled=\{onSettled\} \/>/,
     'not every source asked has its request');
   // The pool: all 29 for Newest, every one that can rank its own titles for Popular, the most used first.
   const newest = budgetForMode(OWNERS, 'newest', Infinity);
@@ -80,9 +82,9 @@ test('the burst does not grow: four sources asking at once, on every page, and a
   // The page runs exactly that: each settle records its page; the gate and the next page count by it.
   const page = code(read(PAGE));
   assert.match(page, /setUpTo\(\(prev\) => \(\(prev\[id\] \?\? 0\) >= at \? prev : \{ \.\.\.prev, \[id\]: at \}\)\);/, 'a settle does not record the page it answered');
-  assert.match(page, /const answered = answeredPage\(budget\.map\(\(s\) => kOf\(s\.id\)\), upTo, page\);\s*const gate = WALL_IN_FLIGHT \+ answered;/,
+  assert.match(page, /const answered = answeredPage\(asking\.map\(\(s\) => kOf\(s\.id\)\), upTo, page\);\s*const gate = WALL_IN_FLIGHT \+ answered;/,
     'the gate does not count the page being fetched');
-  assert.match(page, /const canPage = tab === 'sources' && mode === 'newest' && answered >= budget\.length && budget\.length > 0\s*&& wallHasMore\(/,
+  assert.match(page, /const canPage = tab === 'sources' && mode === 'newest' && answered >= asking\.length && asking\.length > 0\s*(?:\/\/[^\n]*\n\s*)*&& \(\(!selected && reach < budget\.length\) \|\| wallHasMore\(/,
     'a page starts while the last one is still being asked: the sources the gate had not reached are skipped');
   assert.match(code(read('components/SourcePicker.tsx')),
     /if \(isSuccess\) onSettled\(key, data\?\.content \?\? \[\], true, page(, data\?\.hidden \?\? 0)?\);\s*else if \(isError\) onSettled\(key, \[\], false, page(, 0)?\);/,
@@ -131,7 +133,7 @@ test('the wall ends on the card while anyone asked has not answered, and skeleto
   const page = code(read(PAGE));
   assert.match(page, /if \(mode === 'search'\) return \(searchQ\.data\?\.sources \?\? \[\]\)\.filter\(\(s\) => s\.state === 'pending'\)\.map\(\(s\) => s\.name\);/,
     'a search\'s card does not name the sources its answer says are pending');
-  assert.match(page, /return budget\.filter\(\(s\) => \(!selected \|\| s\.id === selected\) && \(upTo\[kOf\(s\.id\)\] \?\? 0\) < page\)\.map\(\(s\) => s\.name\);/,
+  assert.match(page, /return asking\.filter\(\(s\) => \(!selected \|\| s\.id === selected\) && \(upTo\[kOf\(s\.id\)\] \?\? 0\) < page\)\.map\(\(s\) => s\.name\);/,
     'the wall\'s card does not name the sources yet to answer this page');
   assert.match(page, /\{!wall\.items\.length && Array\.from\(\{ length: Math\.min\(18, pending \* 6\) \}\)\.map\(\(_, i\) => \(/,
     'skeletons sit beside real tiles while the last sources load');

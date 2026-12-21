@@ -62,7 +62,7 @@ test('the page runs that rule, with no fixed five left in it', () => {
   assert.doesNotMatch(PAGE, /page < 5\b/, 'canPage still stops at page five');
   assert.doesNotMatch(PAGE, /Math\.min\(5, p \+ 1\)/, 'the observer still holds the wall to page five');
   assert.match(PAGE, /setPage\(\(p\) => Math\.min\(WALL_MAX_PAGES, p \+ 1\)\)/);
-  assert.match(PAGE, /&& wallHasMore\(\(selected \? \[selected\] : budget\.map\(\(s\) => s\.id\)\)\.map\(kOf\), grew, page\);/,
+  assert.match(PAGE, /wallHasMore\(\(selected \? \[selected\] : asking\.map\(\(s\) => s\.id\)\)\.map\(kOf\), grew, page\)\);/,
     'canPage does not ask whether a source shown still brings new rows');
   assert.match(PAGE, /if \(ok && brought\) setGrew\(\(prev\) => \(\(prev\[id\] \?\? 0\) >= at \? prev : \{ \.\.\.prev, \[id\]: at \}\)\);/,
     'a settle does not record the page on which its source brought something new');

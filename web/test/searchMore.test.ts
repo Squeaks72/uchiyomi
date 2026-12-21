@@ -55,7 +55,7 @@ test("Discover asks the next page of the search it is showing, through the searc
   const src = readFileSync(join(__dirname, '../app/discover/page.tsx'), 'utf8');
   assert.match(src, /api<\{ content: SourcePageItem\[\] \}>\(sourceSearchPage\(solo, term, next, searchKind\)\)/);
   assert.match(src, /freshCards\(shown, sourcePageCards\(solo, r\.content \?\? \[\]\)\)/, 'bind source-less later-page responses before deduplication');
-  assert.match(src, /items: moreCards\.length \? \[\.\.\.searchHits, \.\.\.moreCards\] : searchHits/, "the later pages are not on the wall");
+  assert.match(src, /const items = \[\.\.\.searchPlaced\.first, \.\.\.searchPlaced\.late, \.\.\.moreCards\];/, "the later pages are not on the wall");
   assert.match(src, /pages: searchKind === 'title' \? !!sources\.find\(\(s\) => s\.id === solo\)\?\.searchPages : supportsCreatorSearch\(sources\.find\(\(s\) => s\.id === solo\), searchKind\)/, 'paging must use the capability of the selected creator role, with title paging unchanged');
 });
 
