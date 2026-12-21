@@ -14,6 +14,7 @@ import { catchUp, CATCH_UP_MS } from './lib/notify/catchUp';
 import notifyPrefsRoutes from './routes/notifyPrefs';
 import { scheduleVersionKeeper } from './lib/versionKeeper';
 import { scheduleEndorser } from './lib/endorse';
+import { scheduleEndorseBackfill } from './lib/endorseBackfill';
 import Fastify from 'fastify';
 import { APP_ROUTER_OPTIONS } from './lib/httpLimits';
 import { acceptEmptyChunkedBody } from './lib/emptyBody';
@@ -671,6 +672,9 @@ async function main() {
   // these two half-hourly jobs are spread out after boot too (they were at 10 and 12 minutes, beside everything else).
   if (OWNED) scheduleVersionKeeper(app.log, firstRunFloor(25 * 60 * 1000, 'scout'));
   if (OWNED) scheduleEndorser(app.log, firstRunFloor(40 * 60 * 1000, 'backups'));
+  // The older series' backfill (2026-12-21, lib/endorseBackfill.ts): imported chapters moved onto their main source's copies, a few
+  // hundred a night, only in the night window and only while the quiet gate is clear.
+  if (OWNED) scheduleEndorseBackfill(app.log);
 
   // Opt-in discovery continues across the whole library and after restart, without needing page views.
   const stopTitleLogoScan = startTitleLogoScan(app.log);

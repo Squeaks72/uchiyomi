@@ -2514,6 +2514,37 @@ ALTER TABLE lib_series ADD COLUMN IF NOT EXISTS endorse_pending boolean NOT NULL
 ALTER TABLE lib_series ADD COLUMN IF NOT EXISTS endorse_pending_at timestamptz;
 -- A switch made by hand replaces imported files too (lib/endorse.ts EndorseOpts.imports); a run's switches leave them.
 ALTER TABLE lib_series ADD COLUMN IF NOT EXISTS endorse_imports boolean NOT NULL DEFAULT false;
+-- The older series' backfill (2026-12-21, lib/endorseBackfill.ts): series switched before every switch replaced imports still
+-- read imported files for chapters their main source has. One row per such series, seeded once (endorse_backfill_state), worked
+-- over nights within a nightly cap; run_id is the hand run (hand:switch) its changes are journaled under, so each series is
+-- undone on its own from Recent repairs. failed: book id to its failed tries and the last one (epoch ms).
+CREATE TABLE IF NOT EXISTS endorse_backfill (
+  series_id   text PRIMARY KEY REFERENCES lib_series(id) ON DELETE CASCADE,
+  source_id   text NOT NULL,
+  planned     int NOT NULL DEFAULT 0,
+  moved       int NOT NULL DEFAULT 0,
+  kept        int NOT NULL DEFAULT 0,
+  state       text NOT NULL DEFAULT 'queued',
+  run_id      uuid NOT NULL,
+  retry_after timestamptz,
+  last_why    text,
+  failed      jsonb NOT NULL DEFAULT '{}'::jsonb,
+  started_at  timestamptz,
+  finished_at timestamptz
+);
+CREATE TABLE IF NOT EXISTS endorse_backfill_state (
+  id             int PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+  seeded_at      timestamptz NOT NULL DEFAULT now(),
+  total_series   int NOT NULL DEFAULT 0,
+  total_chapters int NOT NULL DEFAULT 0
+);
+-- What each night moved per source: the nightly cap and the per-source cap survive a restart.
+CREATE TABLE IF NOT EXISTS endorse_backfill_night (
+  night     date NOT NULL,
+  source_id text NOT NULL,
+  moved     int NOT NULL DEFAULT 0,
+  PRIMARY KEY (night, source_id)
+);
 -- Members reach the sources only when an admin allows it (2026-11-18): "may download" becomes opt-in. Once, existing members without an
 -- explicit choice are set to not allowed, and new members default to it. An admin turns it on per member as before.
 ALTER TABLE server_settings ADD COLUMN IF NOT EXISTS members_download_optin boolean NOT NULL DEFAULT false;

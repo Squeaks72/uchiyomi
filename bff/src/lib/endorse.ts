@@ -131,7 +131,7 @@ export async function dropVersion(bookId: string, sourceId: string): Promise<boo
 }
 
 /** Keep the file a chapter has now as a version under its source (or IMPORTED_KEY), before another copy is endorsed over it. */
-async function keepCurrent(bookId: string, abs: string): Promise<void> {
+export async function keepCurrent(bookId: string, abs: string): Promise<void> {
   const b = await one<{ source_id: string | null; scanlator: string | null; pages: number; file: string; folder: string }>(
     `SELECT b.source_id, b.scanlator, b.pages, b.file, s.folder FROM lib_books b JOIN lib_series s ON s.id = b.series_id WHERE b.id = $1`, [bookId]);
   if (!b) return;
@@ -154,12 +154,17 @@ async function keepCurrent(bookId: string, abs: string): Promise<void> {
 export type EndorseRun = { started: number; skipped: Array<{ id: string; reason: string }>; busy?: boolean };
 
 /** Put the planned copies on their chapters' rows (one refetch job), keeping each current file as a version first. */
-export async function runEndorse(seriesId: string, steps: EndorseStep[], by: string | null, extra: { onLanded?: (bookId: string) => Promise<void> } = {}): Promise<EndorseRun> {
+export async function runEndorse(
+  seriesId: string, steps: EndorseStep[], by: string | null,
+  extra: { onLanded?: (bookId: string) => Promise<void>; onFailed?: (bookId: string) => void; refresh?: boolean } = {},
+): Promise<EndorseRun> {
   const take = steps.slice(0, JOB_MAX);
   if (!take.length) return { started: 0, skipped: [] };
   const target = new Map(take.map((t) => [t.bookId, t.source]));
   const r = await refetchChapters(seriesId, { picks: take.map((t) => ({ bookId: t.bookId, source: t.source, sourceId: t.sourceId })) }, {
     by,
+    // false: the listing is not read again first (the backfill reads it once a night per series, not once per batch).
+    ...(extra.refresh === false ? { refresh: false } : {}),
     beforeSetAside: async (rows) => { for (const row of rows) await keepCurrent(row.id, row.abs).catch(() => {}); },
     // The source just endorsed may have had a kept copy of this chapter: it IS the endorsed file now, so the kept one goes.
     onLanded: async (bookId) => {
@@ -169,7 +174,12 @@ export async function runEndorse(seriesId: string, steps: EndorseStep[], by: str
     },
     // The refetch job runs detached, so `skipped` only covers what was refused up front. A chapter that fails LATER lands here, and
     // gets the same one-day back-off; without it the 2-minute pending pass redid it forever (set aside, tombstoned, downloaded again).
-    onFailed: (bookId) => { const src = target.get(bookId); if (src) failedAt.set(`${bookId}|${src}`, Date.now()); },
+    onFailed: (bookId) => {
+      const src = target.get(bookId);
+      if (src) failedAt.set(`${bookId}|${src}`, Date.now());
+      // The older series' backfill counts its batch's chapters as they settle (lib/endorseBackfill.ts).
+      if (extra.onFailed) { try { extra.onFailed(bookId); } catch { /* the caller's count only */ } }
+    },
   });
   if (r.code === 200) return { started: r.body.total ?? take.length, skipped: r.body.skipped ?? [] };
   return { started: 0, skipped: r.body?.skipped ?? [], busy: r.body?.error === 'busy' };

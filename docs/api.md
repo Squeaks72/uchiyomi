@@ -2091,6 +2091,7 @@ saved so a download can preserve more recent progress on the device.
 ```
 GET    /api/admin/stats           GET    /api/admin/health
 GET    /api/admin/health/summary  POST   /api/admin/health/ignore
+GET    /api/admin/health/endorse-backfill
 GET    /api/admin/health/history  POST   /api/admin/health/:check/snooze
 DELETE /api/admin/health/:check/snooze
 POST   /api/admin/health/recheck

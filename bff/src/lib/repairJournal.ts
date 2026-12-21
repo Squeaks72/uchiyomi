@@ -50,8 +50,8 @@ import { containedPath } from './fsGuard';
 import { saidOf, type Part, type Said } from './said';
 import { targetKey, type ProposalTargets } from './repairProposals';
 
-export type JournalKind = 'switch' | 'source_off' | 'link' | 'install' | 'delete' | 'merge' | 'renumber' | 'keep_once' | 'delete_series' | 'ignore_version';
-export const JOURNAL_KINDS: readonly JournalKind[] = ['switch', 'source_off', 'link', 'install', 'delete', 'merge', 'renumber', 'keep_once', 'delete_series', 'ignore_version'];
+export type JournalKind = 'switch' | 'source_off' | 'link' | 'install' | 'delete' | 'merge' | 'renumber' | 'keep_once' | 'delete_series' | 'ignore_version' | 'endorse';
+export const JOURNAL_KINDS: readonly JournalKind[] = ['switch', 'source_off', 'link', 'install', 'delete', 'merge', 'renumber', 'keep_once', 'delete_series', 'ignore_version', 'endorse'];
 export type JournalState = 'done' | 'undone' | 'failed' | 'expired';
 
 /** Who a change is journaled under: the run that made it, and the proposal an admin approved (null: the run itself). */
@@ -268,6 +268,11 @@ export async function undoEntry(row: JournalRow, userId: string | null): Promise
     case 'ignore_version': {
       const { undoIgnoreVersion } = await import('./versionBlocks.js');
       return undoIgnoreVersion(u);
+    }
+    // 2026-12-21: the older series' backfill moved imported chapters onto the main source (lib/endorseBackfill.ts).
+    case 'endorse': {
+      const { undoEndorse } = await import('./endorseBackfill.js');
+      return undoEndorse(u);
     }
     default: return { why: 'unknown_kind' };
   }

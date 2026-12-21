@@ -52,7 +52,7 @@ const READ_EVERYWHERE: QueryKey[] = [
   ['favorites'], ['foryou'], ['because'], ['loved'], ['search'], ['search-all'],
 ];
 /** Health's own answers. */
-const HEALTH: QueryKey[] = [['health-summary'], ['admin-health'], ['repair-proposals'], ['repair-journal'], ['admin-health-history']];
+const HEALTH: QueryKey[] = [['health-summary'], ['admin-health'], ['repair-proposals'], ['repair-journal'], ['admin-health-history'], ['endorse-backfill']];
 
 /** The query keys that draw what `c` changed. Prefix keys: `['series', id]` covers `['series', id, …]` too. */
 export function keysFor(c: Change): QueryKey[] {

@@ -34,6 +34,7 @@ export function journalLine(e: Pick<JournalEntry, 'said' | 'kind'>): string {
     install: () => tr('An extension installed'), delete: () => tr('Chapters deleted'), merge: () => tr('Two series merged'),
     renumber: () => tr('A series renumbered'), keep_once: () => tr('Chapters saved twice kept once'),
     delete_series: () => tr('A series deleted from the library'), ignore_version: () => tr('A chapter version ignored'),
+    endorse: () => tr('Imported chapters moved onto the main source'),
   };
   return saidText(e.said, (fallback[e.kind] ?? (() => e.kind))());
 }

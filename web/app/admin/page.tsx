@@ -23,6 +23,7 @@ import { UnmappedFiles } from '@/components/UnmappedFiles';
 import { addFolder, foldersOf, heldByOthers, heldByText, previewQuery, previewText, sameFolders, toggleFolder, typedFolder } from '@/lib/libraryFolders';
 import { CardProgress, HealthCardActions, HealthRow, hasCardActions, scanState, scanWorking } from '@/components/HealthActions';
 import { FixEverythingDialog, FixEverythingKey, LastFixLine, SafeRepairLine } from '@/components/FixEverythingDialog';
+import { EndorseBackfillCard } from '@/components/EndorseBackfillCard';
 import { AutofixRunProvider } from '@/lib/useAutofixRun';
 import { RepairHistory, RepairLiveStrip, RepairTaskLines } from '@/components/RepairLive';
 import { RESCAN_KEY, RescanPanel } from '@/components/RescanTask';
@@ -2643,6 +2644,7 @@ function Health() {
         <LastFixLine />
         <SafeRepairLine checks={checks} />
         <RepairLiveStrip />
+        <EndorseBackfillCard />
 
         {/* v0.72.0 (#254): the same findings, one card per check or one per series. */}
         <div className="full" data-health-view>

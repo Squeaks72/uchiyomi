@@ -15871,6 +15871,32 @@ paths:
           description: Not authenticated
         "403":
           description: "Forbidden: token scope, account permission or age limit"
+  /api/admin/health/endorse-backfill:
+    get:
+      tags:
+        - admin
+      summary: "Moving older series onto their main source: the paced backfill's progress (since 2026-12-21, fork)."
+      operationId: getApiAdminHealthEndorseBackfill
+      description: >-
+        Requires an admin account and a token carrying the admin scope. Scopes only ever restrict. The series switched
+        before every main-source switch replaced imported files still read imported copies of chapters their main source
+        has; a nightly job (bff lib/endorseBackfill.ts) moves them onto the main source's copies, with the same keeps as a
+        switch, inside the night window (ENDORSE_BACKFILL_HOURS, default 23-7) while the server is quiet, at most
+        ENDORSE_BACKFILL_NIGHT_MAX chapters a night (600) and ENDORSE_BACKFILL_SOURCE_MAX per source (200). Each series is a
+        hand:switch run in Recent repairs whose Undo puts the imported files back. Answers {on, seeded, series: {done, total},
+        chapters: {moved, kept, total}, tonight: {night, moved, cap, sourceCap}, window: {from, to, open, nextAt}, state:
+        'idle'|'running'|'paused'|'done'|'off', why ('day'|'cap'|'empty'|'waiting'|'backup'|'repair'|'sweep'|'disk'|null),
+        waiting: [{seriesId, title, source, why: 'source_failing'|'source_cooling'|'source_off'|'source_not_loaded'|'failed'|'busy',
+        retryAt}], undone, nightsLeft, lastNight: {night, moved}|null}.
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+        "403":
+          description: "Forbidden: token scope, account permission or age limit"
   /api/admin/health/history:
     get:
       tags:

@@ -5198,6 +5198,15 @@ export default async function adminRoutes(app: FastifyInstance) {
     const d = await decorateReport(report);
     return { ...d, ...(bySeries ? { bySeries: await groupBySeries(d.checks) } : {}) };
   });
+  /**
+   * The older series' backfill (2026-12-21, lib/endorseBackfill.ts): how many of the series and imported chapters seeded at the start
+   * are on their main source's copies, tonight's count against its caps, the night window, and the series waiting and why. Health's
+   * card reads it.
+   */
+  app.get('/api/admin/health/endorse-backfill', async () => {
+    const { backfillStatus } = await import('../lib/endorseBackfill.js');
+    return backfillStatus();
+  });
   /** What each check said at each stored report, for the last `days` (1-90, default 30): the page's history and sparklines. */
   app.get('/api/admin/health/history', async (req, reply) => {
     const v = z.object({ days: z.coerce.number().int().min(1).max(HISTORY_DAYS).optional() }).safeParse(req.query ?? {});

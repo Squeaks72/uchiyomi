@@ -1,0 +1,462 @@
+// The older series' backfill (2026-12-21): moving every older series onto its main source's copies, a few hundred chapters a night.
+//
+// WHY
+//   Since 28cdf237 every main-source switch replaces imported files with the new main's copy (lib/mainSource.ts endorse_imports). The
+//   series switched before that still read imported copies: on timnode 192 series, 10,712 chapters their main source has. The owner
+//   decided (2026-12-21) to move all of them, paced over nights, rather than in one burst that would hammer twenty sources and the disk.
+//
+// WHAT IT DOES, per series
+//   The same re-endorse a switch does (lib/endorse.ts endorseReview with imports, runEndorse): the main source's copy goes on every
+//   imported chapter it has, the imported file kept beside it as an @imported version. The same keeps: a hand endorsement, a version
+//   an admin ignored, a 1-2 page placeholder and a chapter the main lacks stay as they are. Only imported chapters are taken here --
+//   chapters filed under another source than the main are the ordinary endorse rule's, and out of this job's count.
+//   Every batch is journaled ('endorse', lib/repairJournal.ts) under one hand run per series (hand:switch, lib/handUndo.ts), so
+//   Recent repairs lists each series with its own Undo, which puts the imported files back (undoEndorse below).
+//
+// WHEN
+//   Only inside the night window (ENDORSE_BACKFILL_HOURS, default 23-7 in the server's TZ), only while lib/quietGate.ts says the
+//   server is quiet (no backup, repair, Fix everything or full sweep), one batch at a time taking its turn with the other heavy
+//   jobs (heavyTurn). A nightly cap (ENDORSE_BACKFILL_NIGHT_MAX, default 600 chapters) and a per-source cap
+//   (ENDORSE_BACKFILL_SOURCE_MAX, default 200) keep any one site's load to what a long reading night would be; the sources take
+//   turns (the one that moved least tonight goes next). Nothing below a free-space floor (ENDORSE_BACKFILL_MIN_FREE_GB, 50).
+//   ENDORSE_BACKFILL=off stops it.
+//
+// RESUMABLE
+//   Everything that matters is in the database: the queue (endorse_backfill), what each night moved per source
+//   (endorse_backfill_night, so the caps hold across a restart), and the chapters still to move are worked out again from the
+//   library on every pick -- a chapter that landed before a restart simply is not an import any more. A refetch cut short by a
+//   restart is restored by the boot sweep (lib/fsAtomic.ts), as for any endorse.
+//
+// SKIPS
+//   A series whose main source is not usable (failing, cooling, off, not loaded: lib/sourceStanding.ts) is passed over for
+//   SKIP_RETRY_MS and tried again. A chapter that fails waits a day; after FAIL_MAX tries it stays as it is (counted as kept).
+import { rename, stat } from 'node:fs/promises';
+import { resolve } from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { q, one } from './db';
+import { runtime } from './runtime';
+import { busyWith, heavyTurn } from './quietGate';
+import { DL_ROOT } from './library';
+import { getSource } from './sources';
+import { visibleToAll } from './visibility';
+import type { UndoOutcome } from './repairJournal';
+
+type Log = { info: (m: string) => void; warn: (m: string) => void };
+
+const envInt = (name: string, d: number, min = 0): number => {
+  const raw = process.env[name];
+  const n = raw === undefined || raw.trim() === '' ? NaN : Number(raw);
+  return Number.isFinite(n) && n >= min ? Math.floor(n) : d;
+};
+
+/** The night window [from, to) in the server's local hours, across midnight when from > to. */
+export function windowHours(): { from: number; to: number } {
+  const m = /^\s*(\d{1,2})\s*-\s*(\d{1,2})\s*$/.exec(process.env.ENDORSE_BACKFILL_HOURS ?? '');
+  const ok = (h: number) => Number.isInteger(h) && h >= 0 && h <= 23;
+  if (m && ok(Number(m[1])) && ok(Number(m[2])) && m[1] !== m[2]) return { from: Number(m[1]), to: Number(m[2]) };
+  return { from: 23, to: 7 };
+}
+export const nightMax = (): number => envInt('ENDORSE_BACKFILL_NIGHT_MAX', 600, 1);
+export const sourceMax = (): number => envInt('ENDORSE_BACKFILL_SOURCE_MAX', 200, 1);
+const minFreeBytes = (): number => envInt('ENDORSE_BACKFILL_MIN_FREE_GB', 50) * 1024 ** 3;
+export const backfillOff = (): boolean => /^(off|0|false|no)$/i.test(process.env.ENDORSE_BACKFILL ?? '');
+/** Chapters per refetch job: short enough that a heavy turn is minutes, not an hour. */
+export const BATCH = 10;
+/** A series whose main source is not usable is looked at again after this long. */
+export const SKIP_RETRY_MS = 3 * 3600_000;
+/** A chapter that failed is tried again after a day; after FAIL_MAX tries it is left as it is. */
+const FAIL_RETRY_MS = 24 * 3600_000;
+export const FAIL_MAX = 3;
+
+/** Whether `d` is inside the night window. */
+export function inNight(d: Date, w = windowHours()): boolean {
+  const h = d.getHours();
+  return w.from < w.to ? h >= w.from && h < w.to : h >= w.from || h < w.to;
+}
+
+/** The night `d` belongs to: the local date its window opened on (YYYY-MM-DD). */
+export function nightOf(d: Date, w = windowHours()): string {
+  const x = new Date(d);
+  if (w.from > w.to && d.getHours() < w.to) x.setDate(x.getDate() - 1);
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${x.getFullYear()}-${p(x.getMonth() + 1)}-${p(x.getDate())}`;
+}
+
+/** When the next window opens, from `d` (d itself when inside one). */
+export function nextOpen(d: Date, w = windowHours()): Date {
+  if (inNight(d, w)) return d;
+  const x = new Date(d);
+  x.setMinutes(0, 0, 0);
+  if (x.getHours() >= w.from) x.setDate(x.getDate() + 1);
+  x.setHours(w.from);
+  return x;
+}
+
+let clock: () => Date = () => new Date();
+/** Tests: a fixed clock. */
+export function setBackfillClock(fn: (() => Date) | null): void { clock = fn ?? (() => new Date()); }
+
+// ── the queue ─────────────────────────────────────────────────────────────────────────────────────────────────────
+
+/**
+ * The series it is for, once: every series with a main source that holds imported chapters (no source stamp) its main source lists.
+ * The counts are the job's denominators ("X of 192 series, Y of 10,712 chapters"); a series added later is not this job's, it is
+ * switched under the new rule. A second call does nothing.
+ */
+export async function seedBackfill(): Promise<{ seeded: boolean; series: number; chapters: number }> {
+  const had = await one<{ total_series: number; total_chapters: number }>('SELECT total_series, total_chapters FROM endorse_backfill_state WHERE id = 1');
+  if (had) return { seeded: false, series: had.total_series, chapters: had.total_chapters };
+  const rows = await q<{ id: string; source_id: string; n: number }>(
+    `SELECT s.id, s.source_id, count(*)::int AS n
+       FROM lib_series s JOIN lib_books b ON b.series_id = s.id
+      WHERE ${visibleToAll('s')} AND s.source_id IS NOT NULL
+        AND b.source_id IS NULL AND b.pruned_at IS NULL AND b.number_end IS NULL
+        AND EXISTS (SELECT 1 FROM series_listing l, jsonb_array_elements(l.copies) c
+                     WHERE l.series_id = s.id AND l.number = b.number AND c->>'source' = s.source_id)
+      GROUP BY s.id, s.source_id`);
+  for (const r of rows) {
+    await q(`INSERT INTO endorse_backfill (series_id, source_id, planned, run_id) VALUES ($1, $2, $3, $4::uuid) ON CONFLICT (series_id) DO NOTHING`,
+      [r.id, r.source_id, r.n, randomUUID()]);
+  }
+  const chapters = rows.reduce((a, r) => a + Number(r.n), 0);
+  const ins = await q(`INSERT INTO endorse_backfill_state (id, total_series, total_chapters) VALUES (1, $1, $2) ON CONFLICT (id) DO NOTHING RETURNING id`,
+    [rows.length, chapters]);
+  return { seeded: ins.length > 0, series: rows.length, chapters };
+}
+
+export interface BackfillRow {
+  series_id: string; source_id: string; planned: number; moved: number; kept: number; state: string; run_id: string;
+  retry_after: Date | null; last_why: string | null; failed: Record<string, { n: number; at: number }>; started_at: Date | null;
+}
+
+/** What tonight moved so far, per source. */
+async function tonight(night: string): Promise<Map<string, number>> {
+  return new Map((await q<{ source_id: string; moved: number }>('SELECT source_id, moved FROM endorse_backfill_night WHERE night = $1::date', [night]))
+    .map((r) => [r.source_id, Number(r.moved)]));
+}
+
+/**
+ * The next series to work, or why none. Sources take turns: among the queued series whose main source is usable and under its
+ * per-source cap tonight, the source that moved least tonight goes first, and within it the series with the fewest chapters left
+ * (each one finished is a whole series done, and an Undo to offer). Series on a source that is not usable are passed over for
+ * SKIP_RETRY_MS, saying why.
+ */
+export async function pickNext(night: string): Promise<{ row: BackfillRow; budget: number } | { none: 'cap' | 'empty' | 'waiting' }> {
+  const moved = await tonight(night);
+  const total = [...moved.values()].reduce((a, n) => a + n, 0);
+  if (total >= nightMax()) return { none: 'cap' };
+  const rows = await q<BackfillRow>(
+    `SELECT series_id, source_id, planned, moved, kept, state, run_id::text AS run_id, retry_after, last_why, failed, started_at
+       FROM endorse_backfill WHERE state = 'queued' AND (retry_after IS NULL OR retry_after <= $1)
+      ORDER BY planned - moved, series_id`, [clock()]);
+  if (!rows.length) {
+    const left = await one<{ n: number }>(`SELECT count(*)::int AS n FROM endorse_backfill WHERE state = 'queued'`);
+    return { none: left?.n ? 'waiting' : 'empty' };
+  }
+  const { standingsOf } = await import('./sourceStanding.js');
+  const standing = await standingsOf([...new Set(rows.map((r) => r.source_id))]);
+  const usable: BackfillRow[] = [];
+  for (const r of rows) {
+    const st = standing.get(r.source_id) ?? 'usable';
+    if (st === 'usable') { usable.push(r); continue; }
+    await q(`UPDATE endorse_backfill SET retry_after = $2, last_why = $3 WHERE series_id = $1`,
+      [r.series_id, new Date(clock().getTime() + SKIP_RETRY_MS), `source_${st}`]);
+  }
+  const under = usable.filter((r) => (moved.get(r.source_id) ?? 0) < sourceMax());
+  if (!under.length) return { none: usable.length ? 'cap' : 'waiting' };
+  under.sort((a, b) => (moved.get(a.source_id) ?? 0) - (moved.get(b.source_id) ?? 0));
+  const row = under[0];
+  const budget = Math.min(BATCH, nightMax() - total, sourceMax() - (moved.get(row.source_id) ?? 0));
+  return { row, budget };
+}
+
+/** A batch's chapters: what it lands, and what failed. Injected in tests; the real one is runEndorse and waiting for its job. */
+export type BatchRunner = (
+  seriesId: string, steps: import('./endorse').EndorseStep[], o: { refresh: boolean },
+) => Promise<{ landed: string[]; failed: string[]; busy?: boolean }>;
+
+const realRunner: BatchRunner = async (seriesId, steps, o) => {
+  const { runEndorse } = await import('./endorse.js');
+  const landed: string[] = [], failed: string[] = [];
+  let settle: () => void = () => {};
+  const all = new Promise<void>((r) => { settle = r; });
+  let expected = Infinity;
+  const check = () => { if (landed.length + failed.length >= expected) settle(); };
+  const r = await runEndorse(seriesId, steps, null, {
+    onLanded: async (id) => { landed.push(id); check(); },
+    onFailed: (id) => { failed.push(id); check(); },
+    refresh: o.refresh,
+  });
+  if (r.busy) return { landed, failed, busy: true };
+  for (const s of r.skipped) failed.push(s.id);
+  expected = r.started + r.skipped.length;
+  check();
+  if (!r.started) return { landed, failed };
+  // A chapter is a minute or two at the downloader's pace; a job that never says it ended frees the turn after this long anyway.
+  const limit = 10 * 60_000 + steps.length * 3 * 60_000;
+  await Promise.race([all, new Promise((res) => setTimeout(res, limit).unref?.())]);
+  return { landed: [...landed], failed: [...failed] };
+};
+let runner: BatchRunner = realRunner;
+/** Tests: replace the batch runner (null puts the real one back). */
+export function setBatchRunner(fn: BatchRunner | null): void { runner = fn ?? realRunner; }
+
+/** The series whose listing was read tonight (night|series id): the first batch of a night reads it, the rest do not. */
+const listedTonight = new Set<string>();
+
+/** What one book looked like before its import was replaced: what an Undo puts back on the row. */
+interface BookBefore {
+  bookId: string; number: number; scanlator: string | null; source_chapter_id: string | null; missing_pages: number[] | null;
+  lang: string | null; chapter_name: string | null; chapter_name_source: string | null; pages: number;
+}
+/** What an 'endorse' journal row holds. */
+export interface EndorseUndo { seriesId: string; title?: string; source: string; sourceName?: string; items: BookBefore[] }
+
+/**
+ * One batch of one series: plan, run, count, journal. Answers how many chapters moved. The series is marked done when nothing is
+ * left to move (what stays is counted as kept).
+ */
+export async function workSeries(row: BackfillRow, budget: number, log?: Log): Promise<{ moved: number; done: boolean; why?: string }> {
+  const s = await one<{ source_id: string | null; title: string; deleted_at: Date | null; merged_into: string | null }>(
+    'SELECT source_id, title, deleted_at, merged_into FROM lib_series WHERE id = $1', [row.series_id]);
+  const finish = async (why: string | null, kept: number) => {
+    await q(`UPDATE endorse_backfill SET state = 'done', finished_at = now(), kept = $2, last_why = $3, retry_after = NULL WHERE series_id = $1`,
+      [row.series_id, Math.max(0, kept), why]);
+  };
+  if (!s || s.deleted_at || s.merged_into) { await finish('gone', row.planned - row.moved); return { moved: 0, done: true, why: 'gone' }; }
+  // Switched since the seed: that switch re-endorses imports itself (lib/mainSource.ts), so this job steps aside.
+  if (s.source_id !== row.source_id) { await finish('switched', row.planned - row.moved); return { moved: 0, done: true, why: 'switched' }; }
+  const { endorseReview } = await import('./endorse.js');
+  const review = await endorseReview(row.series_id, { imports: true });
+  const now = clock().getTime();
+  const failed = row.failed ?? {};
+  const imports = review.steps.filter((t) => t.from === null && t.source === row.source_id);
+  const given = imports.filter((t) => (failed[t.bookId]?.n ?? 0) >= FAIL_MAX).length;
+  const ready = imports.filter((t) => (failed[t.bookId]?.n ?? 0) < FAIL_MAX && (failed[t.bookId]?.at ?? 0) < now - FAIL_RETRY_MS);
+  if (!ready.length) {
+    const waiting = imports.length - given;
+    if (waiting > 0) {
+      const next = Math.min(...imports.filter((t) => (failed[t.bookId]?.n ?? 0) < FAIL_MAX).map((t) => failed[t.bookId]!.at)) + FAIL_RETRY_MS;
+      await q(`UPDATE endorse_backfill SET retry_after = $2, last_why = 'failed' WHERE series_id = $1`, [row.series_id, new Date(next)]);
+      return { moved: 0, done: false, why: 'failed' };
+    }
+    // Nothing left to move: what the plan did not reach stays (a hand endorsement, an ignored version, a placeholder, a chapter the
+    // main does not have, one that would not download).
+    await finish(given ? 'failed_some' : null, row.planned - row.moved);
+    await settleRun(row, s.title);
+    return { moved: 0, done: true };
+  }
+  const take = ready.slice(0, Math.max(1, budget));
+  const before = await q<BookBefore & { id: string }>(
+    `SELECT id, id AS "bookId", number::float8 AS number, scanlator, source_chapter_id, missing_pages, lang, chapter_name, chapter_name_source, pages
+       FROM lib_books WHERE id = ANY($1::text[])`, [take.map((t) => t.bookId)]);
+  if (!row.started_at) await q('UPDATE endorse_backfill SET started_at = now() WHERE series_id = $1', [row.series_id]);
+  // The refetch reads the series' listing from its source first; once a night per series is enough (a long series is many batches).
+  const key = `${nightOf(clock())}|${row.series_id}`;
+  const refresh = !listedTonight.has(key);
+  listedTonight.add(key);
+  const out = await runner(row.series_id, take, { refresh });
+  if (out.busy) {
+    await q(`UPDATE endorse_backfill SET retry_after = $2, last_why = 'busy' WHERE series_id = $1`, [row.series_id, new Date(now + 10 * 60_000)]);
+    return { moved: 0, done: false, why: 'busy' };
+  }
+  // A chapter counts as moved only if its row now carries the main's stamp (a job that ended without saying so is read back).
+  const stamped = new Set((await q<{ id: string }>('SELECT id FROM lib_books WHERE id = ANY($1::text[]) AND source_id = $2',
+    [take.map((t) => t.bookId), row.source_id])).map((r) => r.id));
+  const landed = take.filter((t) => stamped.has(t.bookId)).map((t) => t.bookId);
+  const nextFailed = { ...failed };
+  for (const t of take) {
+    if (stamped.has(t.bookId)) { delete nextFailed[t.bookId]; continue; }
+    nextFailed[t.bookId] = { n: (failed[t.bookId]?.n ?? 0) + 1, at: now };
+  }
+  await q(`UPDATE endorse_backfill SET moved = moved + $2, failed = $3::jsonb, last_why = $4, retry_after = NULL WHERE series_id = $1`,
+    [row.series_id, landed.length, JSON.stringify(nextFailed), landed.length ? null : 'failed']);
+  if (landed.length) {
+    await q(`INSERT INTO endorse_backfill_night (night, source_id, moved) VALUES ($1::date, $2, $3)
+             ON CONFLICT (night, source_id) DO UPDATE SET moved = endorse_backfill_night.moved + EXCLUDED.moved`,
+      [nightOf(clock()), row.source_id, landed.length]);
+    const sourceName = getSource(row.source_id)?.name ?? row.source_id;
+    const items = before.filter((b) => stamped.has(b.id)).map(({ id: _id, ...b }) => ({ ...b, number: Number(b.number) }));
+    const { record } = await import('./repairJournal.js');
+    const { say } = await import('./said.js');
+    await record({ runId: row.run_id }, 'endorse', { seriesId: row.series_id, title: s.title, source: row.source_id, sourceName, items } satisfies EndorseUndo, {
+      seriesIds: [row.series_id], said: say('journal.endorse', { title: s.title, to: sourceName, n: landed.length, seriesIds: [row.series_id] }),
+    });
+    await settleRun(row, s.title);
+    log?.info(`endorse backfill: ${s.title}: ${landed.length} of ${take.length} chapter${take.length === 1 ? '' : 's'} moved onto ${sourceName}`);
+  } else {
+    log?.warn(`endorse backfill: ${s.title}: none of ${take.length} chapter${take.length === 1 ? '' : 's'} could be moved; tried again tomorrow`);
+  }
+  return { moved: landed.length, done: false };
+}
+
+/** Keep (or refresh) the series' hand run, so Recent repairs lists it with its Undo. */
+async function settleRun(row: BackfillRow, title: string): Promise<void> {
+  const { settleHand } = await import('./handUndo.js');
+  const started = row.started_at ? new Date(row.started_at).getTime() : clock().getTime();
+  await settleHand({ runId: row.run_id }, { action: 'switch', userId: null, seriesId: row.series_id, startedAt: started, label: title }).catch(() => null);
+}
+
+// ── the night's loop ──────────────────────────────────────────────────────────────────────────────────────────────
+
+/** What the loop is doing right now, for the status. */
+let now_: { state: 'idle' | 'running' | 'paused'; why?: string; seriesId?: string } = { state: 'idle' };
+let ticking = false;
+
+/**
+ * One look: inside the window and with the server quiet, batches one after another until tonight's cap, the window's end or a
+ * busy server. Answers how many chapters moved.
+ */
+export async function backfillTick(log?: Log, o: { freeBytes?: () => Promise<number | null> } = {}): Promise<number> {
+  if (ticking || backfillOff()) return 0;
+  ticking = true;
+  let total = 0;
+  try {
+    await seedBackfill();
+    for (;;) {
+      if (runtime.stopping) break;
+      const at = clock();
+      if (!inNight(at)) { now_ = { state: 'idle', why: 'day' }; break; }
+      const busy = busyWith();
+      if (busy) { now_ = { state: 'paused', why: busy }; break; }
+      const free = await (o.freeBytes ?? (async () => (await import('./downloader.js')).freeBytes()))().catch(() => null);
+      if (free !== null && free < minFreeBytes()) { now_ = { state: 'paused', why: 'disk' }; log?.warn('endorse backfill: paused, the download folder is nearly full'); break; }
+      const pick = await pickNext(nightOf(at));
+      if ('none' in pick) { now_ = { state: 'idle', why: pick.none }; break; }
+      now_ = { state: 'running', seriesId: pick.row.series_id };
+      const r = await heavyTurn(() => workSeries(pick.row, pick.budget, log));
+      total += r.moved;
+    }
+  } catch (e) {
+    log?.warn(`endorse backfill: ${(e as Error)?.message || e}`);
+  } finally {
+    ticking = false;
+    if (now_.state === 'running') now_ = { state: 'idle' };
+  }
+  return total;
+}
+
+/** Every few minutes, around the clock: the tick itself says no outside the window. */
+export function scheduleEndorseBackfill(log: Log, everyMs = 5 * 60_000, delayMs = 3 * 60_000): void {
+  if (backfillOff()) { log.info('endorse backfill: off (ENDORSE_BACKFILL)'); return; }
+  const tick = async () => { await backfillTick(log).catch(() => 0); setTimeout(tick, everyMs).unref?.(); };
+  setTimeout(tick, delayMs).unref?.();
+}
+
+// ── the status (Health's card) ────────────────────────────────────────────────────────────────────────────────────
+
+export interface BackfillStatus {
+  on: boolean;
+  seeded: boolean;
+  series: { done: number; total: number };
+  chapters: { moved: number; kept: number; total: number };
+  tonight: { night: string; moved: number; cap: number; sourceCap: number };
+  window: { from: number; to: number; open: boolean; nextAt: string };
+  state: 'idle' | 'running' | 'paused' | 'done' | 'off';
+  why: string | null;
+  waiting: Array<{ seriesId: string; title: string; source: string; why: string; retryAt: string | null }>;
+  undone: number;
+  nightsLeft: number;
+  lastNight: { night: string; moved: number } | null;
+}
+
+/** "X of 192 series, Y of 10,712 chapters", tonight, the window, and the series that are waiting and why. */
+export async function backfillStatus(): Promise<BackfillStatus> {
+  const at = clock();
+  const w = windowHours();
+  const night = nightOf(at);
+  const st = await one<{ total_series: number; total_chapters: number }>('SELECT total_series, total_chapters FROM endorse_backfill_state WHERE id = 1').catch(() => null);
+  const agg = await one<{ done: number; moved: number; kept: number; undone: number }>(
+    `SELECT count(*) FILTER (WHERE state IN ('done', 'undone'))::int AS done, COALESCE(sum(moved), 0)::int AS moved,
+            COALESCE(sum(kept) FILTER (WHERE state = 'done'), 0)::int AS kept, count(*) FILTER (WHERE state = 'undone')::int AS undone
+       FROM endorse_backfill`).catch(() => null);
+  const t = await tonight(night).catch(() => new Map<string, number>());
+  const last = await one<{ night: string; moved: number }>(
+    `SELECT to_char(night, 'YYYY-MM-DD') AS night, sum(moved)::int AS moved FROM endorse_backfill_night WHERE night < $1::date
+      GROUP BY night ORDER BY night DESC LIMIT 1`, [night]).catch(() => null);
+  const waiting = await q<{ series_id: string; title: string; source_id: string; last_why: string; retry_after: Date | null }>(
+    `SELECT b.series_id, s.title, b.source_id, b.last_why, b.retry_after FROM endorse_backfill b JOIN lib_series s ON s.id = b.series_id
+      WHERE b.state = 'queued' AND b.last_why IS NOT NULL ORDER BY s.title LIMIT 50`).catch(() => []);
+  // Nights left at the caps: the busiest source's backlog at its cap, or the whole backlog at the nightly cap, whichever is longer.
+  const left = await q<{ source_id: string; n: number }>(
+    `SELECT source_id, sum(GREATEST(planned - moved, 0))::int AS n FROM endorse_backfill WHERE state = 'queued' GROUP BY source_id`).catch(() => []);
+  const leftAll = left.reduce((a, r) => a + Number(r.n), 0);
+  const nightsLeft = leftAll ? Math.max(Math.ceil(leftAll / nightMax()), ...left.map((r) => Math.ceil(Number(r.n) / sourceMax()))) : 0;
+  const total = st?.total_series ?? 0;
+  const done = agg?.done ?? 0;
+  const state: BackfillStatus['state'] = backfillOff() ? 'off' : st && done >= total ? 'done' : now_.state;
+  return {
+    on: !backfillOff(),
+    seeded: !!st,
+    series: { done, total },
+    chapters: { moved: agg?.moved ?? 0, kept: agg?.kept ?? 0, total: st?.total_chapters ?? 0 },
+    tonight: { night, moved: [...t.values()].reduce((a, n) => a + n, 0), cap: nightMax(), sourceCap: sourceMax() },
+    window: { ...w, open: inNight(at, w), nextAt: nextOpen(at, w).toISOString() },
+    state,
+    why: state === 'done' || state === 'off' ? null : now_.why ?? null,
+    waiting: waiting.map((r) => ({
+      seriesId: r.series_id, title: r.title, source: getSource(r.source_id)?.name ?? r.source_id, why: r.last_why,
+      retryAt: r.retry_after ? new Date(r.retry_after).toISOString() : null,
+    })),
+    undone: agg?.undone ?? 0,
+    nightsLeft,
+    lastNight: last ? { night: last.night, moved: Number(last.moved) } : null,
+  };
+}
+
+// ── Undo ──────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Put the imported files back on the chapters one batch moved (an 'endorse' journal row): the main source's copy becomes a kept
+ * version again, the @imported version the chapter's file, and the row says what it said before. A chapter changed since (another
+ * copy endorsed, fetched again, deleted) is left as it is now. The series is taken out of the backfill for good: an Undo is the
+ * owner saying no for that series.
+ */
+export async function undoEndorse(u: EndorseUndo): Promise<UndoOutcome> {
+  await q(`UPDATE endorse_backfill SET state = 'undone', finished_at = now(), retry_after = NULL WHERE series_id = $1`, [u.seriesId]).catch(() => {});
+  const s = await one<{ folder: string; deleted_at: Date | null; merged_into: string | null }>(
+    'SELECT folder, deleted_at, merged_into FROM lib_series WHERE id = $1', [u.seriesId]);
+  if (!s || s.deleted_at || s.merged_into) return { why: 'gone' };
+  const { claimDownloadJob, releaseDownloadJobClaim, jobBusy } = await import('../routes/sources.js');
+  if (jobBusy(s.folder)) return { why: 'busy' };
+  const claim = claimDownloadJob(s.folder, u.seriesId);
+  if (!claim) return { why: 'busy' };
+  const { keepCurrent, IMPORTED_KEY } = await import('./endorse.js');
+  let back = 0;
+  const left: Array<{ bookId: string; why: string }> = [];
+  try {
+    for (const it of u.items ?? []) {
+      const b = await one<{ file: string; root: string | null; source_id: string | null; pruned: boolean }>(
+        'SELECT file, root, source_id, pruned_at IS NOT NULL AS pruned FROM lib_books WHERE id = $1', [it.bookId]);
+      if (!b || b.pruned) { left.push({ bookId: it.bookId, why: 'gone' }); continue; }
+      if (b.source_id !== u.source) { left.push({ bookId: it.bookId, why: 'moved' }); continue; }
+      const v = await one<{ file: string; root: string | null; pages: number | null; scanlator: string | null }>(
+        'SELECT file, root, pages, scanlator FROM lib_book_versions WHERE book_id = $1 AND source_id = $2', [it.bookId, IMPORTED_KEY]);
+      if (!v) { left.push({ bookId: it.bookId, why: 'file_gone' }); continue; }
+      const root = resolve(b.root || DL_ROOT), vroot = resolve(v.root || DL_ROOT);
+      const abs = resolve(root, b.file), vabs = resolve(vroot, v.file);
+      if (!abs.startsWith(root + '/') || !vabs.startsWith(vroot + '/')) { left.push({ bookId: it.bookId, why: 'file_gone' }); continue; }
+      if (!(await stat(vabs).then((x) => x.isFile(), () => false))) { left.push({ bookId: it.bookId, why: 'file_gone' }); continue; }
+      // The main's copy is kept as a version (a hard link), then the imported file takes its place.
+      await keepCurrent(it.bookId, abs);
+      try { await rename(vabs, abs); } catch { left.push({ bookId: it.bookId, why: 'file_gone' }); continue; }
+      // mtime 0: the next scan of the folder (below) reads the file again -- its pages, size and fingerprint.
+      await q(
+        `UPDATE lib_books SET source_id = NULL, scanlator = $2, source_chapter_id = $3, missing_pages = $4::int[], lang = $5,
+                chapter_name = COALESCE($6, chapter_name), chapter_name_source = $7, pages = $8, mtime = 0, page_dims = NULL, page_dims_version = NULL
+          WHERE id = $1`,
+        [it.bookId, it.scanlator, it.source_chapter_id, it.missing_pages, it.lang, it.chapter_name, it.chapter_name_source,
+          Number(v.pages ?? it.pages) || it.pages || 0]);
+      await q('DELETE FROM lib_book_versions WHERE book_id = $1 AND source_id = $2', [it.bookId, IMPORTED_KEY]);
+      back++;
+    }
+  } finally {
+    releaseDownloadJobClaim(claim);
+  }
+  if (back) {
+    const { persistScan } = await import('./library.js');
+    void persistScan(s.folder).catch(() => {});
+  }
+  if (!back && left.length) return { why: left[0].why, detail: { left } };
+  return { ok: true, detail: { restored: back, ...(left.length ? { left } : {}) } };
+}

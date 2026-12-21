@@ -1010,6 +1010,9 @@ const WORDS: Record<string, (p: P) => string | null> = {
     ? tr('Deleted “{title}” from the library (1 downloaded chapter)', { title: titled(p, 'title') })
     : tr('Deleted “{title}” from the library ({n} downloaded chapters)', { n: num(p, 'n'), title: titled(p, 'title') })),
   'journal.ignoreVersion': (p) => tr('Ignored this version of chapter {number} of “{title}”', { number: num(p, 'number'), title: titled(p, 'title') }),
+  'journal.endorse': (p) => (num(p, 'n') === 1
+    ? tr('Put {to}’s copy on 1 imported chapter of “{title}”', { to: str(p, 'to'), title: titled(p, 'title') })
+    : tr('Put {to}’s copy on {n} imported chapters of “{title}”', { n: num(p, 'n'), to: str(p, 'to'), title: titled(p, 'title') })),
   'journal.keepOnce': (p) => (num(p, 'n') === 1
     ? tr('Kept one of each of 1 chapter saved twice in “{title}”', { title: titled(p, 'title') })
     : tr('Kept one of each of {n} chapters saved twice in “{title}”', { n: num(p, 'n'), title: titled(p, 'title') })),
