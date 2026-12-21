@@ -8,10 +8,9 @@ import { heldBySeries, mySource, setMySource, myBookPicks, setBookPick, COLORED_
 import { visibleBookFile } from '../lib/visibility';
 import { getSource } from '../lib/sources';
 import { keepVersion, refreshColoredListing } from '../lib/bookVersions';
-import { keepAllVersions, keepingNow } from '../lib/versionKeeper';
 import { logAudit } from '../lib/audit';
 import { followNotifyOn } from '../lib/follow';
-import { dropVersion, endorseChapter } from '../lib/endorse';
+import { dropVersion, endorseChapter, keepAllVersions, keepingNow } from '../lib/endorse';
 
 /**
  * Every source's copy of a chapter (lib/bookVersionsRead.ts). A member chooses which source they read a series from -- their

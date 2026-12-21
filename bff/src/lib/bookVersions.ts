@@ -7,7 +7,7 @@ import { getSource, withTimeout } from './sources';
 import { downloadChapter } from './downloader';
 import { seriesSourcesFor } from './seriesSources';
 import { numKey } from './postingOrder';
-import { versionsFolder, COLORED_KEY } from './bookVersionsRead';
+import { versionsFolder, COLORED_KEY, isEndorsedCopy } from './bookVersionsRead';
 export * from './bookVersionsRead';
 
 /** A pass's chapter listings, by source and the source's own series id: filled by the first chapter that needs one. */
@@ -42,7 +42,7 @@ async function keepVersionNow(seriesId: string, number: number, sourceId: string
   // The colored edition may be a title on a source the series already follows: it is fetched from that source's own id for it, and kept
   // under the reserved key, so it is never "the endorsed copy" and never collides with the source's own copy of the original.
   const colored = sourceId === COLORED_KEY;
-  if (!colored && book.source_id === sourceId) return 'is_endorsed';
+  if (!colored && isEndorsedCopy(book.source_id, sourceId)) return 'is_endorsed';
   if (await one('SELECT 1 FROM lib_book_versions WHERE book_id = $1 AND source_id = $2', [book.id, sourceId])) return 'already';
   const follow = colored ? undefined : (await seriesSourcesFor(seriesId)).find((x) => x.sourceId === sourceId);
   const fetchFrom = colored ? s.colored_ref_source : sourceId;

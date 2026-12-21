@@ -12,8 +12,7 @@ import { scheduleEdgeMarks, runEdgeMarks } from './lib/edgeMarks';
 import { bootDelay, stampRun, stamped } from './lib/jobClock';
 import { catchUp, CATCH_UP_MS } from './lib/notify/catchUp';
 import notifyPrefsRoutes from './routes/notifyPrefs';
-import { scheduleVersionKeeper } from './lib/versionKeeper';
-import { scheduleEndorser } from './lib/endorse';
+import { scheduleEndorser, scheduleVersionKeeper } from './lib/endorse';
 import { scheduleEndorseBackfill } from './lib/endorseBackfill';
 import Fastify from 'fastify';
 import { APP_ROUTER_OPTIONS } from './lib/httpLimits';
@@ -668,7 +667,7 @@ async function main() {
   // Fork: western comics (lib/comics) -- issue lists, feeds, wanted searches -- every 15 minutes once switched on.
   if (OWNED) scheduleComics(app.log);
   if (OWNED) scheduleRefile(app.log);
-  // Series that keep every source's copy of a chapter (lib/versionKeeper.ts): a pass every half hour. The first passes of
+  // Series that keep every source's copy of a chapter (lib/endorse.ts, the keep side): a pass every half hour. The first passes of
   // these two half-hourly jobs are spread out after boot too (they were at 10 and 12 minutes, beside everything else).
   if (OWNED) scheduleVersionKeeper(app.log, firstRunFloor(25 * 60 * 1000, 'scout'));
   if (OWNED) scheduleEndorser(app.log, firstRunFloor(40 * 60 * 1000, 'backups'));

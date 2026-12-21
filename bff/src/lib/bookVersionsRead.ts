@@ -34,6 +34,14 @@ export const VERSIONS_ROOT = '.versions';
 export const versionsFolder = (seriesFolder: string, sourceId: string): string =>
   posix.join(VERSIONS_ROOT, seriesFolder, sourceId.replace(/[^A-Za-z0-9._-]+/g, '_').slice(0, 80) || 'source');
 
+/**
+ * Whether a source's copy IS a chapter's file -- its endorsed copy -- by the source stamped on the lib_books row. The one test
+ * every path uses: the endorser (lib/endorse.ts) leaves a chapter whose file already is the copy it wants, and the keep side
+ * never keeps that copy a second time as a version (keepAllVersions, lib/bookVersions.ts keepVersion). An import (no stamp)
+ * is no source's copy.
+ */
+export const isEndorsedCopy = (fileSource: string | null | undefined, sourceId: string): boolean => fileSource === sourceId;
+
 /** The per-chapter pick that means "the endorsed file", even when the account reads the series from another source. */
 export const ENDORSED_KEY = '@endorsed';
 
