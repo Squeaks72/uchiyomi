@@ -177,7 +177,7 @@ async function buildIndex(): Promise<LibraryIndex> {
   };
   for (const s of series) {
     if (s.source_id && s.source_series_id) add(byPair, pairKey(s.source_id, s.source_series_id), held.get(s.id));
-    add(byName, nameKey(s.title), held.get(s.id));
+    add(byName, heldKey(s.title), held.get(s.id));
     // The same title with its `[creator]` group set aside, under every name the creator goes by: a source that lists
     // the bare title (and names the creator) then finds the series the CCDC06 import stored under the prefixed one.
     const bare = bareKey(s.title);
@@ -190,14 +190,14 @@ async function buildIndex(): Promise<LibraryIndex> {
   );
   for (const f of followers) {
     if (f.source_series_id) add(byPair, pairKey(f.source_id, f.source_series_id), held.get(f.series_id));
-    if (f.title) add(byName, nameKey(f.title), held.get(f.series_id));
+    if (f.title) add(byName, heldKey(f.title), held.get(f.series_id));
   }
   // The admin's display title, whatever its length: a person chose it.
   const shown = await q<{ series_id: string; title: string }>(
     `SELECT o.series_id, o.title FROM series_overrides o JOIN lib_series s ON s.id = o.series_id AND ${visibleToAll('s')}
       WHERE o.title IS NOT NULL AND btrim(o.title) <> ''`,
   );
-  for (const o of shown) add(byName, nameKey(o.title), held.get(o.series_id));
+  for (const o of shown) add(byName, heldKey(o.title), held.get(o.series_id));
   // Every other name (lib/altTitles.ts namesOfMany: the other names and the language editions' titles), when it is long
   // enough to say which work it is. Most other names are read out of a source's description, and the reading splits on
   // punctuation: run over the owner's library, "…Through All Realms - Makes Sense, Right?" left "Right?" as a name of its
@@ -205,8 +205,8 @@ async function buildIndex(): Promise<LibraryIndex> {
   // name: "a short other name holds nothing" in discoverIdentity.int.test.ts reads the anthology as held.
   for (const [id, names] of await namesOfMany(series.map((s) => s.id))) {
     for (const n of names) {
-      const k = nameKey(n);
-      if (k.length >= MIN_OTHER_NAME_KEY) add(byName, k, held.get(id));
+      const k = heldKey(n);
+      if (nameKey(n).length >= MIN_OTHER_NAME_KEY) add(byName, k, held.get(id));
     }
   }
   // Its AniList entry, when a person linked it or the title check confirmed the link (lib/matchCheck.ts) -- the rule
@@ -234,7 +234,7 @@ async function buildIndex(): Promise<LibraryIndex> {
 export function heldFor(idx: LibraryIndex, it: ItemRef): Held[] {
   const byPair = it.source && it.sourceId ? idx.byPair.get(pairKey(it.source, it.sourceId)) : undefined;
   if (byPair?.length) return byPair;
-  const k = nameKey(it.title);
+  const k = heldKey(it.title);
   if (!k) return [];
   const byName = idx.byName.get(k);
   if (byName?.length) return withoutConflictingPairs(idx, it, byName);
@@ -271,7 +271,7 @@ function withoutConflictingPairs(idx: LibraryIndex, it: ItemRef, candidates: Hel
 export function workOf(idx: LibraryIndex, it: ItemRef, held: Held[] = heldFor(idx, it)): string {
   if (held.length) return held[0].work;
   // Keep a conflicting source entry out of the owned work's card even when the names fold alike.
-  const names = idx.byName.get(nameKey(it.title)) ?? [];
+  const names = idx.byName.get(heldKey(it.title)) ?? [];
   if (withoutConflictingPairs(idx, it, names).length < names.length) return `s:${it.source}:${it.sourceId}`;
   const k = nameKey(it.title);
   if (!k) return `s:${it.source}:${it.sourceId}`;
@@ -287,6 +287,17 @@ export function workOf(idx: LibraryIndex, it: ItemRef, held: Held[] = heldFor(id
 
 /** A year in parentheses ending a title: "MAD (1952)", "Batman (2016)". */
 const TITLE_YEAR = /\((1[89]\d\d|20\d\d)\)\s*$/;
+
+/**
+ * The key a name is held under (LibraryIndex.byName): nameKey, with a title's own year kept (2026-12-21). The library holds
+ * DC's "MAD (1952)", and by the bare "mad" every site's manga MAD read as that series -- held, and folded into its card.
+ * "MAD (1952)" still finds "MAD (1952)" on any source; a bare "MAD" no longer finds it. Empty when the name folds to nothing.
+ */
+export function heldKey(t: string | null | undefined): string {
+  const k = nameKey(t);
+  const year = k ? TITLE_YEAR.exec(String(t ?? ''))?.[1] : undefined;
+  return year ? `${k}~${year}` : k;
+}
 
 /**
  * Which held series this viewer may be told about BY NAME (v0.69.1): the id, the languages and the `lib:` work key a

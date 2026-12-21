@@ -101,3 +101,14 @@ test('a title with its year is not the bare title\'s card: DC\'s "MAD (1952)" an
   assert.equal(workOf(idx, { source: 'sw:1', sourceId: '1', title: 'MAD (1952)' }), dc, 'the same run on two sources is one card');
   assert.equal(workOf(idx, { source: 'x', sourceId: '1', title: 'Mad (Webtoon)' }), manga, 'a parenthesis that is not a year still folds');
 });
+
+test('a held "MAD (1952)" is not the manga MAD: a bare name does not find a series by its year-ended title', async () => {
+  // 2026-12-21: the library holds DC's MAD (1952), and every site's manga MAD read as it -- held, and folded into its card.
+  // Reintroduce by keying byName with nameKey alone: the manga is held as the magazine.
+  const { heldFor, heldKey, noIndex } = await load();
+  const idx = noIndex();
+  idx.byName.set(heldKey('MAD (1952)'), [held('DC')]);
+  assert.deepEqual(heldFor(idx, { source: 'sw:59', sourceId: '73264', title: 'MAD' }), []);
+  assert.deepEqual(heldFor(idx, { source: 'comics', sourceId: 'metron:259', title: 'MAD (1952)' }).map((h) => h.id), ['DC']);
+  assert.equal(heldKey('Solo Leveling (Webtoon)'), heldKey('Solo Leveling'), 'only a year is kept');
+});
