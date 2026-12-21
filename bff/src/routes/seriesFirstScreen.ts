@@ -22,7 +22,6 @@ export const FIRST_SCREEN_PARTS: Record<string, (id: string) => string> = {
   series: (id) => `/api/series/${id}`,
   books: (id) => `/api/series/${id}/books?page=0&size=1000&sort=metadata.numberSort,asc`,
   listing: (id) => `/api/series/${id}/listing`,
-  versions: (id) => `/api/series/${id}/versions`,
   volumes: (id) => `/api/series/${id}/volumes`,
   subscription: (id) => `/api/series/${id}/subscription`,
   kept: (id) => `/api/series/${id}/kept`,
@@ -36,6 +35,10 @@ export const FIRST_SCREEN_PARTS: Record<string, (id: string) => string> = {
   sources: () => '/api/sources',
   translate: () => '/api/translate',
 };
+
+// Not the versions list (`/api/series/:id/versions`): the page asks for it only once the rows are there, and it is the biggest
+// answer of all (Gintama: 485 KB, 86 KB compressed with the rest). In the bundle it held the chapter rows back on a slow phone
+// (measured 925 -> 1801 ms to the first row at 150 ms / 1.5 MB/s), so it stays a request of its own, after the rows.
 
 /** The parts the chapter rows wait for: always waited for. */
 const CORE = new Set(['series', 'books', 'listing']);

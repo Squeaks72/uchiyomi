@@ -3124,7 +3124,7 @@ paths:
       summary: Everything a series page's first screen asks for, in one request.
       operationId: getApiSeriesIdFirstScreen
       description: >-
-        Asks the routes the series page opens with (series, chapters, listing, versions, volumes, subscription, kept,
+        Asks the routes the series page opens with (series, chapters, listing, volumes, subscription, kept,
         groups or scanlators, version blocks, comic run, starred chapters, comments, other titles, sources, translate) as
         the caller and answers `{answers: {<url>: {status, body?, ms}}, ms}`, keyed by each route's own URL. An answer is
         exactly what that route gives this account; `status: 0` means it was left out (slower than 1.2 s, or not JSON) and
@@ -3138,7 +3138,7 @@ paths:
         - name: parts
           in: query
           required: false
-          description: Comma-separated part names (series, books, listing, versions, volumes, subscription, kept, groups,
+          description: Comma-separated part names (series, books, listing, volumes, subscription, kept, groups,
             scanlators, versionBlocks, comicsRun, stars, comments, otherTitles, sources, translate). Absent = all.
           schema:
             type: string

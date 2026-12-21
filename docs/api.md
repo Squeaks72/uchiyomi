@@ -1372,7 +1372,7 @@ at the end) and `skipped` the entries passed over because the library does not h
 order or one you may not open. The reader offers it at the chapter's end.
 
 **A series page's first screen.** `GET /api/series/:id/first-screen?parts=series,books,…` asks the routes the series page
-opens with (the series, the first 1000 chapters, listing, versions, volumes, follow state, kept copies, groups or
+opens with (the series, the first 1000 chapters, listing, volumes, follow state, kept copies, groups or
 scanlators, version blocks, comic run, starred chapters, talk counts, other titles, source names, translation offer) in
 one request, as the caller, and answers `{answers: {<url>: {status, body?, ms}}, ms}` keyed by each route's own URL.
 Every answer is the one that route gives this account (an admin route answers `403` to anyone else); `status: 0` means

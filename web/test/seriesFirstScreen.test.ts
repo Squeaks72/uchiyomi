@@ -55,7 +55,7 @@ test('one bundle for the whole first screen, and the page\'s queries join it ins
   const qc = client();
   const srv = fakeServer();
   const asked = prefetchFirstScreen(qc, ID, ADMIN, srv.get);
-  assert.deepEqual(asked, ['series', 'books', 'listing', 'versions', 'volumes', 'subscription', 'kept', 'scanlators', 'versionBlocks', 'comicsRun', 'stars', 'comments', 'otherTitles', 'sources', 'translate']);
+  assert.deepEqual(asked, ['series', 'books', 'listing', 'volumes', 'subscription', 'kept', 'scanlators', 'versionBlocks', 'comicsRun', 'stars', 'comments', 'otherTitles', 'sources', 'translate']);
   // The page mounts now: its own queries, with their own queryFns.
   const own: string[] = [];
   const listing = observe(qc, ['series-listing', ID], async () => { own.push('listing'); return { from: 'page' }; });
@@ -174,7 +174,6 @@ test('the parts are the page\'s own queries: same keys, same URLs, same stale wi
     series: ['lib/seriesPrefetch.ts', /queryKey: \['series', id\], queryFn: \(\) => api<Series>\(`\/api\/series\/\$\{id\}`\)/],
     books: ['lib/seriesBooks.ts', /`\/api\/series\/\$\{seriesId\}\/books\?page=\$\{p\}&size=\$\{BATCH\}&sort=metadata\.numberSort,asc`/],
     listing: ['app/series/page.tsx', /queryKey: \['series-listing', id\],\s*queryFn: \(\) => api<Listing>\(`\/api\/series\/\$\{id\}\/listing`\)/],
-    versions: ['app/series/page.tsx', /queryKey: \['series-versions', id\],\s*queryFn: \(\) => api<Versions>\(`\/api\/series\/\$\{id\}\/versions`\)/],
     volumes: ['components/VolumeList.tsx', /queryKey: \['series-volumes', id\],\s*queryFn: \(\) => api<SeriesVolumes>\(`\/api\/series\/\$\{encodeURIComponent\(id\)\}\/volumes`\)/],
     subscription: ['components/Follow.tsx', /const key = \['subscription', seriesId\];[\s\S]*?`\/api\/series\/\$\{encodeURIComponent\(seriesId\)\}\/subscription`/],
     kept: ['components/KeptVersions.tsx', /queryKey: \['kept', id\], queryFn: \(\) => api<Kept>\(`\/api\/series\/\$\{encodeURIComponent\(id\)\}\/kept`\)/],
@@ -194,6 +193,8 @@ test('the parts are the page\'s own queries: same keys, same URLs, same stale wi
   const keyOf = (n: string) => JSON.stringify(PARTS.find((p) => p.name === n)!.key('s_1'));
   assert.equal(keyOf('comments'), JSON.stringify(['series-comments', 's_1']));
   assert.equal(keyOf('stars'), JSON.stringify(['chapterStars', 's_1']));
+  // The versions list stays out: it is asked once the rows are there, and in the bundle it held them back on a slow phone.
+  assert.ok(!PARTS.some((p) => p.name === 'versions'));
 });
 
 test('the series page makes the one call, ahead of its queries', () => {

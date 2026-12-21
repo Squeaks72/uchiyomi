@@ -44,12 +44,12 @@ interface Part {
 const DEFAULT_STALE = 30_000; // providers.tsx
 const enc = encodeURIComponent;
 
+// Not the versions list: the page asks for it after the rows, and it is the biggest answer (bff routes/seriesFirstScreen.ts).
 /** Every part, in the bff's order. Pinned against the bff table and the page's own keys in test/seriesFirstScreen.test.ts. */
 export const PARTS: Part[] = [
   { name: 'series', key: (id) => ['series', id], url: (id) => `/api/series/${id}`, staleMs: DEFAULT_STALE },
   { name: 'books', key: (id) => ['series-books', id], url: (id) => `/api/series/${id}/books?page=0&size=1000&sort=metadata.numberSort,asc`, staleMs: DEFAULT_STALE },
   { name: 'listing', key: (id) => ['series-listing', id], url: (id) => `/api/series/${id}/listing`, staleMs: DEFAULT_STALE },
-  { name: 'versions', key: (id) => ['series-versions', id], url: (id) => `/api/series/${id}/versions`, staleMs: 60_000 },
   { name: 'volumes', key: (id) => ['series-volumes', id], url: (id) => `/api/series/${enc(id)}/volumes`, staleMs: 5 * 60_000 },
   { name: 'subscription', key: (id) => ['subscription', id], url: (id) => `/api/series/${enc(id)}/subscription`, staleMs: 30_000 },
   { name: 'kept', key: (id) => ['kept', id], url: (id) => `/api/series/${enc(id)}/kept`, staleMs: 15_000 },
