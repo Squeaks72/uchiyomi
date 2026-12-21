@@ -103,7 +103,9 @@ test('up.sh starts the engine on a port no other instance of the rig uses, and w
   // up.sh's own lines, run by bash for every app port (the rig keys every port on PORT % 1000), with the E2E_*_PORT
   // overrides emptied: `${X:-default}` then takes the default, as it does when they are unset.
   const unset = { E2E_FAKE_A_PORT: '', E2E_FAKE_B_PORT: '', E2E_ENGINE_PORT: '' };
-  const rows = execFileSync('bash', ['-c', `for E2E_PORT in $(seq 18000 18999); do ${lines.join('; ')}; echo "$PORT $FAKE_A_PORT $FAKE_B_PORT $ENGINE_PORT"; done`],
+  // `sh`, not bash: these four lines are POSIX (`${X:-d}`, `$((..))`), and node:24-alpine -- the image the suite runs
+  // under -- has no bash, so asking for it failed the test with ENOENT before anything was checked.
+  const rows = execFileSync('sh', ['-c', `for E2E_PORT in $(seq 18000 18999); do ${lines.join('; ')}; echo "$PORT $FAKE_A_PORT $FAKE_B_PORT $ENGINE_PORT"; done`],
     { encoding: 'utf8', env: { ...process.env, ...unset } }).trim().split('\n').map((l) => l.split(' ').map(Number));
   assert.equal(rows.length, 1000);
   // walk43's webhook listener takes a port per instance too.

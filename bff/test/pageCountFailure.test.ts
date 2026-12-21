@@ -41,6 +41,14 @@ test('nothing else writes a page count of 0 with a stamp: the only writers read 
   const { readFileSync, readdirSync } = await import('node:fs');
   const dir = join(__dirname, '..', 'src/lib');
   const writers = readdirSync(dir).filter((f) => f.endsWith('.ts') && /pages_checked_at\s*=\s*now\(\)/.test(readFileSync(join(dir, f), 'utf8')));
-  assert.deepEqual(writers.sort(), ['healthFiles.ts', 'repair.ts'], 'a new writer of the stamp: it must count with countPagesOrNull and skip a null');
-  for (const f of writers) assert.match(readFileSync(join(dir, f), 'utf8'), /countPagesOrNull/, `${f} stamps without countPagesOrNull`);
+  assert.deepEqual(writers.sort(), ['healthFiles.ts', 'missingFile.ts', 'repair.ts'], 'a new writer of the stamp: it must count with countPagesOrNull and skip a null');
+  // missingFile.ts (2026-12-21, f8f948f4) stamps a file that is certainly GONE, without reading it: the case countPagesOrNull
+  // itself answers 0 for. It may only do that on fileMissing's definite true (ENOENT/ENOTDIR with the library root there),
+  // never on its null (cannot tell), which is the failed-read rule this file pins.
+  const missing = readFileSync(join(dir, 'missingFile.ts'), 'utf8');
+  assert.match(missing, /if \(m === true\) \{ await stampMissing\(bookId\)/, 'missingFile.ts stamps on something weaker than a definite gone file');
+  assert.match(missing, /return rootOk \? true : null;/, 'a missing file under an absent library root is no longer "cannot tell"');
+  for (const f of writers.filter((w) => w !== 'missingFile.ts')) {
+    assert.match(readFileSync(join(dir, f), 'utf8'), /countPagesOrNull/, `${f} stamps without countPagesOrNull`);
+  }
 });

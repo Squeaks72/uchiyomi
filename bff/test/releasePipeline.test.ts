@@ -98,6 +98,11 @@ test('optional title inference ships on both native architectures without model 
   assert.match(read('.gitignore'), /^\.env\.title-extractor$/m);
 });
 
+// GitHub runs a `run:` step with bash, so that is the shell used here when it is installed. node:24-alpine, the image the
+// suite runs under, has none (the test failed with "spawn bash ENOENT" before it checked anything); its busybox sh runs these
+// steps' bash-isms (`set -o pipefail`, `local`, `<<<`) the same way, so it stands in rather than the test being skipped.
+const stepShell = process.env.PATH?.split(':').some((d) => d && existsSync(join(d, 'bash'))) ? 'bash' : 'sh';
+
 test('latest promotion keeps optional worker tags separate from the public application tags', async () => {
   const release = parseYaml(read('.github/workflows/release.yml'));
   const directory = mkdtempSync(join(tmpdir(), 'title-release-'));
@@ -106,7 +111,7 @@ test('latest promotion keeps optional worker tags separate from the public appli
   writeFileSync(join(directory, 'docker'), `#!${process.execPath}\nconst fs=require('fs');const args=process.argv.slice(2);fs.appendFileSync(process.env.TITLE_RELEASE_CALLS,JSON.stringify(args)+'\\n');if(args[2]==='inspect')console.log('Digest: sha256:${'a'.repeat(64)}');\n`, { mode: 0o755 });
   try {
     for (const step of release.jobs.latest.steps.filter((item: any) => item.run)) {
-      await new Promise<void>((resolve, reject) => execFile('bash', ['-c', step.run], {
+      await new Promise<void>((resolve, reject) => execFile(stepShell, ['-c', step.run], {
         cwd: directory, timeout: 10_000,
         env: { ...process.env, PATH: directory + ':' + process.env.PATH, TITLE_RELEASE_CALLS: log,
           IMAGE_TAG_PREFIXES: release.env.IMAGE_TAG_PREFIXES, GITHUB_REF_NAME: 'v0.102.0' },

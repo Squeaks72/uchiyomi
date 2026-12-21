@@ -18,9 +18,11 @@ if (DSN) {
 }
 const skip = DSN ? false : 'set TEST_DATABASE_URL to run';
 
-// eslint-disable-next-line @typescript-eslint/no-var-requires
-const webpush = require('web-push');
-const realSend = webpush.sendNotification;
+// The dial-out is push.transport (upstream cad600dc): web-push 4 is ESM, so require('web-push') hands back a frozen
+// namespace and swapping its sendNotification no longer reached any send -- this file then saw no push at all. The text
+// travels in the body's recipientContent (db70cf3a), so `body` below is that inner payload's body.
+let push: typeof import('../src/lib/push') | undefined;
+let realSend: typeof import('../src/lib/push').transport.sendNotification;
 let sent: Array<{ endpoint: string; body: string }> = [];
 const KEYS = { p256dh: 'BOtgYHT5o5gH3bVJx0bY8Ul0O3YQe1lEw7xT7X5Ch6S8vT2H1x0l1Ywq4bU0pQ3j8y0ZbVQwvV2K9Jq4Y8p6Q0E', auth: 'c2VjcmV0LWF1dGgtMTIzNA' };
 
@@ -36,7 +38,11 @@ before(async () => {
   if (!DSN) return;
   ({ q } = (await import('../src/lib/db')) as any);
   await (await import('../src/lib/migrate')).migrate();
-  webpush.sendNotification = async (sub: { endpoint: string }, body: string) => { sent.push({ endpoint: sub.endpoint, body }); };
+  push = await import('../src/lib/push');
+  realSend = push.transport.sendNotification;
+  push.transport.sendNotification = async (sub: { endpoint: string }, body: string) => {
+    sent.push({ endpoint: sub.endpoint, body: JSON.parse(body).recipientContent?.body ?? '' });
+  };
   await q(`DELETE FROM users WHERE username LIKE 'vol-%'`);
   await q(`DELETE FROM lib_series WHERE id = $1`, [SID]);
   await q(`DELETE FROM series_volumes WHERE series_id = $1`, [SID]);
@@ -66,7 +72,7 @@ before(async () => {
 });
 
 after(async () => {
-  webpush.sendNotification = realSend;
+  if (push) push.transport.sendNotification = realSend;
   await new Promise<void>((r) => { hook?.server.closeAllConnections?.(); hook?.server.close(() => r()); });
   if (DSN) {
     await app?.close();
@@ -108,9 +114,8 @@ test('waiting for volumes: no chapter news, and one announcement when the last c
   assert.equal(wait.statusCode, 200);
   const { wantsNews } = await import('../src/lib/nextUp');
   assert.equal(await wantsNews(U.reader.id, SID, [6]), false, 'an account waiting for volumes was told about a chapter');
-  const push = await import('../src/lib/push');
   sent = [];
-  await push.notifyNewChapter(SID, 'Volume Title', 1, [6]);
+  await push!.notifyNewChapter(SID, 'Volume Title', 1, [6]);
   assert.equal(sent.length, 0);
 
   const { checkCompletions } = await import('../src/lib/volumes');
