@@ -1,7 +1,8 @@
 import { automaticLibraryFor, automaticMayUse, automaticFallback, isExplicitSeries, libraryAllowsAdult, adultLibraryFor, kindOfSeries } from '../lib/libraryKind';
 import { COMICS_SOURCE } from '../lib/comics/source';
 import { addComicRun, wantNumbers } from '../lib/comics';
-import { resultJudge, tameResults, withCheckedGenres, CHECK_FETCH, CHECK_BUDGET_MS } from '../lib/adultResults';
+import { resultJudge, tameResults, withCheckedGenres, adultGenreName, CHECK_FETCH, CHECK_BUDGET_MS } from '../lib/adultResults';
+import { tameChanges, tameFilters } from '../lib/sources/filterAdult';
 import { resolveAddScope, scopeForSeries, scopeSql, folderForScope, defaultPrivateFor, privateFolderOwner, reservedPrivateFolder, type AddScope } from '../lib/contentScope';
 // Search across sources and add a new series to the library (queues its download). Backed by the source
 // adapters + the downloader. The cover proxy lives under /img (cookie auth) so <img> tags can load it.
@@ -12,7 +13,7 @@ import { withoutHiddenDiscover } from '../lib/discoveryHub';
 import { actsAsAdmin, authenticate, userIdOf, roleOf } from '../lib/auth';
 import { getSource, listSources, isSwAdapterId, SW_PREFIX, swAdapterId, withTimeout } from '../lib/sources';
 import { MANGADEX_GROUP } from '../lib/sources/mangadex';
-import { supportsCreatorSearch, unnumberedOf, type SourceAdapter, type SourceSeries, type SourceChapter } from '../lib/sources/types';
+import { supportsCreatorSearch, unnumberedOf, type SourceAdapter, type SourceSeries, type SourceChapter, type SourceFilter } from '../lib/sources/types';
 import { isOwnFile } from '../lib/chapterFile';
 import { chapterFileRel, sanitize, type DownloadInput } from '../lib/downloader';
 import { downloadWithFallback } from '../lib/chapterFallback';
@@ -3916,16 +3917,19 @@ export default async function sourceRoutes(app: FastifyInstance) {
     return { content: await decorate(await ratedForViewer(req, results, src), src.id, vc(req)) };
   });
 
-  /**
-   * Browse what a source itself considers popular.
-   *
-   * Every guard the newest listing has applies identically -- the adult refusal by id, the 18+ hide, the
-   * disabled check, the cooldown short-circuit -- so this is deliberately the same handler shape rather
-   * than a clever shared one: the two differ only in which adapter method runs, and a wrapper that hid that
-   * would make the access checks harder to see rather than easier.
-   */
-  // A source's own search filters, for Discover's Tags panel. Cached a while: an extension's lists change with its releases.
-  const filterCache = new Map<string, { at: number; filters: unknown[] }>();
+  // A source's own search filters, for Discover -> a source's filters (web app/discover/source). Cached a while: an extension's lists
+  // change with its releases.
+  const filterCache = new Map<string, { at: number; filters: SourceFilter[] }>();
+  /** Whether this viewer's source filters are shaped by the 18+ rule (lib/sources/filterAdult.ts): as ratedForViewer judges results. */
+  const tamesFilters = (req: FastifyRequest) => cappedBelowAdult(req) || vc(req).hideAdultLibraries;
+  const adultName = async () => { const lists = await adultFilter().catch(() => ({ genres: [] as string[], sources: [] as string[] })); return (name: string) => adultGenreName(name, lists); };
+  const filtersOfSource = async (src: SourceAdapter): Promise<SourceFilter[]> => {
+    const hit = filterCache.get(src.id);
+    if (hit && Date.now() - hit.at < 10 * 60_000) return hit.filters;
+    const filters = await src.filters!();
+    filterCache.set(src.id, { at: Date.now(), filters });
+    return filters;
+  };
   const filterSource = (req: FastifyRequest, reply: FastifyReply, id: unknown) => {
     const src = typeof id === 'string' ? getSource(id) : null;
     if (!src || typeof src.filters !== 'function' || typeof src.filteredSearch !== 'function') { reply.code(404).send({ error: 'not_found', message: 'That source has no filters of its own.' }); return null; }
@@ -3937,12 +3941,9 @@ export default async function sourceRoutes(app: FastifyInstance) {
   app.get('/api/sources/filters', async (req, reply) => {
     const src = filterSource(req, reply, (req.query as { source?: string }).source);
     if (!src) return reply;
-    const hit = filterCache.get(src.id);
-    if (hit && Date.now() - hit.at < 10 * 60_000) return { filters: hit.filters };
     try {
-      const filters = await src.filters!();
-      filterCache.set(src.id, { at: Date.now(), filters });
-      return { filters };
+      const filters = await filtersOfSource(src);
+      return { filters: tamesFilters(req) ? tameFilters(filters, await adultName()) : filters };
     } catch (e) {
       return reply.code(502).send({ error: 'source_error', message: `${src.name} could not say what it can filter by: ${(e as Error).message}`.slice(0, 300) });
     }
@@ -3964,13 +3965,30 @@ export default async function sourceRoutes(app: FastifyInstance) {
     if (!src) return reply;
     if (await isDisabled(src.id).catch(() => false)) return { content: [] };
     try {
-      const results = await src.filteredSearch!(b.data.q ?? '', b.data.changes, b.data.page ?? 1);
-      return { content: await decorate(await ratedForViewer(req, results, src), src.id, vc(req)) };
+      // With Show 18+ off, a change that would ask for an 18+ tag is not sent (the screen never offers one, lib/sources/filterAdult.ts).
+      const changes = tamesFilters(req) ? tameChanges(await filtersOfSource(src), b.data.changes, await adultName()) : b.data.changes;
+      const raw = await src.filteredSearch!(b.data.q ?? '', changes, b.data.page ?? 1);
+      const seen = new Set<string>();
+      const unique = raw.filter((r) => !!r.sourceId && !seen.has(r.sourceId) && (seen.add(r.sourceId), true));
+      // Judged like a search (it is one, with filters): a flagged source's results may have their genres looked up, and the count
+      // Show 18+ kept back is said, so a page of hidden results does not read as the source having nothing (2026-12-21).
+      const shown = await ratedForViewer(req, unique, src, { fetch: CHECK_FETCH });
+      const hidden = hiddenBySwitch(req, unique.length, shown.length);
+      // `more`: whether the source answered anything on this page, so the screen pages on past a page the 18+ filter emptied.
+      return { content: await decorate(shown, src.id, vc(req)), more: unique.length > 0, ...(hidden ? { hidden } : {}) };
     } catch (e) {
       return reply.code(502).send({ error: 'source_error', message: `${src.name} could not answer that: ${(e as Error).message}`.slice(0, 300) });
     }
   });
 
+  /**
+   * Browse what a source itself considers popular.
+   *
+   * Every guard the newest listing has applies identically -- the adult refusal by id, the 18+ hide, the
+   * disabled check, the cooldown short-circuit -- so this is deliberately the same handler shape rather
+   * than a clever shared one: the two differ only in which adapter method runs, and a wrapper that hid that
+   * would make the access checks harder to see rather than easier.
+   */
   app.get('/api/sources/popular', async (req, reply) => {
     const { source, page } = req.query as { source?: string; page?: string };
     const src = source ? getSource(source) : null;

@@ -18896,6 +18896,11 @@ paths:
       tags:
         - sources
       summary: "Browse a source by its filters; `q` may be empty, `changes` are the filters moved from their defaults."
+      description: >-
+        Results are judged like a search's with Show 18+ off. The answer carries `more` (whether the source answered anything
+        on this page, so a page the 18+ filter emptied still pages on) and `hidden` (how many results Show 18+ being off kept
+        back; absent when none). With Show 18+ off, GET /api/sources/filters leaves 18+ tags and options out (a select lists
+        them in `skip`), and a change that would ask for one is not sent to the source.
       operationId: postApiSourcesBrowse
       security:
         - bearer: []

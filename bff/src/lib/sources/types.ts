@@ -128,7 +128,8 @@ export type SourceFilter =
   | { kind: 'checkbox'; pos: number; name: string; value: boolean }
   | { kind: 'tri'; pos: number; name: string; value: 'IGNORE' | 'INCLUDE' | 'EXCLUDE' }
   | { kind: 'text'; pos: number; name: string; value: string }
-  | { kind: 'select'; pos: number; name: string; values: string[]; value: number }
+  // `skip` (2026-12-21): option indexes not offered to this viewer (lib/sources/filterAdult.ts); the others keep their index.
+  | { kind: 'select'; pos: number; name: string; values: string[]; value: number; skip?: number[] }
   | { kind: 'sort'; pos: number; name: string; values: string[]; value: { index: number; ascending: boolean } }
   | { kind: 'group'; pos: number; name: string; filters: SourceFilter[] };
 

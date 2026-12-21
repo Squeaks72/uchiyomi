@@ -19,6 +19,7 @@ import { isDesktop } from '@/lib/desktop';
 import { pollAfter, type Recommendations } from '@/lib/recommendations';
 import { mergePicks, type Pick, type ReadPick } from '@/lib/forYou';
 import { SourcePicker, SourceLatest, Src, SrcState } from '@/components/SourcePicker';
+import { SourceFiltersLink } from '@/components/SourceFilters';
 import { aloneEmpty, answeredPage, budgetForMode, wallHasMore, WALL_MAX_PAGES, creatorSearchBudget, supportsCreatorSearch, discoverSources, WALL_IN_FLIGHT, type ListMode, type SrcExtension, type StackSource } from '@/lib/sourceGroups';
 import { normTitle } from '@/lib/normTitle';
 import { applyWorks, foldByWork, followWorks, mergeGroups, unknownWorks, workKey, type WallProvider } from '@/lib/wall';
@@ -742,7 +743,7 @@ function DiscoverInner() {
           setListMode(m); setSelected(selected && budgetForMode(sources, m, Infinity).some((s) => s.id === selected) ? selected : null);
           setPage(1);
         }}
-      />
+      >{/* fork: a source browsed by its own filters (components/SourceFilters.tsx) */}<SourceFiltersLink selected={selected} /></SourcePicker>
 
       {/* One mounted child per source asked -- every one in the pool -- and `enabled` only while the gate lets it
           (four at a time). Renders nothing; owns one request.

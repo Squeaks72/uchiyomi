@@ -21,6 +21,14 @@ import type { SourceAdapter } from './sources/types';
 
 /** Genres that mean 18+ whatever the admin's own list holds. */
 const EXPLICIT_GENRES = new Set(['hentai', 'smut', 'pornographic', 'porn', 'erotica', 'adult', '18+', 'r-18', 'r18', 'nsfw', 'doujinshi (18+)']);
+/**
+ * Whether a genre or tag NAME means 18+: on the built-in explicit list or the admin's 18+ genres (2026-12-21). What a source's own
+ * filter list offers with Show 18+ off reads this (lib/sources/filterAdult.ts), so its "Hentai" tag is not a control to tap.
+ */
+export function adultGenreName(name: string, lists: Pick<AdultLists, 'genres'>): boolean {
+  const g = name.trim().toLowerCase();
+  return !!g && (EXPLICIT_GENRES.has(g) || lists.genres.some((x) => x.trim().toLowerCase() === g));
+}
 /** Words in a title that mean 18+ (shared with library filing, lib/libraryKind.ts). */
 const EXPLICIT_WORDS = EXPLICIT_TITLE_WORDS;
 
