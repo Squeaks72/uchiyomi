@@ -230,6 +230,9 @@ const IRREGULAR_PAIRS: Record<string, string> = {
   'The series that uses it has no other working source, so it stops getting new chapters until you turn this one back on:':
     'None of the {n} series that use it has another working source, so they all stop getting new chapters until you turn it back on:',
   'The other one also follows another source, so it’ll keep updating.': 'The other {m} also follow another source, so they’ll keep updating.',
+  // The offline presets omit the number when the reader selects a single chapter.
+  'Next chapter': 'Next {n} chapters',
+  'First chapter': 'First {n} chapters',
   '1 is not listed yet and comes with the next check.': '{m} are not listed yet and come with the next check.',
   // v0.79.0, Find missing's chapters left to Finish downloads on their own: the verb and two pronouns agree.
   '1 will download on its own when its site is ready.': '{m} will download on their own when their site is ready.',

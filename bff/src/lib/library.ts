@@ -7,7 +7,7 @@ import sharp from 'sharp';
 import { q, one, tx } from './db';
 import { privateScopeForFolder } from './contentScope';
 import { newSeriesId, newBookId } from './ids';
-import { env } from '../env';
+import { env, logLevel } from '../env';
 import { localArtFilename, refreshLocalSeriesArt } from './localSeriesArt';
 import { fingerprintChapter } from './fingerprint';
 import { findRematch, applyRematch, logRematch, MIN_BOOKS } from './rematch';
@@ -232,14 +232,18 @@ export async function listChapters(folderAbs: string, opts: {
       if ((await epubPages(join(folderAbs, e.name))).length) out.push(e.name);
     }
     else if (e.kind === 'dir' && !SKIP_DIR.test(e.name)) {
-      if (e.name.toLowerCase() === 'artwork') {
-        const names = await fsx.readdirNames(join(folderAbs, e.name)).catch(() => [] as string[]);
-        if (names.length && names.every(n => n.startsWith('.') || localArtFilename(n))) continue;
-      }
+      if (await isArtworkDir(folderAbs, e.name, fsx)) continue;
       if (await isImageChapterDir(join(folderAbs, e.name), fsx)) out.push(e.name);
     }
   }
   return out.sort(naturalCmp);
+}
+
+/** A series' own `artwork/` folder (cover and banner only, lib/localSeriesArt.ts): neither a chapter nor a series. */
+async function isArtworkDir(folderAbs: string, name: string, fsx: WalkFs): Promise<boolean> {
+  if (name.toLowerCase() !== 'artwork') return false;
+  const names = await fsx.readdirNames(join(folderAbs, name)).catch(() => [] as string[]);
+  return names.length > 0 && names.every(n => n.startsWith('.') || localArtFilename(n));
 }
 
 // ---- RAR (.cbr) via node-unrar-js (wasm; reads a whole archive from memory) ----
@@ -502,6 +506,23 @@ const MAX_DIRS = Number(process.env.LIBRARY_MAX_DIRS) || 500_000;
 // "@eaDir" chapter. Recursing would promote that from one bad chapter to one bad series.
 export const SKIP_DIR = /^(?:\.|@eaDir$|#recycle$|lost\+found$|__MACOSX$|\$RECYCLE\.BIN$|System Volume Information$)/i;
 
+/**
+ * LOG_LEVEL=debug (#510): `[scan]` lines saying which subfolders of a series were read as part of it and which became
+ * series of their own. @XargonWan's library scanned to one series out of ~2,000 files and the log, at debug, said
+ * nothing about why. Mutable for the tests.
+ */
+export const scanLog = { on: logLevel === 'debug' || logLevel === 'trace' };
+
+/**
+ * A folder that holds page images and no chapter file of its own, so that its only "chapters" are image
+ * subfolders: a chapter with an `extras/` folder inside it, not a series (findSeriesDirs subSeries, rule 4).
+ * Asked only of a folder directly inside a series.
+ */
+function isPageFolder(listing: Listing, chapters: string[]): boolean {
+  const files = new Set(listing.entries.filter((e) => e.kind === 'file').map((e) => e.name));
+  return chapters.every((c) => !files.has(c)) && listing.entries.some((e) => e.kind === 'file' && IMG.test(e.name));
+}
+
 export interface FoundSeries {
   /** posix, relative to the root, no leading or trailing slash */
   folderRel: string;
@@ -602,6 +623,11 @@ export interface WalkResult {
  * A directory already claimed as a chapter is never descended into: an "extras" folder nested inside a
  * loose-image chapter would otherwise become a series and count those pages twice.
  *
+ * A series' OTHER subfolders are walked like any folder (#510), so a folder can be a series AND hold
+ * series of its own: `comics/Uncommon Stories.pdf` beside `comics/Marvel/Spider-Man/001.cbz` is the series
+ * `comics` plus the series `comics/Marvel/Spider-Man`. Which subfolder is part of its parent and which is a
+ * series of its own is subSeries' to say.
+ *
  * Nothing is left out silently any more (#109): a folder that cannot be read, entries that cannot be checked,
  * a loop, and the depth and folder caps all come back in `issues`, which the scan report and Admin → Health →
  * Library scan carry. `fsx` and `platform` are parameters for the test.
@@ -618,7 +644,9 @@ export async function findSeriesDirs(
   let tooDeep = 0;
   let capped = false;
 
-  const walk = async (abs: string, rel: string, depth: number, chain: Array<{ key: string; rel: string; names: string }>): Promise<void> => {
+  // `inSeries`: the series (or page folder of one, see below) this folder sits directly in, or null. Only a direct
+  // child of a series can be a part of it; a plain container in between resets it.
+  const walk = async (abs: string, rel: string, depth: number, chain: Array<{ key: string; rel: string; names: string }>, inSeries: string | null = null): Promise<void> => {
     if (depth > MAX_DEPTH) { tooDeep++; return; }
     if (visited >= MAX_DIRS) { capped = true; return; }
     visited++;
@@ -677,8 +705,9 @@ export async function findSeriesDirs(
     }
 
     const chapters = await listChapters(abs, { fsx, listing });
-    // Chapters win: this directory is a series, and we do not descend. Its chapter subfolders are
-    // chapters, not series.
+    const below = [...chain, { key, rel, names: names() }];
+    // Chapters win: this directory is a series. Its chapter subfolders are chapters, not series, and are never
+    // descended into.
     //
     // ⚠️ `&& rel`: the ROOT is never a series, so the root having chapters must not END the walk. It used
     // to -- `if (rel) push; return;` pushed nothing at the root and returned without descending, so any
@@ -686,15 +715,84 @@ export async function findSeriesDirs(
     // chapter-ish in the first place; this is the second lock on the same door, and it is the one-line fix
     // @ThomasRunting proposed in #34.
     if (chapters.length && rel) {
+      if (inSeries !== null && isPageFolder(listing, chapters)) {
+        // Part of the series it sits in, not a series of its own: see subSeries. Today's reading, kept --
+        // but what is BELOW it is still looked at, as below any folder that is not a series.
+        if (scanLog.on) console.log(`[scan] "${rel}" is read as part of the series "${inSeries}" (it holds pages and no chapter files of its own), not as a series`);
+        for (const e of listing.entries) {
+          if (e.kind !== 'dir' || SKIP_DIR.test(e.name) || chapters.includes(e.name)) continue;
+          await walk(join(abs, e.name), `${rel}/${e.name}`, depth + 1, below, inSeries);
+        }
+        return;
+      }
       found.push({ folderRel: rel, folderAbs: abs, source: rel.split('/').slice(-2, -1)[0] || 'Library', chapters });
+      if (inSeries !== null && scanLog.on) console.log(`[scan] "${rel}" is a series of its own inside the series "${inSeries}"`);
+      await subSeries(abs, rel, depth, below, listing, chapters);
       return;
     }
 
-    const below = [...chain, { key, rel, names: names() }];
     for (const e of listing.entries) {
       if (e.kind !== 'dir' || SKIP_DIR.test(e.name)) continue;
       await walk(join(abs, e.name), rel ? `${rel}/${e.name}` : e.name, depth + 1, below);
     }
+  };
+
+  /**
+   * The subfolders of the series at `rel` that may be series of their own (#510), walked.
+   *
+   * ⚠️ THE RULE: WHICH SUBFOLDER IS PART OF THE SERIES, AND WHICH IS ANOTHER SERIES. Up to v0.111.0 the walk stopped
+   * at a series folder, and whatever its subfolders held that was not one of its chapters was never looked at: one
+   * stray `Uncommon Stories.pdf` at the top of @XargonWan's `comics` made `comics` a series of one chapter and hid
+   * the ~2,000 issues in `Publisher/Series/` below it, with nothing in the log. Nothing a series folder's
+   * subfolders held was ever FOLDED into the series, though -- it was dropped. What the old walk did make part of
+   * the series, and still does, exactly as before:
+   *   1. a folder of loose images: one of its chapters (listChapters). Never descended into, as before, or an
+   *      `extras/` inside a chapter would count its pages twice;
+   *   2. its `artwork/` folder of cover and banner: its art (isArtworkDir);
+   *   3. hidden and NAS junk folders (SKIP_DIR): nothing;
+   *   4. a folder that holds page images and no chapter FILE of its own, whose only "chapters" would be image
+   *      subfolders -- `Ch 1/` with its pages AND an `extras/` folder (which stops it reading as a loose-image
+   *      chapter, isImageChapterDir), a bonus-art folder of the same shape (isPageFolder). Read as a series it
+   *      would be a series named "Ch 1" whose one chapter is "extras". No rule tells it from a loose-image series
+   *      that keeps a cover.jpg, so it stays what it was: part of this series, never a series. What is below it is
+   *      still walked.
+   * Every other subfolder is walked exactly as a folder outside any series is: one that directly holds chapters is
+   * a series of its own (`Marvel/The Amazing Spider-Man/`, an `Annuals/` or `Extras/` of archives), one that holds
+   * none is a container whose children are walked. The parent keeps its own chapters as they were.
+   *
+   * ⚠️ Why this is safe for what is already indexed: the parent's row, id, folder, title and chapter list come from
+   * its own listing, which nothing here touches, and a folder that was walked before is walked the same way. Only
+   * folders that were never looked at can become series, under paths no row has (`folder` is the row's key), so
+   * nothing is renamed, merged, moved or renumbered. Their only meeting point with existing rows is the one every
+   * new folder has: the downloads overlay, when DL_ROOT holds the same relative folder (persistScan merges those on
+   * purpose), and the rematch of a series whose own folder is gone from disk.
+   *
+   * ⚠️ A series at LIBRARY_MAX_DEPTH: its subfolders are not walked and not counted as "too deep". They never were,
+   * and counting them would put a new depth warning on Health for installs where nothing changed.
+   *
+   * Reintroduce by returning before the loop: "a loose file at the top of a library no longer hides the series
+   * below it" in scanMixedFolders.int.test.ts finds only `comics`.
+   */
+  const subSeries = async (
+    abs: string, rel: string, depth: number, below: Array<{ key: string; rel: string; names: string }>,
+    listing: Listing, chapters: string[],
+  ): Promise<void> => {
+    const folded: string[] = [];
+    const walked: string[] = [];
+    for (const e of listing.entries) {
+      if (e.kind !== 'dir' || SKIP_DIR.test(e.name)) continue;
+      if (chapters.includes(e.name) || await isArtworkDir(abs, e.name, fsx)) { folded.push(e.name); continue; }
+      walked.push(e.name);
+    }
+    if (folded.length && scanLog.on) {
+      console.log(`[scan] "${rel}": ${folded.length} subfolder${folded.length === 1 ? '' : 's'} read as part of the series (${folded.slice(0, 3).map((n) => `"${n}"`).join(', ')}${folded.length > 3 ? ', …' : ''})`);
+    }
+    if (!walked.length) return;
+    if (depth >= MAX_DEPTH) {
+      if (scanLog.on) console.log(`[scan] "${rel}": ${walked.length} subfolder${walked.length === 1 ? '' : 's'} not looked into (LIBRARY_MAX_DEPTH=${MAX_DEPTH})`);
+      return;
+    }
+    for (const name of walked) await walk(join(abs, name), `${rel}/${name}`, depth + 1, below, rel);
   };
 
   await walk(root, '', 0, []);
@@ -840,6 +938,9 @@ export interface ScanReport {
 /** Walk findings that leave nothing out: a loop refused is the guard working, and the depth cap is a setting. */
 export const QUIET_WALK: ReadonlySet<WalkReason> = new Set<WalkReason>(['loop', 'depth']);
 /** How many skipped folders, and walk findings, a report names. The totals are always counted. */
+/** Chapter rows a scan writes in one INSERT: 11 parameters each, under Postgres's 65,535 (#509). */
+const BOOK_INSERT_ROWS = 2000;
+
 const SKIPS_KEPT = 50;
 let lastScan: ScanReport | null = null;
 /**
@@ -1374,18 +1475,15 @@ async function scanOnce(): Promise<ScanResult> {
             'SELECT file, name_rule FROM lib_books WHERE root = $1 AND file = ANY($2)',
             [root, files.map((f) => `${folderRel}/${f}`)],
           )).map((r) => [r.file, Number(r.name_rule)]));
-          const params: any[] = [];
-          const tuples: string[] = [];
+          const rows: any[][] = [];
           for (const f of files) {
             const rel = `${folderRel}/${f}`;
             const st = f === files[0] && firstStat !== undefined ? firstStat : await stat(join(folderAbs, f)).catch(() => null);
             const rule = rules.get(rel) ?? NAME_RULE;
             // A range (`Batman 01-07`) is one file and seven chapters: its end rides in number_end, and rule 1 knows none.
             const read = numberByRule(f, rule);
-            const b = params.length;
-            tuples.push(`($${b + 1},$${b + 2},$${b + 3},$${b + 4},$${b + 5},$${b + 6},$${b + 7},$${b + 8},$${b + 9},$${b + 10},$${b + 11})`);
-            params.push(newBookId(), id, srcName, rel, read.number, f.replace(/\.(cbz|cbr|zip|rar|pdf|epub)$/i, ''),
-              st ? Math.floor(st.mtimeMs) : 0, root, rule, read.end, firstSeen);
+            rows.push([newBookId(), id, srcName, rel, read.number, f.replace(/\.(cbz|cbr|zip|rar|pdf|epub)$/i, ''),
+              st ? Math.floor(st.mtimeMs) : 0, root, rule, read.end, firstSeen]);
             nBooks++;
           }
           // Conflict on (root, file) for the same reason: an existing book keeps its id, and the same
@@ -1421,22 +1519,31 @@ async function scanOnce(): Promise<ScanResult> {
           // Fetch again that landed, a copy replaced by hand -- is counted again the next night, and leaves the card now.
           // Only rows still at 0 pages are ever counted (lib/repair.ts stepCount), so clearing it on any other row changes
           // nothing. Reintroduce by dropping the CASE: "a file whose mtime moved is counted again" in scan.int.test.ts.
-          const [up] = await qq<{ unprinted: number }>(
-            `WITH up AS (
-               INSERT INTO lib_books (id, series_id, source, file, number, title, mtime, root, name_rule, number_end, created_at) VALUES ${tuples.join(',')}
-               ON CONFLICT (root, file) DO UPDATE SET series_id=EXCLUDED.series_id, number=EXCLUDED.number, number_end=EXCLUDED.number_end,
-                 title=EXCLUDED.title, mtime=EXCLUDED.mtime, updated_at=now(), pruned_at=NULL,
-                 short_confirmed_at = CASE WHEN lib_books.mtime <> EXCLUDED.mtime THEN NULL ELSE lib_books.short_confirmed_at END,
-                 fingerprint = CASE WHEN lib_books.mtime <> EXCLUDED.mtime THEN NULL ELSE lib_books.fingerprint END,
-                 fp_kind = CASE WHEN lib_books.mtime <> EXCLUDED.mtime THEN NULL ELSE lib_books.fp_kind END,
-                 fp_at = CASE WHEN lib_books.mtime <> EXCLUDED.mtime THEN NULL ELSE lib_books.fp_at END,
-                 size = CASE WHEN lib_books.mtime <> EXCLUDED.mtime THEN NULL ELSE lib_books.size END,
-                 pages_checked_at = CASE WHEN lib_books.mtime <> EXCLUDED.mtime THEN NULL ELSE lib_books.pages_checked_at END
-               RETURNING fp_at)
-             SELECT count(*) FILTER (WHERE fp_at IS NULL)::int AS unprinted FROM up`,
-            params,
-          );
-          unprinted += up?.unprinted ?? 0;
+          // ⚠️ In batches (#509): Postgres takes at most 65,535 parameters in one statement, and 11 a chapter put a folder of
+          // 5,958 chapters past it -- the whole folder was skipped on every scan. 2,000 rows is 22,000 parameters. Same
+          // transaction, so a folder is still all or nothing. Reintroduce by sending every row in one statement:
+          // "persistScan: a folder of 6,000 chapters is indexed" in scan.int.test.ts finds the folder skipped.
+          for (let at = 0; at < rows.length; at += BOOK_INSERT_ROWS) {
+            const batch = rows.slice(at, at + BOOK_INSERT_ROWS);
+            const params = batch.flat();
+            const tuples = batch.map((_, r) => `(${Array.from({ length: 11 }, (_, c) => `$${r * 11 + c + 1}`).join(',')})`);
+            const [up] = await qq<{ unprinted: number }>(
+              `WITH up AS (
+                 INSERT INTO lib_books (id, series_id, source, file, number, title, mtime, root, name_rule, number_end, created_at) VALUES ${tuples.join(',')}
+                 ON CONFLICT (root, file) DO UPDATE SET series_id=EXCLUDED.series_id, number=EXCLUDED.number, number_end=EXCLUDED.number_end,
+                   title=EXCLUDED.title, mtime=EXCLUDED.mtime, updated_at=now(), pruned_at=NULL,
+                   short_confirmed_at = CASE WHEN lib_books.mtime <> EXCLUDED.mtime THEN NULL ELSE lib_books.short_confirmed_at END,
+                   fingerprint = CASE WHEN lib_books.mtime <> EXCLUDED.mtime THEN NULL ELSE lib_books.fingerprint END,
+                   fp_kind = CASE WHEN lib_books.mtime <> EXCLUDED.mtime THEN NULL ELSE lib_books.fp_kind END,
+                   fp_at = CASE WHEN lib_books.mtime <> EXCLUDED.mtime THEN NULL ELSE lib_books.fp_at END,
+                   size = CASE WHEN lib_books.mtime <> EXCLUDED.mtime THEN NULL ELSE lib_books.size END,
+                   pages_checked_at = CASE WHEN lib_books.mtime <> EXCLUDED.mtime THEN NULL ELSE lib_books.pages_checked_at END
+                 RETURNING fp_at)
+               SELECT count(*) FILTER (WHERE fp_at IS NULL)::int AS unprinted FROM up`,
+              params,
+            );
+            unprinted += up?.unprinted ?? 0;
+          }
 
           // Set the cover AFTER the books exist. It used to be computed by hashing the first chapter's path,
           // which only worked while ids were a pure function of the path -- now it would dangle, and a

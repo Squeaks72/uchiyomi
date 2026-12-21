@@ -886,6 +886,8 @@ export interface HomePayload {
 
 export interface DownloadManifest {
   bookId: string;
+  numberSort?: number;
+  readProgress?: ReadProgress;
   seriesId: string;
   seriesTitle: string;
   title: string;

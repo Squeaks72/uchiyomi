@@ -1,5 +1,87 @@
 # Changelog
 
+## v0.114.0 — 2026-12-20
+
+**Choose which chapters to save offline, and follow their progress on the Offline page.**
+
+### Offline
+
+- **Choose chapters to save offline** (a series' More → Chapters) saves the next few chapters, from the beginning, every unread chapter, the whole series, or chapters you search and pick ([#536](https://github.com/AngeloSha/uchiyomi/pull/536), **nVitius**). Next and From the beginning remember their own counts. The Offline key on a series still saves everything this device lacks in one tap, as before.
+- While a save runs, the series' Offline key shows how far it got and opens the Offline page, which lists each save with its chapters, pages, size and speed, and can pause, resume, cancel or retry it. Cancel keeps the chapters already saved.
+- Saves wait in a per-account queue that survives a reload and works across tabs, alongside Smart Offline. Opened with no connection, the app keeps them queued and carries on once it is back online. Saves run while the web app is open.
+
+### Upgrading
+
+- Nothing to do: pull and restart.
+
+## v0.113.0 — 2026-12-19
+
+**ComicVine for comics, translate ahead from the series page, per-library 18+ rules, and series hidden inside mixed folders are found.**
+
+### Library
+
+- A folder that holds chapter files and also subfolders with their own chapters is now read bottom-up: each such subfolder is a series of its own, and the loose files still form the parent's series as before. One loose file at a library's root no longer hides the whole tree below it ([#510](https://github.com/AngeloSha/uchiyomi/issues/510)). Image folders, `artwork/` and skipped folders stay part of their series, and every series already indexed keeps its id, folder and chapters; a library laid out like this gains its missing series on the next scan. `LOG_LEVEL=debug` says which subfolders were read as part of a series and which became their own.
+- **ComicVine** as a library's metadata provider, beside AniList ([#508](https://github.com/AngeloSha/uchiyomi/issues/508)). Paste a free ComicVine API key under Admin → Settings → Series & chapters (or set `COMICVINE_API_KEY`), then edit a library and tick *Look up comic details on ComicVine automatically*. Series are matched to a ComicVine volume by name, and by year when the folder says `(2016)`; a match fills an empty cover and, with *Fill in missing details*, a description. Edit details can search ComicVine and link a volume by hand. Nothing is sent to ComicVine unless a key is set and a library chooses it; every existing library keeps its current choice.
+
+### Translated pages
+
+- **Translate ahead** ([#519](https://github.com/AngeloSha/uchiyomi/issues/519)): a chapter's ⋯ menu, Select, and *More → Translate next unread chapters* queue translations in the background, behind whatever is being read, with progress and Cancel above the chapter list. Nothing is translated unless asked.
+- *Also translate text outside speech bubbles* (reader settings, under Translate pages; per series, off by default) reads fainter and shorter text and translates titles, captions and contents pages, for artbooks and the odd short bubble that was skipped. The default detection is unchanged.
+
+### Translation groups
+
+- **Replace with preferred copies** (admins, Sources & translations → Translated by) replaces chapters that have no group with a copy from a group you rank on another source ([#530](https://github.com/AngeloSha/uchiyomi/issues/530)). It counts first and asks; it only touches a chapter whose own source names no group either, keeps every group-upgrade safety check (never a shorter copy), and does up to 50 chapters a press. The nightly group upgrade is unchanged.
+
+### 18+ filter
+
+- Whole libraries can be lit in Admin → 18+ filter: their series stay off shelves, search and Home while Show 18+ is off, without the access limit that rating a library 18+ adds ([#535](https://github.com/AngeloSha/uchiyomi/issues/535)).
+- A lit genre can be narrowed to chosen libraries, so a tag from an R18 library stops hiding the same tag elsewhere. A genre with no libraries picked counts everywhere, as before.
+
+### Performance
+
+- With *Reduce effects* on, the Library's covers skip their hover lift while the page scrolls, which brings Firefox back up to about 51 fps on a big library (34 before) ([#464](https://github.com/AngeloSha/uchiyomi/issues/464)). The default look is unchanged.
+
+### Upgrading
+
+- Nothing to do: pull and restart. The database gains two 18+ filter settings, the ComicVine settings and a table for ComicVine matches.
+
+## v0.112.0 — 2026-12-19
+
+**Pick groups while adding a series, manage saved chapters properly, sign in on iPhone with Password AutoFill, and big libraries scan whole again.**
+
+### Library
+
+- The Add to library dialog sets a series' preferred and blocked groups before the first download ([#532](https://github.com/AngeloSha/uchiyomi/pull/532), **alekc**, for [#531](https://github.com/AngeloSha/uchiyomi/issues/531)).
+- A folder of thousands of chapters is indexed again: a scan writes a folder's chapters in batches, where a series of about 6,000 chapters went past Postgres's parameter limit and was skipped on every scan ([#509](https://github.com/AngeloSha/uchiyomi/issues/509)).
+- A bracketed number in a file name (a year, a scan tag like `(1r0n)`, a version like `(v2)`) is no longer read as the chapter, so `Series v002 (2003) (Digital) (1r0n).cbz` is volume 2 ([#514](https://github.com/AngeloSha/uchiyomi/pull/514), **Baine**). As always, only files a scan meets for the first time are read by the new rule.
+
+### Offline
+
+- Saved chapters are easier to read and manage: chapters by series in reading order, a Continue shortcut, selecting several to delete, and an opt-in **Remove finished chapters** (off by default). Before removing a copy, the server is asked whether the chapter is still there, and a chapter open in another tab is never removed ([#529](https://github.com/AngeloSha/uchiyomi/pull/529), **nVitius**).
+
+### Sources
+
+- The source preview's chapter list shows when each chapter came out, when the source dates it ([#528](https://github.com/AngeloSha/uchiyomi/pull/528), **alekc**).
+- Admin → Sources → Languages has **Hide all**, so every language can be switched off in one step before switching on the ones you read ([#527](https://github.com/AngeloSha/uchiyomi/issues/527)).
+
+### Admin
+
+- The 18+ filter takes up to 500 genres. The 61st was refused with a bare "Could not save" ([#534](https://github.com/AngeloSha/uchiyomi/issues/534)).
+- `PRIVATE_LIBRARIES=off` turns private libraries off for the whole server: every private choice is hidden and new private copies are refused, while existing ones stay readable ([#517](https://github.com/AngeloSha/uchiyomi/pull/517), **Baine**).
+
+### iPhone and iPad
+
+- The app signs in on the selected server with Password AutoFill, through a one-time code tied to the app ([#518](https://github.com/AngeloSha/uchiyomi/pull/518), **nVitius**). On the web, the sign-in button no longer stays greyed out when a password manager fills the form.
+
+### Fixes
+
+- Behind a Cloudflare Tunnel the app no longer drops into offline mode: an empty POST with no Content-Type reaches the server ([#526](https://github.com/AngeloSha/uchiyomi/pull/526), **alekc**, for [#525](https://github.com/AngeloSha/uchiyomi/issues/525)).
+- Dependency updates for the server, the web app and the desktop app, including framer-motion 15 and puppeteer 26.
+
+### Upgrading
+
+- Nothing to do: pull and restart. The database gains one table for the iPhone sign-in codes.
+
 ## v0.111.1 — 2026-12-08
 
 **Keiyoushi extensions install again.** The extension engine now converts extensions built with R8, such as the Keiyoushi Runtime, into code Java accepts. Before, they failed at install with `java.lang.VerifyError`.

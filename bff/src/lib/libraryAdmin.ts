@@ -904,6 +904,8 @@ export const SERIES_KEYED_TABLES = [
   'comic_issues', 'comic_series',
   // 2026-12-16: the source versions of its chapters an admin ignored (lib/versionBlocks.ts). Cascades; named for the count.
   'chapter_version_blocks',
+  // #508: the ComicVine volume it was linked to (lib/comicvineDetails.ts). Cascades too; named for the same count.
+  'series_comicvine',
 ] as const;
 
 export interface ForgetRefusal {

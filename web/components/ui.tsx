@@ -1,5 +1,5 @@
 'use client';
-import { useState, ReactNode, useRef, useEffect, useCallback, type ButtonHTMLAttributes, type KeyboardEvent as ReactKeyboardEvent, type FocusEvent as ReactFocusEvent } from 'react';
+import { useState, ReactNode, useRef, useEffect, useCallback, type RefObject, type ButtonHTMLAttributes, type KeyboardEvent as ReactKeyboardEvent, type FocusEvent as ReactFocusEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { useReducedMotion } from 'framer-motion';
 import { backdropSources, genreBackdrop } from '@/lib/art';
@@ -83,6 +83,21 @@ export function OnBody({ children }: { children: ReactNode }) {
   return typeof document === 'undefined' ? null : createPortal(children, document.body);
 }
 
+/** Wrap Tab at the two edges of a dialog. Let the browser navigate between controls. */
+export function keepFocusIn(panel: HTMLElement, event: KeyboardEvent) {
+  const controls = [...panel.querySelectorAll<HTMLElement>('a[href], button, input, select, textarea, [tabindex]')];
+  // A chapter list can be long. Only measure candidates until we find each end.
+  const tabbable = (el: HTMLElement) => el.tabIndex >= 0 && !el.matches(':disabled') && el.getClientRects().length > 0;
+  const first = controls.find(tabbable);
+  const last = controls.findLast(tabbable);
+  if (!first || !last) return;
+  const at = document.activeElement;
+  if (!panel.contains(at) || at === panel || at === (event.shiftKey ? first : last)) {
+    event.preventDefault();
+    (event.shiftKey ? last : first).focus();
+  }
+}
+
 /**
  * What an auto-advancing carousel needs to be allowed to move on its own (WCAG 2.2.2): it never runs under the
  * OS's reduced-motion or the app's Reduce effects, it stops while the pointer or keyboard focus is anywhere in
@@ -140,7 +155,7 @@ export function trapTab(e: ReactKeyboardEvent, panel: HTMLElement | null) {
  * `data-lenis-prevent` on the scroller is not optional: Lenis drives smooth scrolling for the whole app, and
  * without it a flick inside the sheet scrolls the chapter behind it instead.
  */
-export function Sheet({ title, onClose, overBottomNav, action, footer, wrapTitle, lead, subtitle, children }: {
+export function Sheet({ title, onClose, overBottomNav, action, footer, wrapTitle, lead, subtitle, expanded, initialFocus, children }: {
   title: string;
   onClose: () => void;
   /** Something small beside the close button: the (i) that opens the explainer, for instance. */
@@ -169,6 +184,10 @@ export function Sheet({ title, onClose, overBottomNav, action, footer, wrapTitle
    * keep that clearance until lg, when BottomNav hides (including wider phones and unfolded screens).
    */
   overBottomNav?: boolean;
+  /** Keep the panel at its maximum height while a list inside it is filtered. */
+  expanded?: boolean;
+  /** Opt into keyboard focus management, including returning focus to the opener on close. */
+  initialFocus?: RefObject<HTMLElement | null>;
   /**
    * A title that is a phrase, not a name: it wraps onto a second line rather than being cut. The renumbering
    * plan's German "Nach Erscheinungsreihenfolge nummerieren" read "…numme…" at 390 px, its verb gone. Off by
@@ -189,7 +208,13 @@ export function Sheet({ title, onClose, overBottomNav, action, footer, wrapTitle
   useEffect(() => {
     // An Escape a field inside already used -- a text row putting its edit back marks it handled (settings.tsx TextRow) --
     // is that and nothing more: closing on it too dropped the edit with the sheet (v0.86.0, the settings editors).
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !e.defaultPrevented) onClose(); };
+    // An opted-in first focus (upstream's initialFocus); the opener is given focus back by the fork's `opener` ref below.
+    initialFocus?.current?.focus({ preventScroll: true });
+    const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented) return;
+      if (e.key === 'Escape') onClose();
+      else if (e.key === 'Tab' && initialFocus && panelRef.current) keepFocusIn(panelRef.current, e);
+    };
     document.addEventListener('keydown', onKey);
     // Open where you already are. A `<select>` -- which the chapter sheet replaced -- scrolls to the
     // selected option for free; a scrollable div does not, so on chapter 180 of 200 this opened at
@@ -221,7 +246,7 @@ export function Sheet({ title, onClose, overBottomNav, action, footer, wrapTitle
         onKeyDown={(e) => trapTab(e, panelRef.current)}
         onClick={(e) => e.stopPropagation()}
         className={`glass outline-none flex w-full flex-col rounded-t-3xl border border-ink-700 pt-4
-                   sm:mb-6 sm:max-w-xl sm:rounded-3xl ${footer ? 'max-h-[85dvh]' : 'max-h-[75dvh]'} ${
+                   sm:mb-6 sm:max-w-xl sm:rounded-3xl ${expanded ? 'h-full' : ''} ${footer ? 'max-h-[85dvh]' : 'max-h-[75dvh]'} ${
                      overBottomNav
                        ? 'pb-[calc(5.75rem+env(safe-area-inset-bottom))] lg:pb-[max(1rem,env(safe-area-inset-bottom))]'
                        : 'pb-[max(1rem,env(safe-area-inset-bottom))]'

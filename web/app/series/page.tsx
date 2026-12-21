@@ -14,7 +14,10 @@ import { api, img,getCurrentUser } from '@/lib/api';
 import { useLibraries } from '@/components/AdultToggle';
 import { Book, EditionRow, Ghost, Listing, Page, Series, VersionBlock, VersionCopy, Versions } from '@/lib/types';
 import { bookCountText, chapterLabel, chapterName, isVolumeName, languageName, relativeTime } from '@/lib/format';
-import { listDownloads, downloadChapter, deleteDownload } from '@/lib/downloads';
+import { listDownloads, deleteDownload } from '@/lib/downloads';
+import { queueOfflineChapters, useOfflineJobs } from '@/lib/offlineJobs';
+import { OfflineSelectionSheet } from '@/components/OfflineSelectionSheet';
+import { offlineSavedCount } from '@/components/OfflineJobProgress';
 import { applyCover, clearCover } from '@/lib/theme';
 import { Img, Backdrop, SectionTitle, useWideViewport } from '@/components/ui';
 import { SeriesCard } from '@/components/cards';
@@ -38,7 +41,6 @@ import { seriesLikelyOngoing, seriesOngoing, statusText } from '@/lib/activity';
 import { deletedText, selectedText, skippedBookmarkedText, skippedNotOursText } from '@/lib/counted';
 import { unlistedWarning } from '@/lib/sourceLeftovers';
 import { reasonText, type Said } from '@/lib/said';
-import { offlineOutcome } from '@/lib/notices';
 import { FindMissingDialog } from '@/components/FindMissingDialog';
 import { normGroup } from '@/lib/scanlators';
 import { GHOST_CAP, mergeRows, whyLabel, runLabel, chunkNumbers, countsAsBehind, MARK_CHUNK, heldBy, lastOf, wholesHeld, prunedWords, isIgnoredVersion, ignoredWhy, deliberatelyDeleted, ghostOfDeleted, withoutBlockedDeleted, fetchPlan, type Row } from '@/lib/chapterRows';
@@ -91,6 +93,8 @@ import { useContextMenu, type MenuItem } from '@/components/ContextMenu';
 import { useLayer, useLayers } from '@/lib/layers';
 import { kickDownloads, useServerDownloads } from '@/lib/useServerDownloads';
 import { SeriesServerDownloads } from '@/components/SeriesServerDownloads';
+import { TranslateAheadBand, TranslateAheadDialog, useTranslateAhead } from '@/components/TranslateAhead';
+import { nextUnread } from '@/lib/readerTranslate';
 import { useArchiveEnqueue } from '@/components/ArchiveQueue';
 import { listingArchiveLine, archiveWhy } from '@/lib/archive';
 import { NumberingNotice } from '@/components/NumberingNotice';
@@ -99,7 +103,7 @@ import { NumberingSheet } from '@/components/NumberingSheet';
 import type { PlanMode } from '@/lib/numbering';
 import { AddSeriesDialog } from '@/components/AddSeriesDialog';
 import { editionChipLabels } from '@/lib/editions';
-import { continueChoice, continueWithPick, continueText, readCountText } from '@/lib/continueLabel';
+import { continueChoice, continueWithPick, continueText, inReadingOrder, readCountText } from '@/lib/continueLabel';
 import { radarText } from '@/lib/radar';
 import { catchUpText } from '@/lib/readingTime';
 import { offlineKeyShown, seriesActionGroups, type SeriesActionId } from '@/lib/seriesActions';
@@ -108,7 +112,6 @@ import { ContinueBar, ContinueButton, ReadProgress, useOutOfView } from '@/compo
 import { FollowButton, FollowKey } from '@/components/Follow';
 import { useNativeSidebar } from '@/lib/nativeLayout';
 import { IcListAdd, MoreKey, SeriesKey, SeriesMoreSheet, moreMenuItems } from '@/components/SeriesKeys';
-import { ProgressRing } from '@/components/ProgressRing';
 import { SeriesEditor, copyPath, type EditTab } from '@/components/SeriesEditor';
 import { WhenNear } from '@/components/WhenNear';
 import { RelatedRail } from '@/components/RelatedRail';
@@ -497,8 +500,13 @@ const keepSelection = (e: { shiftKey: boolean; preventDefault: () => void }) => 
 /** Narrower than Tailwind's `sm` (640px), asked at the moment: the row's ⋯ menu carries the keys a phone's row leaves out (review #9). */
 const phoneNow = (): boolean => typeof window !== 'undefined' && !!window.matchMedia?.('(max-width: 639px)').matches;
 
-function ChapterRow({ book, downloaded, sourceNames, primarySource, versions, group, endorsedSource, thumbKey, expanded, onToggleCopies, below, onReader, onToggleDownload, onMark, onEdit, onVersions, onCopyPath, onHide, onRemove, onRefetch, onDelete, onBlock, onIgnoreVersion, onUnignoreVersion, onIgnoredPress, fresh, selectable, selected, onToggle, compact, lit, talk, onTalk, starred, onStar }: {
+function ChapterRow({ book, downloaded, queued, sourceNames, primarySource, versions, group, endorsedSource, thumbKey, expanded, onToggleCopies, below, onReader, onToggleDownload, onMark, onEdit, onVersions, onCopyPath, onHide, onRemove, onRefetch, onDelete, onBlock, onTranslate, onIgnoreVersion, onUnignoreVersion, onIgnoredPress, fresh, selectable, selected, onToggle, compact, lit, talk, onTalk, starred, onStar }: {
   book: Book;
+  /**
+   * #519: translate this chapter ahead of time, in the background (components/TranslateAhead.tsx). Only while the server
+   * offers Translate pages, and never for a chapter whose file is gone.
+   */
+  onTranslate?: () => void;
   /**
    * Admins only, on a file Uchiyomi downloaded (2026-12-16, bff lib/versionBlocks.ts): remove the file (undoable) and ignore
    * this source's version of the chapter until the source publishes another. Asks first.
@@ -562,7 +570,7 @@ function ChapterRow({ book, downloaded, sourceNames, primarySource, versions, gr
   lit?: boolean;
   /** The opt-in compact chapter list (lib/compactChapters.ts). Off: the row is exactly as it always was. */
   compact?: boolean;
-  downloaded: boolean;
+  downloaded: boolean; queued: boolean;
   /** Select mode: the row toggles instead of opening, shows the ✓ bubble, and hides its own two controls. */
   selectable?: boolean; selected?: boolean; onToggle?: (shift: boolean) => void;
   /** Source id -> display name, from the series' followed sources; names the caption on a chapter another source supplied. */
@@ -592,12 +600,13 @@ function ChapterRow({ book, downloaded, sourceNames, primarySource, versions, gr
     ...(phoneNow() && !selectable && onToggleCopies && versions && versions >= 2
       ? [{ label: expanded ? tr('Hide versions') : tr('{n} versions', { n: versions }), hook: 'row-versions', onSelect: onToggleCopies }] : []),
     ...(phoneNow() && !isDesktop() && !downloaded && !pruned
-      ? [{ label: tr('Save offline'), hook: 'row-save', onSelect: () => { void onToggleDownload().catch(() => {}); } }] : []),
+      ? [{ label: queued ? tr('View offline downloads') : tr('Save offline'), hook: 'row-save', onSelect: () => { void onToggleDownload().catch(() => {}); } }] : []),
     // A part-read chapter offers both (#215, klave7): finish it, or put it back to unread, its page with it.
     ...(state !== 'read' ? [{ label: tr('Mark read'), onSelect: () => onMark('read') }] : []),
     ...(state !== 'unread' ? [{ label: tr('Mark unread'), onSelect: () => onMark('unread') }] : []),
     { label: tr('Mark previous as read'), onSelect: () => onMark('previous') },
     ...(onStar ? [{ label: starred ? tr('Unstar this chapter') : tr('Star this chapter'), divider: true, onSelect: onStar }] : []),
+    ...(onTranslate ? [{ label: tr('Translate ahead'), divider: true, hook: 'translate-ahead', onSelect: onTranslate }] : []),
     ...(onTalk ? [{ label: talk?.comments ? `${tr('Comments')} · ${talk.comments}` : tr('Comments'), divider: true, hook: 'comments', onSelect: onTalk }] : []),
     ...(onVersions ? [{ label: tr('Versions'), divider: true, onSelect: onVersions }] : []),
     ...(onEdit ? [{ label: tr('Edit number & title'), divider: true, onSelect: onEdit }] : []),
@@ -727,9 +736,10 @@ function ChapterRow({ book, downloaded, sourceNames, primarySource, versions, gr
         className={`grid h-9 w-9 place-items-center pointer-coarse:h-10 pointer-coarse:w-10 rounded-lg border disabled:opacity-30 ${downloaded ? 'border-accent/40 text-accent' : 'border-ink-700 text-fog-500 max-sm:hidden'}`}
         // "Save offline", not "Download": the ☁ on a ghost row brings a chapter onto the server, this arrow
         // copies one to this device, and one word for both promised the wrong thing on one of them.
-        aria-label={downloaded ? tr('Saved on this device') : tr('Save offline')}
+        // v0.114 (upstream #536): a chapter waiting in this device's offline queue shows the hourglass and opens the Offline page.
+        aria-label={downloaded ? tr('Saved on this device') : queued ? tr('View offline downloads') : tr('Save offline')}
       >
-        {busy ? <span className="text-xs font-semibold text-accent">…</span> : downloaded ? <IcCheck width={16} height={16} /> : <IcDownload width={16} height={16} />}
+        {busy ? <span className="text-xs font-semibold text-accent">…</span> : downloaded ? <IcCheck width={16} height={16} /> : queued ? <IcHourglass width={16} height={16} /> : <IcDownload width={16} height={16} />}
       </button>}
       <div className="relative shrink-0">
         <button onClick={(e) => menu.openFrom(e.currentTarget)} aria-label={tr('Chapter actions')} aria-haspopup="menu" aria-expanded={menu.open}
@@ -1131,9 +1141,23 @@ function SeriesInner() {
     setSettings({ chapterOrder });
     void api('/api/settings', { method: 'PUT', json: { chapterOrder } }).catch(() => toast(tr('Could not save'), 'error'));
   };
-  const [downloaded, setDownloaded] = useState<Set<string>>(new Set());
+  const ownerId = user?.id ?? null;
+  const offlineJobs = useOfflineJobs(isDesktop() ? null : ownerId);
+  const seriesJobs = useMemo(() => offlineJobs.filter(job => job.seriesId === id), [offlineJobs, id]);
+  const queuedBookIds = useMemo(() => new Set(seriesJobs.flatMap(job => job.bookIds)), [seriesJobs]);
+  const offlineSaved = seriesJobs.reduce((n, job) => n + job.saved, 0);
+  const offlineTotal = seriesJobs.reduce((n, job) => n + job.bookIds.length, 0);
+  const currentChapter = seriesJobs.find(job => job.state === 'saving' && job.pagesTotal > 0);
+  const pageProgress = currentChapter ? tr('{done}/{total} pages', { done: currentChapter.pagesDone, total: currentChapter.pagesTotal }) : '';
+  const { data: savedBookIds, refetch: refreshDownloaded } = useQuery({
+    queryKey: ['series-offline-chapters', ownerId, id],
+    enabled: !!ownerId && !!id && !isDesktop(), networkMode: 'always',
+    queryFn: async () => (await listDownloads(ownerId)).filter(chapter => chapter.seriesId === id).map(chapter => chapter.bookId),
+  });
+  const downloaded = useMemo(() => new Set(savedBookIds), [savedBookIds]);
+  const [choosingOffline, setChoosingOffline] = useState(false);
+  useEffect(() => { setChoosingOffline(false); }, [id, ownerId]);
   const [showSummary, setShowSummary] = useState(false);
-  const [downloadingAll, setDownloadingAll] = useState(false);
   // Ghost rows: the chapters the sources list that this server lacks. Per device, default on, because
   // "there are 12 more of these" is the news this page exists to carry; off is for a phone that only ever
   // reads what is already here.
@@ -1364,8 +1388,11 @@ function SeriesInner() {
   const rate = useSeriesRating(id);
 
   useEffect(() => {
-    listDownloads().then((d) => setDownloaded(new Set(d.filter((c) => c.seriesId === id).map((c) => c.bookId))));
-  }, [id]);
+    if (!ownerId || isDesktop()) return;
+    const committed = () => { void refreshDownloaded(); };
+    window.addEventListener('uchiyomi-offline-chapters-changed', committed);
+    return () => window.removeEventListener('uchiyomi-offline-chapters-changed', committed);
+  }, [ownerId, refreshDownloaded]);
 
   // ambient cover-art theming
   useEffect(() => {
@@ -1393,6 +1420,11 @@ function SeriesInner() {
   const asGhost = useCallback((b: Book) => listing?.deletedAsGhosts === true && deliberatelyDeleted(b) && b.prunedReason !== 'ignored' && !downloaded.has(b.id), [listing?.deletedAsGhosts, downloaded]);
   const visibleBooks = useMemo(() => withoutBlockedDeleted(allBooks, listing?.blockedDeletedBookIds ?? [], downloaded), [allBooks, listing?.blockedDeletedBookIds, downloaded]);
   const rowBooks = useMemo(() => visibleBooks.filter((b) => !asGhost(b)), [visibleBooks, asGhost]);
+  // #519, Translate ahead: offered only while the server offers Translate pages (components/TranslateAhead.tsx).
+  const ahead = useTranslateAhead(id);
+  const aheadUnread = useMemo(() => nextUnread(rowBooks, Infinity), [rowBooks]);
+  const [translatingNext, setTranslatingNext] = useState(false);
+  useEffect(() => { setTranslatingNext(false); }, [id]);
   const deletedGhosts = useMemo(() => visibleBooks.filter(asGhost).map(ghostOfDeleted), [visibleBooks, asGhost]);
   const visibleGhosts = useMemo(() => (showGhosts ? [...ghosts.filter((g) => !haveNumbers.has(g.number)), ...deletedGhosts] : []), [showGhosts, ghosts, haveNumbers, deletedGhosts]);
   // The names the filter offers: the groups route's, or -- when it answered with nothing (a series scanned
@@ -1763,16 +1795,28 @@ function SeriesInner() {
     } catch (e) { toast(msgOf(e, tr('Could not save that')), 'error'); }
   };
 
+  const showOfflineDownloads = () => router.push('/downloads/');
+
+  const saveOffline = async (bookIds: string[]) => {
+    if (!ownerId || getCurrentUser() !== ownerId || !series || !bookIds.length) return false;
+    try {
+      await queueOfflineChapters(ownerId, id, series.metadata?.title || series.name, bookIds);
+      return true;
+    } catch {
+      if (getCurrentUser() === ownerId) toast(tr('Could not queue these chapters'), 'error');
+      return false;
+    }
+  };
+
   const toggleDownload = async (bookId: string) => {
-    const actor=user?.id;if(!actor || getCurrentUser()!==actor)return;
+    if (!ownerId || getCurrentUser() !== ownerId) return;
     if (downloaded.has(bookId)) {
-      await deleteDownload(bookId,actor);
-      setDownloaded((s) => { const n = new Set(s); n.delete(bookId); return n; });
+      await deleteDownload(bookId, ownerId);
+      if (getCurrentUser() === ownerId) await refreshDownloaded();
+    } else if (queuedBookIds.has(bookId)) {
+      showOfflineDownloads();
     } else {
-      try { await downloadChapter(bookId,undefined,actor); }
-      // The row's key swallows what it is handed: say it here, or a failed save looks like a key that does nothing.
-      catch (e) { toast(tr('Could not save this chapter offline.'), 'error'); throw e; }
-      setDownloaded((s) => new Set(s).add(bookId));
+      await saveOffline([bookId]);
     }
   };
 
@@ -1870,42 +1914,16 @@ function SeriesInner() {
     void applyChange(qc, { kind: 'read', seriesId: id });
   };
 
-  // The one download loop, for Save all offline and for Save offline in select mode: stops at the first
-  // failure, because the usual cause is a full device and every further attempt would fail the same way.
-  // ONE outcome, in the busy card's place (the same key), after the loop: stopped part-way, the error says what
-  // was saved as well. The error used to be pushed inside the loop and the success after it under the same
-  // key, which replaced the error in the same tick -- the reader saw "Saved 3 chapters offline" and never
-  // learned it had stopped. offlineOutcome (lib/notices.ts) is the decision; notices.test.ts holds it and
-  // fails on any flow that keys a success after its error.
-  const saveOffline = async (todo: Book[]) => {
-    const actor=user?.id;if(!actor || getCurrentUser()!==actor)return;
-    toast(todo.length === 1 ? tr('Saving 1 chapter offline…') : tr('Saving {n} chapters offline…', { n: todo.length }), 'info', { busy: true, key: 'save-offline' });
-    let done = 0;
-    let stopped = false;
-    for (const b of todo) {
-      try {
-        await downloadChapter(b.id,undefined,actor);
-        if(getCurrentUser()!==actor)return;
-        setDownloaded((s) => new Set(s).add(b.id));
-        done++;
-      } catch {
-        stopped = true;
-        break;
-      }
-    }
-    const out = offlineOutcome(done, todo.length, stopped);
-    if (out) toast(out.msg, out.type, { key: 'save-offline' });
-  };
-  const downloadAll = async () => {
-    if (downloadingAll || !books) return;
-    // A pruned chapter has no pages left on the server, so including it would "save" an empty chapter to
-    // this device and then report it as downloaded. Skipped silently: it is not an error and there is
-    // nothing the reader can do about it.
-    const todo = books.content.filter((b) => !downloaded.has(b.id) && !b.pruned);
+  const openOfflinePicker = () => setChoosingOffline(true);
+  // ⚠️ The Offline key's tap is still "Save all offline", as it was before the chapter picker: one tap saves every
+  // chapter this device lacks. The picker is an addition, under More → Chapters → Choose chapters to save offline.
+  // Making the key open the picker would turn a one-tap save into a dialog for everyone who already uses it.
+  // A pruned chapter has no pages left on the server, so it is skipped silently, as it always was.
+  const saveAllOffline = async () => {
+    if (!books || !savedBookIds) return;
+    const todo = inReadingOrder(books.content).filter(b => !b.pruned && !downloaded.has(b.id) && !queuedBookIds.has(b.id));
     if (!todo.length) { toast(tr('Everything is already saved offline'), 'success'); return; }
-    setDownloadingAll(true);
-    await saveOffline(todo);
-    setDownloadingAll(false);
+    await saveOffline(todo.map(b => b.id));
   };
 
   // ---- select mode -------------------------------------------------------------------------------
@@ -1944,7 +1962,7 @@ function SeriesInner() {
   // Each action's eligible subset. A button acts on its subset, never on the whole selection, and is
   // disabled when the subset is empty -- so picking three chapters and a ghost never makes Fetch try the
   // chapters. Mark read / Mark unread are the two that take BOTH kinds since #69 (bulkMark).
-  const saveable = pickedBookList.filter((b) => !b.pruned && !downloaded.has(b.id));
+  const saveable = pickedBookList.filter((b) => !b.pruned && !downloaded.has(b.id) && !queuedBookIds.has(b.id));
   const fetchable = pickedGhostList.filter((g) => g.why !== 'blocked');
   const refetchable = pickedBookList.filter((b) => b.owned);
   // ⚠️ NOT filtered by `owned`. The server classifies each id and answers with a reason per skip, and the
@@ -2028,11 +2046,19 @@ function SeriesInner() {
     setActing(false);
     leaveSelect();
   };
-  const bulkSave = async () => {
+  // #519: at most 25 in one ask (the route's cap): the first 25 in reading order, the rest left for another ask.
+  const translatable = useMemo(() => pickedBookList.filter((b) => !b.pruned).sort((a, b) => a.number - b.number).slice(0, 25), [pickedBookList]);
+  const bulkTranslate = async () => {
     setActing(true);
-    await saveOffline(saveable);
+    await ahead.queue(translatable.map((b) => b.id));
     setActing(false);
     leaveSelect();
+  };
+  const bulkSave = async () => {
+    setActing(true);
+    const queued = await saveOffline(saveable.map(book => book.id));
+    setActing(false);
+    if (queued) leaveSelect();
   };
   // Fetch and Fetch again start a server job and return at once; the rows appear as the job lands them,
   // which is what the polling below is for.
@@ -2489,18 +2515,22 @@ function SeriesInner() {
     } catch { toast(tr('Could not copy the link'), 'error'); }
   };
   const moreGroups = seriesActionGroups({
+    mayTranslate: ahead.available && aheadUnread.length > 0,
     isAdmin, mayDownload: canDownload(user), mayUpload: isAdmin || user?.perms?.canUploadManually === true, booksCount: series?.booksCount ?? 0, mayArchive,
     autoHero: !!series?.autoHero, hasFolder: !!series?.folder, hasForeign, offline: authStatus === 'offline', notes: notesCounts,
     hiddenChapters: series?.hiddenChapters ?? 0,
     removedChapters: series?.removedChapters ?? 0,
-    busy: { checkNew: checking, archive: acting, newBanner: busyAdmin },
+    mayChooseOffline: offlineKeyShown({ nothingYet, desktop: isDesktop() }),
+    busy: { checkNew: checking, archive: acting, newBanner: busyAdmin, chooseOffline: !books || !savedBookIds },
   });
   const runAction = (a: SeriesActionId) => {
     switch (a) {
       case 'notes': router.push(notesHref); break;
       case 'markAllRead': void markAllRead(); break;
       case 'markAllUnread': void markAllUnread(); break;
+      case 'translateAhead': setTranslatingNext(true); break;
       case 'upload': router.push(`/upload/?seriesId=${encodeURIComponent(id)}`); break;
+      case 'chooseOffline': openOfflinePicker(); break;
       case 'findMissing': setFindingMissing(true); break;
       case 'hidden': setShowHidden(true); break;
       case 'removed': setShowRemoved(true); break;
@@ -2567,10 +2597,19 @@ function SeriesInner() {
         <FollowKey seriesId={id} favorite={series?.yomi?.favorite} />
         {/* "Save all offline", not "Download all": this copies to THIS DEVICE; the server side is Fetch (☁). Never on
             Uchiyomi Desktop, where this device IS the server (lib/desktop.ts). The key's word is "Offline", its name the
-            whole action. */}
+            whole action. While a save for this series is queued it shows the count and opens the Offline page. */}
         {offlineKeyShown({ nothingYet, desktop: isDesktop() }) && (
-          <SeriesKey icon={downloadingAll ? <ProgressRing progress="spin" size={20} /> : <IcDownload width={20} height={20} aria-hidden />}
-            label={tr('Offline')} name={downloadingAll ? tr('Saving…') : tr('Save all offline')} onClick={downloadAll} disabled={downloadingAll} />
+          <SeriesKey icon={offlineTotal > 0
+            ? <span aria-hidden className="flex h-6 max-w-full flex-col items-center justify-center tabular-nums">
+                <bdi dir="ltr" className="text-sm font-semibold leading-3 text-accent">{offlineSaved}/{offlineTotal}</bdi>
+                {currentChapter && <span title={pageProgress} className="max-w-full truncate text-xs leading-3 text-fog-400">
+                  {tr('p.{n}', { n: `\u2068${currentChapter.pagesDone}/${currentChapter.pagesTotal}\u2069` })}
+                </span>}
+              </span>
+            : <IcDownload width={20} height={20} aria-hidden />}
+            label={tr('Offline')}
+            name={offlineTotal > 0 ? [tr('View offline downloads'), offlineSavedCount(offlineSaved, offlineTotal), pageProgress].filter(Boolean).join(' ') : tr('Save all offline')}
+            onClick={offlineTotal > 0 ? showOfflineDownloads : () => void saveAllOffline()} />
         )}
         <SeriesKey icon={<IcListAdd />} label={tr('List')} title={tr('Add to list')} onClick={() => setCollecting(true)}
           attrs={{ 'aria-haspopup': 'dialog' }} />
@@ -2643,7 +2682,7 @@ function SeriesInner() {
             const accordion = copies.length > 1;
             const open = accordion && openCopies.has(b.id);
             return (
-              <ChapterRow key={b.id} book={b} compact={compact} lit={litCh === b.number} downloaded={downloaded.has(b.id)} sourceNames={sourceNames} primarySource={primarySource}
+              <ChapterRow key={b.id} book={b} compact={compact} lit={litCh === b.number} downloaded={downloaded.has(b.id)} queued={queuedBookIds.has(b.id)} sourceNames={sourceNames} primarySource={primarySource}
                 group={endorsedOrigin(b, versionsOf.get(b.number)).group}
                 endorsedSource={endorsedSourceTag(endorsedOrigin(b, versionsOf.get(b.number)).sourceId, primarySource, sourceNames)}
                 thumbKey={`${b.sourceId ?? ''}~${all.find((c) => c.reading)?.sourceId ?? ''}`}
@@ -2663,6 +2702,7 @@ function SeriesInner() {
                 onRefetch={isAdmin && b.owned ? () => setConfirming({ what: 'refetch', books: [b] }) : undefined}
                 onDelete={isAdmin && b.owned && !b.pruned ? () => setConfirming({ what: 'delete', books: [b] }) : undefined}
                 onBlock={isAdmin && b.owned && b.numberEnd == null ? () => setBlocking({ books: [b], ghosts: [] }) : undefined}
+                onTranslate={ahead.available && !b.pruned && authStatus !== 'offline' ? () => void ahead.queue([b.id]) : undefined}
                 onIgnoreVersion={isAdmin && b.owned && !b.pruned && b.numberEnd == null ? () => setIgnoring(b) : undefined}
                 onUnignoreVersion={isAdmin && blockAt.has(b.number) ? () => void unignoreVersion(blockAt.get(b.number)!) : undefined}
                 selectable={selecting} selected={pickedBooks.has(b.id)} onToggle={(shift) => pickRow(`b:${b.id}`, shift)}
@@ -2754,6 +2794,8 @@ function SeriesInner() {
       {isAdmin && <LanguageNotice notice={versionsData?.otherLanguage} busy={acting || !!started} onFetch={(ids) => void refetchMany(ids)} />}
       {/* What the server is fetching for this series, whoever started it (v0.49.0): above the list it fills. */}
       <SeriesServerDownloads seriesId={id} folder={series?.folder} />
+      {/* #519: the chapters asked to be translated ahead, while any of them still waits. */}
+      <TranslateAheadBand status={ahead.status} onCancel={() => void ahead.cancel()} />
       {/* Western comics (fork): a followed run's issues, release dates and searches (components/ComicRun.tsx). */}
       {isAdmin && <ComicRunBar seriesId={id} />}
       {/* The heading on its own line and ONE row of four short, text-only chips under it. Measured at
@@ -2936,6 +2978,8 @@ function SeriesInner() {
         {!isDesktop() && <button disabled={acting || !saveable.length} onClick={bulkSave} className="btn-key"><IcDownload width={14} height={14} />{tr('Save offline')}</button>}
         {/* The fork's own two: a zip of the chosen chapters, and the stronger remove that also stops them being listed. */}
         {canDownload(user) && <button disabled={acting || !fetchable.length} onClick={bulkFetch} className="btn-key"><IcCloudDownload width={14} height={14} />{tr('Fetch')}</button>}
+        {/* #519: the picked chapters translated ahead, in reading order. */}
+        {ahead.available && <button disabled={acting || !translatable.length} onClick={bulkTranslate} data-translate-chapters className="btn-key">{tr('Translate')}</button>}
         {isAdmin && <button disabled={acting || !refetchable.length} onClick={() => setConfirming({ what: 'refetch', books: refetchable })} className="btn-key"><IcCloudDownload width={14} height={14} />{tr('Fetch again')}</button>}
         {isAdmin && <button disabled={acting || !pickedCount} onClick={() => setNamesFor([...pickedBookList.map((b) => b.number), ...pickedGhostList.map((g) => g.number)])} data-fetch-names-selected className="btn-key">{tr('Fetch names')}</button>}
         {/* #240: hidden for everyone, nothing deleted -- beside the server keys, and never the red one, which deletes. */}
@@ -3262,6 +3306,10 @@ function SeriesInner() {
         <ChapterEditModal book={editChapter} onClose={() => setEditChapter(null)}
           onSaved={() => { void applyChange(qc, { kind: 'chapters', seriesId: id }); }} />
       )}
+      {choosingOffline && books && (
+        <OfflineSelectionSheet title={title} books={books.content} reading={reading} saved={downloaded} queued={queuedBookIds}
+          ascending={asc} onSave={saveOffline} onClose={() => setChoosingOffline(false)} />
+      )}
       {collecting && <CollectionSheet seriesId={id} onClose={() => setCollecting(false)} />}
       {addingLang && series && (
         <AddSeriesDialog seed={{ kind: 'edition', of: id, title, ...addingLang }} sources={[]} mayFollow={isAdmin}
@@ -3378,6 +3426,14 @@ function SeriesInner() {
           onConfirm={() => void hideChapters(hiding)}
           onClose={() => setHiding(null)}
         />
+      )}
+      {translatingNext && (
+        <TranslateAheadDialog unread={aheadUnread.length} all={ahead.all} onClose={() => setTranslatingNext(false)}
+          onConfirm={(n, all) => {
+            setTranslatingNext(false);
+            if (all !== ahead.all) ahead.setAll(all);
+            void ahead.queue(aheadUnread.slice(0, n).map((b) => b.id), all);
+          }} />
       )}
       {showHidden && <HiddenChaptersDialog seriesId={id} onClose={() => setShowHidden(false)} onChanged={invalidateChapters} />}
       {/* Fork: Remove from series deletes, so the red key; it says how it differs from Hide and where the way back is. */}

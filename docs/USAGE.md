@@ -40,7 +40,7 @@ Open the app at your `PUBLIC_ORIGIN` (e.g. `http://localhost:8080`) and **create
 browser** on first run (the first account created becomes the server admin). To read an existing collection,
 point `LIBRARY_PATH` at it first (`cp .env.example .env`, set `LIBRARY_PATH=/path/to/your/manga`, then
 `docker compose up -d`). Your library can be laid out however you already keep it: a folder counts as a series when it directly
-contains chapters, at any depth. Each chapter is a `.cbz`, a `.cbr`, or a folder of images (an archive may
+contains chapters, at any depth, and its subfolders with chapters are series of their own (see *What counts as a series*). Each chapter is a `.cbz`, a `.cbr`, or a folder of images (an archive may
 carry a `ComicInfo.xml` for metadata).
 
 **Bringing a library over** (since v0.55.4, [#158](https://github.com/AngeloSha/uchiyomi/issues/158)): a new
@@ -70,6 +70,10 @@ database, see the recovery notes in [Contributing](../CONTRIBUTING.md#tests) bef
 > 💻 **In the desktop app** on the computer itself there is no sign-in screen: it opens signed in. Connected to
 > your server, it shows your server's own sign-in page, exactly as below
 > ([desktop guide](DESKTOP.md#4-connect-to-your-own-server)).
+
+**In the iPhone or iPad app**, tap **Sign in** to open your server in the iOS sign-in sheet.
+Passwords can suggest the login saved for that server. To choose another server first, tap the
+address below the Uchiyomi logo. [iOS setup and server requirements](IOS.md#compatible-server)
 
 **Signing in with your own identity provider.** If the admin has configured OIDC, a **Continue with …** button
 appears under the password form and you can sign in with Authentik, Authelia, Keycloak or anything else that
@@ -388,6 +392,43 @@ rather than adding something that opens to nothing. Uchiyomi is a manga reader, 
 
 Any folder depth works, and `ComicInfo.xml` is read when an archive carries one.
 
+### What counts as a series
+
+A folder is a series when it directly contains chapters, at any depth. A folder that holds no chapters of its own
+(a publisher, a source, an author) is only a grouping folder, and the series inside it are found one by one.
+
+A series folder can hold series of its own too. Since #510, a folder with chapter files of its own *and* subfolders
+with chapters gives you both: in
+
+```
+comics/
+├── Uncommon Stories.pdf
+└── Marvel/
+    ├── Dark Reign The List X-Men (2009).cbz
+    └── The Amazing Spider-Man/
+        ├── Amazing Spider-Man 001.cbz
+        └── Annuals/Annual 01.cbz
+```
+
+`comics` is a series of one chapter, and so are `Marvel` and `Annuals`, and `The Amazing Spider-Man` is a series of
+its own. Before, the scan stopped at `comics`, so one loose file at the top of a library hid everything below it. The
+loose files still form their folder's series exactly as before, and every series that was already in your library keeps
+its chapters and its place.
+
+Some subfolders of a series are part of that series, never series of their own:
+
+- a **folder of images** is one of its chapters (`Berserk/Volume 01/001.jpg`), and is never looked into;
+- its **`artwork/`** folder (cover and banner);
+- hidden folders and NAS junk (`.something`, `@eaDir`, `#recycle`, …);
+- a folder that holds **pages and an image subfolder but no chapter file** of its own (`Chapter 3/` with its pages
+  and an `extras/` folder): that is a chapter with extras, not a series, so it is left as part of the series it is in.
+  Its pages are not read as a chapter (put the extras somewhere else to make it one); anything deeper inside it is
+  still looked at.
+
+A folder of archives inside a series (`Berserk/Extras/Omake.cbz`) is a series of its own, named after the folder.
+To see what the scan decided folder by folder, set `LOG_LEVEL=debug`: it logs a `[scan]` line for each subfolder it
+read as part of a series and each series it found inside another.
+
 ### How a chapter's number is read
 
 Since v0.55.2 a file the scanner meets for the first time is numbered by these rules, in order:
@@ -458,9 +499,10 @@ Extensions without creator search support are left out. The chosen field stays i
   those rows show the number alone, since repeating it adds nothing — unless you switch on **borrowing**
   (below), which takes the names from another source.
 - Four keys sit under the cover (since v0.60.0): **Favourite** (heart; adds it to your favourites and smart offline
-  sync), **Offline** (*Save all offline*: copies every chapter to this device for reading with no connection), **List**
+  sync), **Offline** (*Save all offline*: copies every chapter to this device for reading with no connection;
+  to pick which ones, use **More → Choose chapters to save offline**), **List**
   (*Add to list*) and **More**. **More** holds the rest, grouped: *Reading* (notes and saved pages, mark all read
-  or unread), *Chapters* (Find missing chapters, Archive slowly, and for an admin Check for new chapters and, while any
+  or unread), *Chapters* (Choose chapters to save offline, Find missing chapters, Archive slowly, and for an admin Check for new chapters and, while any
   is hidden, Show hidden chapters), *Share* (copy
   the link, open in a new tab), and for an admin *Edit details*, *Change cover*, *Move library*, *New banner*,
   *Rename folder* and *Remove from library*. *Move library* files the series under another library (or *Automatic —
@@ -917,6 +959,32 @@ one-page "chapter removed" notice from the right group does not win), never one 
 never a chapter someone picked a version for by hand (*Replace…*, or a pick in the versions list), ten a
 night, and a chapter whose swap failed is left for a week. Reading progress and bookmarks stay.
 
+The nightly upgrade never touches a chapter whose file has **no group**: that file could already be the preferred
+group's copy, and treating "no group" as worse would download your whole library again.
+
+**Replace with preferred copies** ([#530](https://github.com/AngeloSha/uchiyomi/issues/530)) handles that case, for
+one series, when you ask. Some sources never name a group, so everything you downloaded from them has none, and the
+chapter list shows *2 versions* on each chapter once you follow a source that has your group. Open **Sources &
+translations** on the series page (admins only, and only once a group is ranked there or on the server). The key sits
+under **Translated by**. When you press it, it first counts and asks: *12 chapters with no group have a copy from a
+group you prefer on another source.*, with their numbers. Nothing changes until you press **Replace**. A chapter
+counts only when all three are true:
+
+- the chapter's own source lists it with no group either. If that source names a group, or no longer lists the
+  chapter, the file may well be your group's copy, and it stays;
+- the replacement comes from a *different* source the series follows, never a second post on the same site;
+- its group is one you **Prefer** (ranked, not blocked). A named group you have not ranked is no better than no name.
+
+Everything else works as in the nightly upgrade. Only files Uchiyomi downloaded are replaced. A chapter picked by
+hand, hidden or missing pages is never touched, and neither is a series whose updates are paused. The chapter list
+is checked again first. A copy with fewer pages than your file is never taken, and neither is one that arrives
+incomplete. A chapter whose attempt fails waits a week, and the count tells you how many are waiting. One press
+replaces up to 50 chapters (`REPAIR_PREFERRED_MAX`). A series with 200 such chapters takes a few presses, and the
+question says so. The work runs as a repair: the sheet shows *Replacing… · 3 of 12 · Ch. 41* with a **Stop** key, and
+**Library → Downloads** shows the run with its Cancel. When it ends, the sheet says what it did: *Replaced 11
+chapters · 1 chapter kept unchanged*. Reading progress and bookmarks stay. The switch above is not needed and is not
+changed. Nothing happens unless you press the key.
+
 **Borrowing chapter names** (since v0.47.0, from a pull request by @Squeaks72, off by default). Some sources
 publish no chapter titles at all — every row reads *Ch. 12* — while another source has had *Romance Dawn*
 all along. Switch on **Admin → Settings → Series & chapters → Borrow chapter names from other sources**, or tick
@@ -1229,8 +1297,7 @@ shown to whoever added it and to admins. A failed download is shown only to whoe
 and only they can dismiss it. Server tasks are an admin's, plus a bulk *Fetch newest* for whoever started it.
 Members who may not add series see none of this: no ring, no switch.
 
-The **Offline** tab is something else: only the copies saved **on this device** for reading offline. It no
-longer lists what the server fetches; one line there points to Library → Downloads.
+Open **Offline** to see the chapters saved on this device for reading without a connection.
 
 ### Fetching a whole series slowly: the slow archive
 
@@ -2072,6 +2139,27 @@ that series. Pages are translated into your language (the one Uchiyomi is in for
 are on. A page shows translated once it is done, and as it was until then, so you can start reading straight away.
 While it works, the top bar says *Translating… 12/40*. The next chapter follows when this one is done.
 
+**Translating ahead.** You can have chapters translated before you open them, so they read translated from the first
+page. On the series page, a chapter's **⋯** menu has **Translate ahead**; **Select** has **Translate** for the chapters
+you pick (up to 25 at a time); and **More → Translate next unread chapters** asks how many (1, 3, 5 or 10) of the unread
+chapters after the last one you read. The server translates them in the background, one page at a time and only after
+whatever anyone is reading at that moment, so it never slows a reader down. Pages already translated are not done again.
+A band above the chapter list says *Translating 3 chapters ahead* with the pages done so far, and **Cancel** stops the
+ones you asked for (an admin can stop anyone's); the page being translated when you press it is finished and kept. At
+most 60 chapters wait on a server at once. Asking also turns **Translate pages** on for the series, so the chapters open
+translated. Nothing is ever translated ahead unless someone asks, and a server restart forgets what was still waiting
+(what was translated stays).
+
+**Text outside speech bubbles.** Under **Translate pages** in the reader's settings, **Also translate text outside speech
+bubbles** (off by default, remembered per series) is for artbooks, captions, title pages and tables of contents. By
+default the server keeps only text it reads with confidence, tells the translator that page numbers and stray marks are
+noise, and leaves a few characters outside a bubble as drawn, because they are usually a sound effect. That also drops
+an artbook's short caption or a character's name, a contents page, and now and then a short bubble whose outline is
+broken or open at the panel's edge. With the option on, fainter text is read too, titles, captions and contents pages
+are translated (their numbers kept), and short text outside bubbles is replaced as well, sound effects included. Pages
+are translated again in this mode and kept apart from the default translations, so switching back costs nothing. The
+*Translate next unread chapters* dialog has the same choice.
+
 **How it works.** The server reads the text of each speech bubble, then translates the page's bubbles together, told the
 lines before them and the names it has met in the series, so a character keeps one name. It writes each translation
 into its bubble, in the bubble's own shape and colour. Sound effects drawn on the art are left as they are. A page is
@@ -2201,7 +2289,12 @@ translated once per language and kept, so reading it again costs nothing.
   nothing in those weeks, the same sentence as the series page: *quiet — no release in {n} days* when the
   cadence rule calls the group quiet, otherwise *last release {ago}*) — and *{n} chapters have more than one
   version*, from the chapter list it already fetched to count them. Sources that name no groups show nothing
-  there.
+  there. Admins get **Prefer** and **Block** on each of those rows, as under *Translated by* on the series page:
+  preferred groups rank in the order you tap them (*#1*, *#2*…), tapping again drops one, and preferring a
+  blocked group unblocks it. They become the series' own group preferences, so the first download already
+  takes the preferred group's copies and never a blocked one, and auto-update keeps following them. Change
+  them later in *Sources & translations*. Picking another source with **Change** starts over, since it lists
+  its own groups.
 - **Unnumbered galleries:** an extension may list a gallery as one chapter without a chapter number. It is
   treated as chapter 1; a single entry numbered 0 stays chapter 0. If an NSFW extension lists two or more parts
   and none of them has a number — or every one carries the number 0 — they are added numbered from 1 in posting
@@ -2227,7 +2320,8 @@ translated once per language and kept, so reading it again costs nothing.
   its specials as chapters*); **Keep the source's numbers** adds it the old way.
 - **Read a chapter first** (since v0.47.0, from a pull request by @Squeaks72): under **Add to library**, this
   opens the title straight from the source without adding it. Pick a chapter from its list — one copy per
-  number, the one an add would take — scroll it, and step to the previous or next one; **Add to library** is
+  number, the one an add would take, with its group and, when the source dates it, how long ago it came out.
+  Scroll it, and step to the previous or next one; **Add to library** is
   there when you have decided, and Escape goes back a step without closing the dialog. Nothing is written: no
   series, no files, no reading progress. The server fetches each page for you, one at a time, so a site's
   pages never reach the browser directly. It is not offered to an account with an age limit — a preview reads
@@ -2791,8 +2885,8 @@ and before v0.48.2 each of them was skipped.
 the library and lists each one that is not in it, one line per folder, with the reason when the scan knows it
 and an **Open** for the series when there is one. A chapter that landed after the last scan began is left for the
 next scan, not counted as missing, and chapters of a series someone removed are only counted (Admin → Library
-puts it back). A file of your own where the scan never reads chapters — straight in the downloads folder, or in a
-subfolder of a series — is listed dimmed and never turns the check red. It reads the disk and the database directly, so it holds even when the scan itself did not notice
+puts it back). A file of your own where the scan never reads chapters — straight in the downloads folder, or deeper than
+`LIBRARY_MAX_DEPTH` — is listed dimmed and never turns the check red. It reads the disk and the database directly, so it holds even when the scan itself did not notice
 what it left out. An add or a *Fetch* whose chapters land on disk but not in the library also ends as an error
 on its card that says so.
 
@@ -2865,7 +2959,8 @@ everything**, which does what its key on Health does and can merge, delete and i
   asked. What it fills in never replaces anything: a series' own details win the moment a scan brings them, and so does
   anything you set in **Edit details**; the 18+ filter judges the genres it adds like any others. A series it could
   not describe is asked again after a month, and following a source by hand asks at once. Switching it off takes back
-  everything it filled in.
+  everything it filled in. In a library that uses ComicVine instead of AniList (below, under *Libraries*), the
+  description comes from the series' ComicVine volume.
 
 A whole run starts at most five searches, however many findings there are, shared between the steps that
 need one — and the short chapters may take at most two of them, so a library full of short chapters cannot
@@ -3354,6 +3449,28 @@ Nothing already learned is erased, and moving a series follows the destination l
 Check online matches, tracker import/sync and Discover still work when you choose them; those manual actions say that
 they may contact AniList.
 
+**ComicVine for comics** ([#508](https://github.com/AngeloSha/uchiyomi/issues/508), @Kedryn's idea). Western comics are
+mostly not on AniList, so a comics library can use [ComicVine](https://comicvine.gamespot.com) instead: tick **Look up
+comic details on ComicVine automatically** on its card (ticking it unticks AniList's box, and the other way round — a
+library uses one or neither). ComicVine needs a free API key, which comes with a ComicVine account: paste it under
+**Admin → Settings → Series & chapters → ComicVine API key** (or set `COMICVINE_API_KEY` on the server, see
+CONFIGURATION.md). The key stays on the server; the page only says whether one is set. Without a key, or for any library
+that did not choose ComicVine, nothing is sent to ComicVine.
+
+With both, each series in that library is matched to its ComicVine *volume* (a run, such as *Saga* (2012) or *Batman*
+(2016)) — right away when you tick the box, then with the nightly repair for series added later. The match goes by the
+series' name, and by the year when the name carries one in brackets, as comic folders usually do: a series called
+*Batman (2016)* gets the 2016 volume. When the name alone fits two volumes and there is no year, nothing is guessed. A
+match gives the series ComicVine's cover where it has no cover of its own from a source or an earlier find, and, with
+**Fill in missing details** on, ComicVine's description where it has none — never over what the files, the source or
+you in **Edit details** said. A series ComicVine had nothing for is looked up again after a month. ComicVine allows a
+key 200 requests an hour, so the server asks about at most 50 series a run, one at a time, and remembers the answers.
+
+In **Edit details → Details**, with a key set, a **ComicVine** row searches ComicVine for any series (prefilled with
+its name and year): **Link** picks its volume by hand — the nightly then leaves that choice alone — and **Use
+description** puts the volume's description into *Description*. **Unlink** hands the series back to the automatic
+match.
+
 **Age rating.** A library can carry one, and everything in it inherits it, so marking a shelf 18+ is one
 action rather than two hundred. A single title can still be rated differently from its own page, which is
 what makes an exception possible. Unrated stays visible to everyone on purpose.
@@ -3397,6 +3514,16 @@ A series already in your library is judged by its library's age rating alone, wh
 one, file it in a different library (**More → Move library** on the series page, or the right-click menu). The **Show 18+** button appears on Library and Home whenever the list has
 something in it or a source is rated Adult only, even with no 18+ library (never for an account whose age limit is
 below 18). The list is empty until you tick something, so an existing server behaves as before.
+
+**Rules per library** ([#535](https://github.com/AngeloSha/uchiyomi/issues/535)). The same sheet lists your libraries.
+Light one and every series in it is kept off the shelf while **Show 18+** is off, as if the library were rated 18+, and
+its tab on Library hides until someone shows 18+. Unlike rating the library 18+ (in its own settings), this is tidying
+only: an account whose age limit is below 18 can still open those series from a link or a bookmark. Libraries already
+rated 18+ are named under the list, since they are hidden either way. And a lit genre can be narrowed to some libraries:
+under the genres, tap one and pick the libraries it should count in. A tag your 18+ library uses, say *Yuri* or a
+franchise name, then stops hiding the same tag in your other libraries, and it no longer marks Discover results as 18+
+either, since those are in no library. A genre with no libraries picked counts everywhere, as before, so nothing changes
+until you pick some.
 
 **A whole source can be rated Adult only** (since v0.73.0, [#256](https://github.com/AngeloSha/uchiyomi/pull/256) from
 @Squeaks72): **Admin → Sources**, open the source, **Age rating**. **Automatic** leaves it to the source: adult when its
@@ -3866,7 +3993,8 @@ account for 15 minutes. Every sign-in is recorded in the admin audit feed.
 The shared/private choice also appears when adding a series, uploading a new series or starting an import.
 Private copies use their own files and identities, so adding privately does not take over a shared copy.
 Accounts' age limits and download/upload permissions still apply. Private additions require the built-in library
-backend; delegated Komga storage does not support them.
+backend; delegated Komga storage does not support them. The server operator can also set `PRIVATE_LIBRARIES=off`,
+which hides the choice and refuses new private copies while existing ones stay.
 
 Only the owner can browse a private copy through the app, images, OPDS or content APIs. An admin's normal content
 requests follow the same rule. **My private copies → Manage** lets the owner pause updates, remove a copy while
@@ -4160,11 +4288,43 @@ Uchiyomi is a **PWA**. In your browser's menu choose **Install app** (or "Add to
 standalone, full-screen app icon; **Profile → Settings → This device → Install Uchiyomi** offers the same, with the
 steps for the browser you are in.
 
-**Offline:** favorite a series (or use the series page's **Offline** key, *Save all offline*, or a chapter's ⬇), and those chapters are stored on the
-device for reading with no connection. The **Offline** tab shows what's saved and a **Sync now** button;
-with **Keep favorites offline** on (**Profile → Settings → This device**), your favorites' next unread chapters
-auto-download while you're online. A cover with a
-small ⌁ badge has something saved on this device.
+To read without a connection, tap **Offline** on a series (*Save all offline*): every chapter this device
+doesn't have yet is saved. To save only some, open **More → Choose chapters to save offline** instead.
+Choose the **Next** chapters starting at
+your reading position, the **First** chapters from the beginning, **All unread** or **All chapters**.
+Tap the number to edit it or use the plus and minus buttons. The two counts are remembered separately
+on this device. **Choose chapters** opens a searchable checklist. The save button shows how many
+new copies you'll get, skipping chapters that are already saved, queued or unavailable. You can
+also use the arrow next to a chapter to save just that one.
+
+While a save is running, the series' **Offline** key shows how many chapters have been saved. Tap the count or open the **Offline** tab to see
+progress for the current chapter, bytes downloaded and the download speed. You can pause, resume
+or cancel a download. **Retry remaining** picks up unfinished chapters after an error. Canceling
+keeps the chapters already saved. Keep Uchiyomi open while downloading. If you close it, the queue
+is saved for when you return to the same account on this device. Opened with no connection, the queue waits and
+carries on once you're back online.
+
+With **Keep favorites offline** on (**Profile → Settings → This device**), your favorites' next
+unread chapters download automatically while you're online. **Sync now** checks them immediately.
+A cover with a small ⌁ badge has something saved on this device.
+
+On **Offline**, tap a series title to see its saved chapters in your preferred order. Each series starts
+collapsed. Use **Continue** to resume your latest unfinished chapter or **Next** to open the next saved
+chapter. Each row shows the saved page or **Finished** where available.
+
+The chapter count and total size cover your saved copies on this device. Sizes count the saved
+images and may take a moment to appear for earlier downloads.
+
+Sort saved series by the latest save, size or title. Tap **Select** to choose whole series or
+individual chapters. The action bar lets you select all chapters or just finished ones and review
+the count before deleting copies from this device. Tap **Done** to return to reading.
+
+Under **Profile → Settings → This device → Remove finished chapters**, choose **After reading**,
+**After 24 hours** or **After 7 days** to clear copies automatically. The default is **Never**.
+This applies to chapters you finish after enabling it for this account on this device. Uchiyomi
+waits until you leave the reader in every tab and progress syncs. It also checks that the server
+still has the same version of the chapter. If it can't verify the file or coordinate with other
+tabs, the saved copy stays available for manual removal.
 
 A partial chapter is saved offline with the same page positions as the server copy. Its placeholder page
 and retry caption remain visible offline, so a missing page is never mistaken for a shorter,
@@ -4511,6 +4671,9 @@ synchronously in this mode; the outgoing page cannot leave the main body hidden 
 - the slide of messages as they appear, and the line along their bottom edge that drains as their time runs out;
 - the glow and the tail on progress rings, which also stop turning and show a still dashed circle instead;
 - the accent rim on cards (each keeps its plain border).
+- the Library covers' hover while the page is scrolling, so a cover sliding under a still pointer no longer lifts and
+  glows as it passes (since [#464](https://github.com/AngeloSha/uchiyomi/issues/464); in Firefox and Zen that alone was
+  costing about a third of the frames). The hover comes back as soon as scrolling stops or you move the mouse.
 
 It applies the moment you flip it, is saved to your **account** (`reduceEffects` in your settings, like the
 accent colour), so it follows you to another device, and a copy is kept on the device for an offline launch —

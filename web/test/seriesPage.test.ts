@@ -444,7 +444,8 @@ test('the saved-offline key on a chapter row toggles the device copy, and the me
   assert.match(src, /disabled=\{pruned\}/);
   assert.match(src, /onToggleDownload\(\)/);
   assert.match(src, /label: tr\('Remove from this device'\)/);
-  assert.match(src, /downloaded \? tr\('Saved on this device'\) : tr\('Save offline'\)/);
+  // v0.114 (upstream #536): a chapter waiting in this device's offline queue shows the hourglass and opens the Offline page.
+  assert.match(src, /downloaded \? tr\('Saved on this device'\) : queued \? tr\('View offline downloads'\) : tr\('Save offline'\)/);
 });
 
 test('a chapter not yet in the library can be fetched and then opened in the reader', () => {

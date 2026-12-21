@@ -3,7 +3,7 @@
 import { chosenVersion } from './bookVersionsRead';
 import { q, one } from './db';
 import { cbzPageDims, DL_ROOT, LIBRARY_ROOT, pagesInNameOrder, persistScan } from './library';
-import { ViewCtx, Params, visible, browsable, ADULT_RATING } from './visibility';
+import { ViewCtx, Params, visible, browsable, ADULT_RATING, adultFilter } from './visibility';
 import { cleanDescription } from './htmlText';
 import { effectiveLang } from './seriesLang';
 import { noticeBook, noticeShown, visibleBookCount } from './noticeChapters';

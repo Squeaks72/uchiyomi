@@ -13,8 +13,8 @@ import { t as tr } from './i18n';
 import { archiveWhy } from './archive';
 
 export type SeriesActionId =
-  | 'notes' | 'markAllRead' | 'markAllUnread'
-  | 'findMissing' | 'hidden' | 'removed' | 'archive' | 'checkNew' | 'upload'
+  | 'notes' | 'markAllRead' | 'markAllUnread' | 'translateAhead'
+  | 'chooseOffline' | 'findMissing' | 'hidden' | 'removed' | 'archive' | 'checkNew' | 'upload'
   | 'copyLink' | 'openTab'
   | 'edit' | 'cover' | 'move' | 'newBanner' | 'rename' | 'remove'
   // The fork's: the other sources' cull.
@@ -63,6 +63,11 @@ export interface SeriesActionsInput {
   offline?: boolean;
   /** Fork: chapters from sources other than the primary one exist (Remove chapters from other sources). */
   hasForeign?: boolean;
+  /**
+   * The Offline key is drawn (offlineKeyShown): Choose chapters to save offline, the picker beside the key's one-tap
+   * Save all offline. Never on desktop, where the chapters are already on this computer.
+   */
+  mayChooseOffline?: boolean;
   /** `series.hiddenChapters`, sent to admins only (#240): how many chapter numbers are hidden, for Show hidden chapters. */
   hiddenChapters?: number;
   /** `series.removedChapters`, sent to admins only (fork): how many chapter numbers were removed, for Removed chapters. */
@@ -74,6 +79,11 @@ export interface SeriesActionsInput {
   busy?: Partial<Record<SeriesActionId, boolean>>;
   /** This series' saved pages and notes, once asked for (More asks when it opens); null before. */
   notes?: { moments: number; notes: number } | null;
+  /**
+   * #519: the server offers Translate pages (an admin downloaded the engine and turned it on) and the series has unread
+   * chapters with pages: Translate next unread chapters. Absent or false: the item is not there at all.
+   */
+  mayTranslate?: boolean;
 }
 
 /**
@@ -99,8 +109,11 @@ export function seriesActionGroups(x: SeriesActionsInput): SeriesActionGroup[] {
       { id: 'markAllRead' as const, label: tr('Mark all read'), disabled: offline },
       { id: 'markAllUnread' as const, label: tr('Mark all unread'), disabled: offline },
     ] : []),
+    ...(some && x.mayTranslate ? [{ id: 'translateAhead' as const, label: tr('Translate next unread chapters'), hook: 'translate-ahead', disabled: offline }] : []),
   ];
   const chapters: SeriesAction[] = [
+    // Not greyed while the server is unreachable: the choice is queued on this device and saved once it answers.
+    ...(some && x.mayChooseOffline ? [{ id: 'chooseOffline' as const, label: tr('Choose chapters to save offline'), hook: 'choose-offline' }] : []),
     ...(x.mayUpload ? [{ id: 'upload' as const, label: tr('Upload chapters'), hook: 'upload-chapters', disabled: offline }] : []),
     // Refused below three chapters by the route itself, so not offered there.
     ...(x.mayDownload && x.booksCount >= 3 ? [{ id: 'findMissing' as const, label: tr('Find missing chapters'), disabled: offline }] : []),

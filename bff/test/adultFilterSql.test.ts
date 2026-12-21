@@ -96,3 +96,28 @@ test('adult_exempt never reaches visible(): the age cap stays the permission', (
   assert.doesNotMatch(v, /adult_exempt/, 'the permission reads the shelf switch');
   assert.match(v, /IS NULL OR .*<= \$1/s, 'the cap itself is still bound');
 });
+
+test('the per-library rules (#535) are stored but not read: a library series is judged by its library alone (Tim, 2026-12-21)', () => {
+  // Tim's decision on the v0.114 sync: the fork's rule stays, so upstream's library ticks and genre scopes never reach
+  // browsable() or visible(). Reintroduce #535's clauses in browsable(): the ticks or the scopes appear in the query.
+  const hostile = "lib') OR true --";
+  const p = new V.Params();
+  const sql = V.browsable('s', ctx(['ecchi'], { adultLibraries: [hostile], adultGenreScopes: { ecchi: [hostile] } }), p);
+  assert.ok(!sql.includes(hostile), 'a configured library id reached the query');
+  assert.doesNotMatch(sql, /adult_libraries|adult_genre_scopes/, 'a #535 rule judges library series');
+  assert.deepEqual(p.values, []);
+  const v = V.visible('s', ctx([], { maxAgeRating: 12, adultLibraries: ['lib'] }), new V.Params());
+  assert.doesNotMatch(v, /adult_libraries|adult_genre_scopes/, 'the permission reads a surfacing rule');
+});
+
+test('sanitiseGenreScopes keeps genre -> library ids, drops empty scopes, and anything else is no scope', () => {
+  // Reintroduce by keeping an empty list: it would store a second spelling of "every library".
+  assert.deepEqual(
+    V.sanitiseGenreScopes({ ' Yuri ': ['lib_ab', 'lib_ab', 'bad id!'], yuri: ['lib'], Empty: [], 'line\nbreak': ['lib'] }),
+    { Yuri: ['lib_ab'] },
+  );
+  for (const notMap of [null, undefined, [], ['yuri'], 'yuri', 42]) assert.deepEqual(V.sanitiseGenreScopes(notMap), {});
+  assert.deepEqual(V.sanitiseLibraryIds(['lib', 'private_0f8e-1a', ' lib_ab ', 'lib', 42, 'x y']), ['lib', 'private_0f8e-1a', 'lib_ab']);
+  // A JS judge of something in no library ignores a scoped genre, and keeps an unscoped one.
+  assert.deepEqual([...V.everywhereGenres(['Yuri', ' Ecchi'], { yuri: ['lib'] })], ['ecchi']);
+});

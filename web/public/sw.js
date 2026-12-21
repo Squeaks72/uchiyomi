@@ -307,6 +307,8 @@ self.addEventListener('fetch', (e) => {
   if (url.origin !== location.origin) return;
 
   if (req.mode === 'navigate') {
+    // These online sign-in documents must never replace the offline Home fallback.
+    if (url.pathname.replace(/\/$/, '') === '/mobile-sign-in' || url.pathname.startsWith('/auth/oidc/')) return;
     e.respondWith(
       (async () => {
         // Keyed by PATHNAME, not by the full URL and not always '/'.
@@ -365,6 +367,11 @@ self.addEventListener('fetch', (e) => {
   }
 
   if (url.pathname.startsWith('/api/')) {
+    // Automatic removal needs live proof the server still has the chapter. Never replay a cached list.
+    if (url.searchParams.has('offlineCleanup')) {
+      e.respondWith(fetch(req, { cache: 'no-store' }));
+      return;
+    }
     // Source browsing is never cached here. The Cache API keys by URL with no `Vary` and this cache is
     // origin-scoped and only ever evicted on a VERSION bump -- not on logout. These responses are now
     // per-account (an age-limited account is served a filtered source list, and an account that may not

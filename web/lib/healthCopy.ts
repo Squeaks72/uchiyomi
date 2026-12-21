@@ -534,6 +534,8 @@ export function kindLabel(kind: string, target?: RunTarget | null): string {
     : kind === 'hand:delete-series' ? tr('Deleted from library')
     // 2026-12-16 (bff lib/versionBlocks.ts): Ignore this version, from the series page or Health.
     : kind === 'hand:ignore_version' ? tr('Version ignored')
+    // #530: a series page's "Replace with preferred copies", named as a noun like the others.
+    : kind === 'preferred_copies' ? tr('Preferred-copy replacement')
     // 2026-12-21 (bff routes/admin.ts main-source): Make main on the Sources sheet.
     : kind === 'hand:switch' ? tr('Main source changed')
     : ONE_STEP[kind] ? ONE_STEP[kind]()

@@ -16,6 +16,7 @@ import { scheduleVersionKeeper } from './lib/versionKeeper';
 import { scheduleEndorser } from './lib/endorse';
 import Fastify from 'fastify';
 import { APP_ROUTER_OPTIONS } from './lib/httpLimits';
+import { acceptEmptyChunkedBody } from './lib/emptyBody';
 import cookie from '@fastify/cookie';
 import cors from '@fastify/cors';
 import helmet from '@fastify/helmet';
@@ -213,6 +214,7 @@ async function main() {
     bodyLimit: 2 * 1024 * 1024,
     routerOptions: APP_ROUTER_OPTIONS,
   });
+  acceptEmptyChunkedBody(app);
 
   await app.register(helmet, { contentSecurityPolicy: false, crossOriginResourcePolicy: false });
   // helmet's own policy stays off (its defaults would block the static export's inline scripts); the directives that

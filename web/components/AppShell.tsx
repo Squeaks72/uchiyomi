@@ -3,7 +3,12 @@ import { useEffect, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/auth';
 import { PALETTE_EVENT } from '@/lib/palette';
+import { holdOfflineReader, watchOfflineCleanup } from '@/lib/offlineManagement';
 import { runSmartOffline } from '@/lib/offlineSync';
+import { startOfflineWorker } from '@/lib/offlineJobs';
+import { offlineOutcome } from '@/lib/notices';
+import { offlineFailureText, offlineSavedCount } from './OfflineJobProgress';
+import { useToast } from './Toast';
 import { HostNavigation } from './HostNavigation';
 import { useHostNavigationActive } from '@/lib/hostNavigation/chrome';
 import { BottomNav } from './BottomNav';
@@ -27,7 +32,8 @@ import { IncognitoBanner, useIncognito } from './IncognitoBanner';
 import { AdultBanner } from './AdultToggle';
 import { usePrefetchSeriesOnClick } from '@/lib/seriesPrefetch';
 import { scrollMemory } from '@/lib/scrollMemory';
-import { acknowledgeNativeAppControls } from '@/lib/native';
+import { acknowledgeNativeAppControls, hasNativeSignInLanding } from '@/lib/native';
+import { providerReturnURL } from '@/lib/mobileSignIn';
 import { useNativeNavigationLayout, usesSideNavigation } from '@/lib/nativeLayout';
 
 function Splash() {
@@ -73,11 +79,29 @@ function OfflineBanner({ name }: { name: string }) {
 }
 
 export function AppShell({ children }: { children: React.ReactNode }) {
+  const path = usePathname();
+  useEffect(() => {
+    if (!['/', '/login', '/login/'].includes(path)) return;
+    try {
+      const resume = providerReturnURL(window.sessionStorage, new URL(window.location.href));
+      if (resume) window.location.replace(resume);
+    } catch { /* The browser may disable storage. Ordinary sign-in still works. */ }
+  }, [path]);
+  if (path === '/mobile-sign-in' || path === '/mobile-sign-in/') return <>{children}</>;
   return <><HostNavigation /><AppShellContent>{children}</AppShellContent></>;
+}
+
+// Acquire the shared lock before the first IndexedDB read. If another tab has
+// already started removing a chapter, the reader will see the committed result.
+function ReaderSession({ owner, children }: { owner: string; children: React.ReactNode }) {
+  const [ready, setReady] = useState(false);
+  useEffect(() => holdOfflineReader(owner, () => setReady(true)), [owner]);
+  return ready ? children : null;
 }
 
 function AppShellContent({ children }: { children: React.ReactNode }) {
   const hostNavigation = useHostNavigationActive();
+  const toast = useToast();
   const { status, user } = useAuth();
   const path = usePathname();
   const router = useRouter();
@@ -132,6 +156,27 @@ function AppShellContent({ children }: { children: React.ReactNode }) {
     return () => window.removeEventListener(PALETTE_EVENT, on);
   }, [status]);
 
+  const offlineOwner = status === 'authed' || status === 'offline' ? user?.id : null;
+  useEffect(() => {
+    if (!offlineOwner || isDesktop()) return;
+    return startOfflineWorker(offlineOwner, ({ id, saved, total, error }) => {
+      const key = `offline-job-${id}`;
+      if (error) {
+        toast(`${offlineSavedCount(saved, total)} ${offlineFailureText(error)}`, 'error', { key });
+        return;
+      }
+      const result = offlineOutcome(saved, total, false);
+      if (result) toast(result.msg, result.type, { key });
+    });
+  }, [offlineOwner, toast]);
+
+  const reading = path.startsWith('/reader');
+  const cleanupOwner = status === 'authed' ? user?.id : null;
+  useEffect(() => {
+    if (!cleanupOwner || reading || isDesktop()) return;
+    return watchOfflineCleanup(cleanupOwner);
+  }, [cleanupOwner, reading]);
+
   // smart offline: keep favorites' latest unread chapters downloaded. Never on desktop, where "Save offline"
   // is hidden: it would copy chapters already on this disk into the window's storage (lib/desktop.ts).
   const so = user?.settings?.smartOffline;
@@ -152,11 +197,15 @@ function AppShellContent({ children }: { children: React.ReactNode }) {
   // this line and an unauthenticated visitor gets exactly that.
   // In the desktop app's own window there is no password to type: DesktopReconnect retries the app's own
   // sign-in instead. Anywhere else, including a browser tab on the desktop app's port, the sign-in screen.
+  if (status === 'anon' && hasNativeSignInLanding()) {
+    return <div data-uchiyomi-hosted-sign-in role="status" aria-label={tr('Loading…')}><Splash /></div>;
+  }
   if (status === 'anon') return desktopShell() ? <DesktopReconnect /> : <LoginScreen />;
 
   // Reachable for `offline` as well as `authed`: a downloaded chapter is the whole point of opening the app
   // with no network, and everything the reader needs is already in IndexedDB.
   const immersive = path.startsWith('/reader');
+  if (immersive && user && !isDesktop()) return <ReaderSession key={user.id} owner={user.id}>{children}</ReaderSession>;
   if (immersive) return <>{children}</>;
 
   // Offline, only the downloads are real. Everything else is built from the server.
