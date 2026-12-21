@@ -11,6 +11,8 @@ import { actionForKey, keyMapFor, normalize } from '../lib/readerKeys';
 const read = (f: string) => readFileSync(join(__dirname, '..', f), 'utf8');
 const page = read('app/reader/page.tsx');
 const sheet = read('components/ReaderSettings.tsx');
+// The auto-scroll transport moved out of the page into lib/useReaderAuto.ts (audit batch 3, 2026-12-21).
+const auto = read('lib/useReaderAuto.ts');
 
 // ---- R1: Space turns the page; a key's auto-scroll is never saved ----
 
@@ -25,10 +27,10 @@ test('R1: Space is the page key it is bound as, and the auto-scroll keys see it 
 });
 
 test('R1: a key starts auto-scroll for the session only; only the sheet saves it on', () => {
-  const toggle = page.slice(page.indexOf('const autoToggle = () => {'), page.indexOf('const autoSkip'));
+  const toggle = auto.slice(auto.indexOf('const autoToggle = () => {'), auto.indexOf('const autoSkip'));
   assert.match(toggle, /setAutoTemp\(\{ scroll: 2, page: 8 \}\)/);
   assert.doesNotMatch(toggle, /setPref/, 'a key writes the speed into the settings again');
-  assert.match(page, /const autoSwitch = \(on: boolean\) => \{[\s\S]{0,300}autoChosen: true/);
+  assert.match(auto, /const autoSwitch = \(on: boolean\) => \{[\s\S]{0,300}autoChosen: true/);
   assert.match(page, /setZoom\(1\);\s*setAutoTemp\(null\);/, 'a key\'s run outlives the chapter it was started in');
   // The shortcut list names Space for auto-scroll only when no action has it.
   const list = read('components/ReaderShortcuts.tsx');
