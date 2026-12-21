@@ -180,3 +180,14 @@ test('a flagged title whose only genre is Manhwa stays hidden; one content genre
   assert.equal(judgeResult({ title: 'Plain Name', contentRating: 'suggestive' }, flagged, admin), 'safe', 'a MangaDex rating');
   assert.equal(judgeResult({ title: 'Plain Name', genres: ['Manhwa'] }, flagged, admin, { safeFilter: true }), 'safe', 'the source\'s Safe filter');
 });
+
+test('horny and sexually hide a title; sexual alone and words that contain them do not', () => {
+  const admin = { genres: ['hentai'], sources: [] };
+  const koko = 'The Hero Who Returned from Another World Is Too Sexually Attractive, so He Sleeps with Every Horny Heroine He Desires';
+  assert.equal(judgeResult({ title: koko, genres: ['Adventure', 'Fantasy', 'Harem', 'Isekai', 'Romance', 'School Life', 'Slice of Life'], genresChecked: true }, flagged, admin), 'adult');
+  assert.equal(judgeResult({ title: 'The Horniest Knight', genres: ['Action'] }, plain, admin), 'adult');
+  assert.equal(judgeResult({ title: 'Sexually Frustrated', genres: ['Comedy'] }, plain, admin), 'adult');
+  for (const t of ['Sexual Awakening', 'Hornet Squad', 'Thornyard', 'Asexually Speaking']) {
+    assert.equal(judgeResult({ title: t, genres: ['Drama'], genresChecked: true }, flagged, admin), 'safe', t);
+  }
+});

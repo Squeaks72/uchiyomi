@@ -37,7 +37,9 @@ const EXPLICIT_WORDS = EXPLICIT_TITLE_WORDS;
  * they are not in EXPLICIT_TITLE_WORDS. Whole words: "Another" is not NTR. Reintroduce by dropping it: "Omega Scans' Milf
  * title and ToonTop's Uncensored one stay hidden" in adultResults.test.ts sees them shown.
  */
-const JUDGE_WORDS = /\b(?:milf|ntr|netorare|ecchi)\b/i;
+// horny/hornier/horniest and sexually (2026-12-21, Tim): KokoMangas' "...Sleeps with Every Horny Heroine..." lists only plain
+// genres. Not bare "sexual": "Sexual Awakening"-style titles are not explicit by that word alone.
+const JUDGE_WORDS = /\b(?:milf|ntr|netorare|ecchi|horn(?:y|ier|iest)|sexually)\b/i;
 const explicitText = (t: string) => EXPLICIT_WORDS.test(t) || JUDGE_WORDS.test(t);
 /**
  * Tags that say what form a title takes, not what is in it (2026-12-21): a details page listing only these is no evidence a
