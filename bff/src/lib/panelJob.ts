@@ -1,10 +1,11 @@
 import { join } from 'path';
 import { q } from './db';
 import { tryJobLock } from './jobLock';
-import { busyWith, waitQuiet } from './quietGate';
+import { busyWith, heavyTurn, waitQuiet } from './quietGate';
 import { cbzPageAt, LIBRARY_ROOT, onScanDone } from './library';
 import { catalogRootUnavailable } from './catalogRootGuard';
-import { detectPanels, PANEL_VERSION, releaseModels, TIER_ORDER, type Box, type Tier } from './panelDetect';
+import { PANEL_VERSION, TIER_ORDER, type Box, type Tier } from './panelDetect';
+import { detectPanelsIsolated, releasePanelWorker } from './panelWorker';
 
 /**
  * Panel detection over the library (Reader → Panel view; Admin → Panel detection), shaped after `pageHashJob.ts`: an advisory lock so
@@ -147,7 +148,7 @@ async function detectBookNow(b: BookRow, opts: DetectOptions): Promise<{ ok: num
     const row = have.get(page);
     if (!opts.force && row?.candidates[opts.tier]) { if (last) break; continue; }
     try {
-      const d = await detectPanels(img.bytes, opts.tier);
+      const d = await detectPanelsIsolated(img.bytes, opts.tier); // in its own process (lib/panelWorker.ts)
       const found = JSON.stringify({ [opts.tier]: { boxes: d.boxes.map(store) } });
       // Chosen: what a person asked for, or -- on a page with no answer yet -- this tier. Their rejection stands against a pass.
       await q(
@@ -168,7 +169,7 @@ async function detectBookNow(b: BookRow, opts: DetectOptions): Promise<{ ok: num
       panelState.failed++;
       panelState.lastError = (e as Error)?.message ?? String(e);
       // A model that cannot be downloaded or loaded fails every page: stop at the first, with the reason on the status line.
-      if (/model|download|wasm|session/i.test(panelState.lastError)) throw e;
+      if (/model|download|wasm|session|worker/i.test(panelState.lastError)) throw e;
     }
     if (last) break;
     await new Promise((r) => setImmediate(r)); // a breath: the server is also answering requests
@@ -214,8 +215,8 @@ export function requestDetect(bookIds: string[], opts: DetectOptions): void {
       console.warn('[panels] request failed:', panelState.lastError);
     } finally {
       endRun();
-      // A model is tens of MB of memory: only a nightly pass that goes on to the next chapter should keep it loaded.
-      releaseModels();
+      // A model is tens of MB of memory: stop the worker now rather than at its idle timeout (lib/panelWorker.ts).
+      releasePanelWorker();
     }
   });
 }
@@ -304,7 +305,8 @@ export async function runPanelBackfill(opts: PassOptions = {}): Promise<PanelPro
           for (const b of batch) {
             if (Date.now() > deadline) break;
             panelState.current = b.title || `Chapter ${b.number}`;
-            await detectBookNow(b, { tier });
+            // A chapter is one turn of the heavy jobs (lib/quietGate.ts): page hashes or edge marks running now go in between.
+            await heavyTurn(() => detectBookNow(b, { tier }));
             panelState.chapters++;
           }
           panelState.remaining = await panelsRemaining().catch(() => null);
@@ -315,7 +317,7 @@ export async function runPanelBackfill(opts: PassOptions = {}): Promise<PanelPro
         console.warn('[panels] pass stopped:', panelState.lastError);
       } finally {
         endRun();
-        releaseModels();
+        releasePanelWorker();
       }
     });
     await q('UPDATE server_settings SET panels_last_run = now() WHERE id = 1').catch(() => {});

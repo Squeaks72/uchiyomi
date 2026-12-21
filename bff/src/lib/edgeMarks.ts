@@ -3,7 +3,7 @@ import { join } from 'path';
 import sharp from 'sharp';
 import { q, one } from './db';
 import { tryJobLock } from './jobLock';
-import { waitQuiet } from './quietGate';
+import { heavyTurn, waitQuiet } from './quietGate';
 import { cbzPageAt, LIBRARY_ROOT } from './library';
 
 /**
@@ -193,7 +193,7 @@ export async function runEdgeMarks(opts: { max?: number } = {}): Promise<EdgeMar
       for (const t of batch) {
         // Never twice in one pass, read or not: a file replaced moments ago may not have its new mtime in the catalog yet.
         skip.push(t.path);
-        const m = await checkFile(t).catch(() => null);
+        const m = await heavyTurn(() => checkFile(t)).catch(() => null); // one heavy job at a time (lib/quietGate.ts)
         if (!m) continue;
         emState.chapters++;
         if (m.length) emState.marked++;

@@ -41,3 +41,21 @@ export async function waitQuiet(o: { deadline?: number; pollMs?: number; onPause
     await new Promise((r) => setTimeout(r, o.pollMs ?? QUIET_POLL_MS));
   }
 }
+
+/**
+ * One heavy background job at a time (2026-12-21). Page hashes, edge marks and panel detection each decode chapter pages, and each
+ * kept its own lock, so nothing stopped all three running at once: measured on timnode, a panel pass alone took the container to
+ * 120-180% CPU and +160 MiB, and the passes are scheduled hours apart only by their boot slots. Each pass takes a turn per chapter
+ * through `heavyTurn`, so two passes that meet take turns instead of stacking. A person's request for panels (Series -> Panel
+ * detection) does not queue here: it is one chapter, asked for by someone waiting for it.
+ */
+let heavyChain: Promise<unknown> = Promise.resolve();
+let heavyWaiting = 0;
+export function heavyTurn<T>(fn: () => Promise<T>): Promise<T> {
+  heavyWaiting++;
+  const run = heavyChain.then(() => { heavyWaiting--; return fn(); });
+  heavyChain = run.catch(() => {});
+  return run;
+}
+/** How many turns are queued behind the one running (tests, status). */
+export const heavyQueued = (): number => heavyWaiting;

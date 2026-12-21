@@ -1,7 +1,7 @@
 import { join } from 'path';
 import { q } from './db';
 import { tryJobLock } from './jobLock';
-import { waitQuiet } from './quietGate';
+import { heavyTurn, waitQuiet } from './quietGate';
 import { eachChapterPage, LIBRARY_ROOT } from './library';
 import { catalogRootUnavailable } from './catalogRootGuard';
 import { pageHash } from './pageHash';
@@ -19,7 +19,9 @@ import { pageHash } from './pageHash';
  */
 const LOCK = 0x70616765; // 'page'
 const BATCH = 40;        // chapters per batch, not pages -- one chapter is tens of decodes
-const CONCURRENCY = 2;
+// One chapter at a time (was two until 2026-12-21), each its own turn of the heavy jobs (lib/quietGate.ts heavyTurn): a panel
+// pass or an edge-mark pass that meets this one goes in between its chapters rather than beside them.
+const CONCURRENCY = 1;
 
 export interface PageHashProgress {
   running: boolean;
@@ -160,7 +162,7 @@ export async function runPageHashBackfill(opts: { max?: number } = {}): Promise<
       if (!batch.length) break;
 
       await pool_(batch, CONCURRENCY, async (b) => {
-        const r = await hashChapter(b);
+        const r = await heavyTurn(() => hashChapter(b));
         phState.chapters++;
         phState.pages += r.ok;
         phState.failed += r.bad;

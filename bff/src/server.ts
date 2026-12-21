@@ -114,6 +114,10 @@ import { acceptChunkedNoBody } from './lib/chunkedNoBody';
 import { ensureDesktopUser } from './lib/desktopUser';
 import { initialiseBulkChapterDeleteRuns } from './lib/bulkChapterDelete';
 import { authFacts, authModeProblems, authModeWarnings } from './lib/authMode';
+import { applyImageLimits } from './lib/imageLimits';
+
+// Before anything decodes an image: libvips' defaults are a thread per core per operation (lib/imageLimits.ts).
+applyImageLimits();
 
 async function main() {
   // A TRUST_PROXY entry Fastify cannot read stops the server here, naming the entry, before the migrations run; one that

@@ -187,9 +187,13 @@ export function trendOf(now: { status: HealthStatus; count: number }, then: { st
 /** Per check: when its current non-ok streak began (the first row after its last ok one), and its row from >= 20 h earlier. */
 async function sinceAndThen(at: string): Promise<{ since: Map<string, string>; then: Map<string, { status: HealthStatus; count: number }> }> {
   const since = await q<{ check_id: string; since: Date }>(
-    `SELECT h.check_id, min(h.at) AS since FROM health_history h
-      WHERE h.at <= $1::timestamptz
-        AND h.at > COALESCE((SELECT max(o.at) FROM health_history o WHERE o.check_id = h.check_id AND o.status = 'ok' AND o.at <= $1::timestamptz), '-infinity')
+    // Each check's last ok row once, then joined: the correlated form looked it up again for EVERY row, and a check with no
+    // ok row walked all of its own rows each time -- 10-11 s of one core per Health read on timnode's 24k rows (2026-12-21),
+    // 30 ms like this, same answer.
+    `WITH last_ok AS (
+       SELECT check_id, max(at) AS ok_at FROM health_history WHERE status = 'ok' AND at <= $1::timestamptz GROUP BY check_id)
+     SELECT h.check_id, min(h.at) AS since FROM health_history h LEFT JOIN last_ok l USING (check_id)
+      WHERE h.at <= $1::timestamptz AND h.at > COALESCE(l.ok_at, '-infinity')
       GROUP BY h.check_id`, [at]).catch(() => []);
   const then = await q<{ check_id: string; status: HealthStatus; count: number }>(
     `SELECT DISTINCT ON (check_id) check_id, status, count FROM health_history
