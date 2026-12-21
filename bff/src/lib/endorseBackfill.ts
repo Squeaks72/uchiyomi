@@ -7,11 +7,12 @@
 //
 // WHAT IT DOES, per series
 //   The same re-endorse a switch does (lib/endorse.ts endorseReview with imports, runEndorse): the main source's copy goes on every
-//   imported chapter it has, the imported file kept beside it as an @imported version. The same keeps: a hand endorsement, a version
-//   an admin ignored, a 1-2 page placeholder and a chapter the main lacks stay as they are. Only imported chapters are taken here --
-//   chapters filed under another source than the main are the ordinary endorse rule's, and out of this job's count.
+//   imported chapter it has, the imported file kept beside it as an @imported version -- and, the owner's second decision the same
+//   day, on every chapter downloaded from another source than the main (4,891 in 63 series on timnode), that copy kept as a version
+//   under its source. The same keeps: a hand endorsement, a version an admin ignored, a 1-2 page placeholder and a chapter the main
+//   lacks stay as they are.
 //   Every batch is journaled ('endorse', lib/repairJournal.ts) under one hand run per series (hand:switch, lib/handUndo.ts), so
-//   Recent repairs lists each series with its own Undo, which puts the imported files back (undoEndorse below).
+//   Recent repairs lists each series with its own Undo, which puts the copies they had back (undoEndorse below).
 //
 // WHEN
 //   Only inside the night window (ENDORSE_BACKFILL_HOURS, default 23-7 in the server's TZ), only while lib/quietGate.ts says the
@@ -99,29 +100,51 @@ export function setBackfillClock(fn: (() => Date) | null): void { clock = fn ?? 
 // ── the queue ─────────────────────────────────────────────────────────────────────────────────────────────────────
 
 /**
- * The series it is for, once: every series with a main source that holds imported chapters (no source stamp) its main source lists.
- * The counts are the job's denominators ("X of 192 series, Y of 10,712 chapters"); a series added later is not this job's, it is
- * switched under the new rule. A second call does nothing.
+ * The chapters this job moves, per series: imported chapters (no source stamp) and, since the owner's second decision the same
+ * day, chapters downloaded from another source than the main -- each where the main source lists the number and no admin
+ * endorsed another copy by hand. `others` false: imports only (the first seed).
  */
-export async function seedBackfill(): Promise<{ seeded: boolean; series: number; chapters: number }> {
-  const had = await one<{ total_series: number; total_chapters: number }>('SELECT total_series, total_chapters FROM endorse_backfill_state WHERE id = 1');
-  if (had) return { seeded: false, series: had.total_series, chapters: had.total_chapters };
-  const rows = await q<{ id: string; source_id: string; n: number }>(
+async function candidates(others: boolean): Promise<Array<{ id: string; source_id: string; n: number }>> {
+  return q<{ id: string; source_id: string; n: number }>(
     `SELECT s.id, s.source_id, count(*)::int AS n
        FROM lib_series s JOIN lib_books b ON b.series_id = s.id
       WHERE ${visibleToAll('s')} AND s.source_id IS NOT NULL
-        AND b.source_id IS NULL AND b.pruned_at IS NULL AND b.number_end IS NULL
+        AND ${others ? 'b.source_id IS NOT NULL AND b.source_id <> s.source_id' : 'b.source_id IS NULL'}
+        AND b.pruned_at IS NULL AND b.number_end IS NULL
+        ${others ? 'AND NOT EXISTS (SELECT 1 FROM series_chapter_endorse e WHERE e.series_id = s.id AND e.number = b.number)' : ''}
         AND EXISTS (SELECT 1 FROM series_listing l, jsonb_array_elements(l.copies) c
                      WHERE l.series_id = s.id AND l.number = b.number AND c->>'source' = s.source_id)
       GROUP BY s.id, s.source_id`);
+}
+
+/**
+ * The series it is for, once: every series with a main source holding imported chapters, or chapters from another source, that its
+ * main source lists. The counts are the job's denominators ("X of 255 series, Y of 15,603 chapters"); a series added later is not
+ * this job's, it is switched under the new rule. A queue seeded before the other sources' chapters were this job's (2026-12-21,
+ * imports only) gets them added once (others_at), its totals with them. A second call does nothing.
+ */
+export async function seedBackfill(): Promise<{ seeded: boolean; series: number; chapters: number }> {
+  const had = await one<{ total_series: number; total_chapters: number; others_at: Date | null }>(
+    'SELECT total_series, total_chapters, others_at FROM endorse_backfill_state WHERE id = 1');
+  if (had?.others_at) return { seeded: false, series: had.total_series, chapters: had.total_chapters };
+  const rows = [...(had ? [] : await candidates(false)), ...await candidates(true)];
   for (const r of rows) {
-    await q(`INSERT INTO endorse_backfill (series_id, source_id, planned, run_id) VALUES ($1, $2, $3, $4::uuid) ON CONFLICT (series_id) DO NOTHING`,
+    // A series already queued takes the other chapters on top; one already finished (not one undone) is queued again for them.
+    await q(`INSERT INTO endorse_backfill (series_id, source_id, planned, run_id) VALUES ($1, $2, $3, $4::uuid)
+             ON CONFLICT (series_id) DO UPDATE SET planned = endorse_backfill.planned + EXCLUDED.planned,
+               state = CASE WHEN endorse_backfill.state = 'done' THEN 'queued' ELSE endorse_backfill.state END,
+               finished_at = CASE WHEN endorse_backfill.state = 'done' THEN NULL ELSE endorse_backfill.finished_at END,
+               kept = CASE WHEN endorse_backfill.state = 'done' THEN 0 ELSE endorse_backfill.kept END`,
       [r.id, r.source_id, r.n, randomUUID()]);
   }
-  const chapters = rows.reduce((a, r) => a + Number(r.n), 0);
-  const ins = await q(`INSERT INTO endorse_backfill_state (id, total_series, total_chapters) VALUES (1, $1, $2) ON CONFLICT (id) DO NOTHING RETURNING id`,
-    [rows.length, chapters]);
-  return { seeded: ins.length > 0, series: rows.length, chapters };
+  const t = await one<{ series: number; chapters: number }>(
+    'SELECT count(*)::int AS series, COALESCE(sum(planned), 0)::int AS chapters FROM endorse_backfill');
+  const ins = await q(
+    `INSERT INTO endorse_backfill_state (id, total_series, total_chapters, others_at) VALUES (1, $1, $2, now())
+     ON CONFLICT (id) DO UPDATE SET total_series = EXCLUDED.total_series, total_chapters = EXCLUDED.total_chapters, others_at = now()
+       WHERE endorse_backfill_state.others_at IS NULL
+     RETURNING id`, [t?.series ?? 0, t?.chapters ?? 0]);
+  return { seeded: ins.length > 0, series: t?.series ?? 0, chapters: t?.chapters ?? 0 };
 }
 
 export interface BackfillRow {
@@ -206,7 +229,7 @@ const listedTonight = new Set<string>();
 
 /** What one book looked like before its import was replaced: what an Undo puts back on the row. */
 interface BookBefore {
-  bookId: string; number: number; scanlator: string | null; source_chapter_id: string | null; missing_pages: number[] | null;
+  bookId: string; number: number; source_id: string | null; scanlator: string | null; source_chapter_id: string | null; missing_pages: number[] | null;
   lang: string | null; chapter_name: string | null; chapter_name_source: string | null; pages: number;
 }
 /** What an 'endorse' journal row holds. */
@@ -230,7 +253,8 @@ export async function workSeries(row: BackfillRow, budget: number, log?: Log): P
   const review = await endorseReview(row.series_id, { imports: true });
   const now = clock().getTime();
   const failed = row.failed ?? {};
-  const imports = review.steps.filter((t) => t.from === null && t.source === row.source_id);
+  // Imports and other sources' downloads alike: every step onto the main (a hand endorsement plans its own source, never this).
+  const imports = review.steps.filter((t) => t.source === row.source_id);
   const given = imports.filter((t) => (failed[t.bookId]?.n ?? 0) >= FAIL_MAX).length;
   const ready = imports.filter((t) => (failed[t.bookId]?.n ?? 0) < FAIL_MAX && (failed[t.bookId]?.at ?? 0) < now - FAIL_RETRY_MS);
   if (!ready.length) {
@@ -248,7 +272,7 @@ export async function workSeries(row: BackfillRow, budget: number, log?: Log): P
   }
   const take = ready.slice(0, Math.max(1, budget));
   const before = await q<BookBefore & { id: string }>(
-    `SELECT id, id AS "bookId", number::float8 AS number, scanlator, source_chapter_id, missing_pages, lang, chapter_name, chapter_name_source, pages
+    `SELECT id, id AS "bookId", number::float8 AS number, source_id, scanlator, source_chapter_id, missing_pages, lang, chapter_name, chapter_name_source, pages
        FROM lib_books WHERE id = ANY($1::text[])`, [take.map((t) => t.bookId)]);
   if (!row.started_at) await q('UPDATE endorse_backfill SET started_at = now() WHERE series_id = $1', [row.series_id]);
   // The refetch reads the series' listing from its source first; once a night per series is enough (a long series is many batches).
@@ -407,7 +431,7 @@ export async function backfillStatus(): Promise<BackfillStatus> {
 // ── Undo ──────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 /**
- * Put the imported files back on the chapters one batch moved (an 'endorse' journal row): the main source's copy becomes a kept
+ * Put the copies they had (an import, or another source's download) back on the chapters one batch moved (an 'endorse' journal row): the main source's copy becomes a kept
  * version again, the @imported version the chapter's file, and the row says what it said before. A chapter changed since (another
  * copy endorsed, fetched again, deleted) is left as it is now. The series is taken out of the backfill for good: an Undo is the
  * owner saying no for that series.
@@ -430,8 +454,10 @@ export async function undoEndorse(u: EndorseUndo): Promise<UndoOutcome> {
         'SELECT file, root, source_id, pruned_at IS NOT NULL AS pruned FROM lib_books WHERE id = $1', [it.bookId]);
       if (!b || b.pruned) { left.push({ bookId: it.bookId, why: 'gone' }); continue; }
       if (b.source_id !== u.source) { left.push({ bookId: it.bookId, why: 'moved' }); continue; }
+      // The copy it had: an import (IMPORTED_KEY) or another source's download, kept as a version under its source.
+      const was = it.source_id ?? IMPORTED_KEY;
       const v = await one<{ file: string; root: string | null; pages: number | null; scanlator: string | null }>(
-        'SELECT file, root, pages, scanlator FROM lib_book_versions WHERE book_id = $1 AND source_id = $2', [it.bookId, IMPORTED_KEY]);
+        'SELECT file, root, pages, scanlator FROM lib_book_versions WHERE book_id = $1 AND source_id = $2', [it.bookId, was]);
       if (!v) { left.push({ bookId: it.bookId, why: 'file_gone' }); continue; }
       const root = resolve(b.root || DL_ROOT), vroot = resolve(v.root || DL_ROOT);
       const abs = resolve(root, b.file), vabs = resolve(vroot, v.file);
@@ -442,12 +468,12 @@ export async function undoEndorse(u: EndorseUndo): Promise<UndoOutcome> {
       try { await rename(vabs, abs); } catch { left.push({ bookId: it.bookId, why: 'file_gone' }); continue; }
       // mtime 0: the next scan of the folder (below) reads the file again -- its pages, size and fingerprint.
       await q(
-        `UPDATE lib_books SET source_id = NULL, scanlator = $2, source_chapter_id = $3, missing_pages = $4::int[], lang = $5,
+        `UPDATE lib_books SET source_id = $9, scanlator = $2, source_chapter_id = $3, missing_pages = $4::int[], lang = $5,
                 chapter_name = COALESCE($6, chapter_name), chapter_name_source = $7, pages = $8, mtime = 0, page_dims = NULL, page_dims_version = NULL
           WHERE id = $1`,
         [it.bookId, it.scanlator, it.source_chapter_id, it.missing_pages, it.lang, it.chapter_name, it.chapter_name_source,
-          Number(v.pages ?? it.pages) || it.pages || 0]);
-      await q('DELETE FROM lib_book_versions WHERE book_id = $1 AND source_id = $2', [it.bookId, IMPORTED_KEY]);
+          Number(v.pages ?? it.pages) || it.pages || 0, it.source_id ?? null]);
+      await q('DELETE FROM lib_book_versions WHERE book_id = $1 AND source_id = $2', [it.bookId, was]);
       back++;
     }
   } finally {

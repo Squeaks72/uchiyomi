@@ -2538,6 +2538,9 @@ CREATE TABLE IF NOT EXISTS endorse_backfill_state (
   total_series   int NOT NULL DEFAULT 0,
   total_chapters int NOT NULL DEFAULT 0
 );
+-- When the chapters downloaded from another source than the main joined the job (2026-12-21, the owner's second decision): a queue
+-- seeded with imports alone gets them added once, its totals with them.
+ALTER TABLE endorse_backfill_state ADD COLUMN IF NOT EXISTS others_at timestamptz;
 -- What each night moved per source: the nightly cap and the per-source cap survive a restart.
 CREATE TABLE IF NOT EXISTS endorse_backfill_night (
   night     date NOT NULL,

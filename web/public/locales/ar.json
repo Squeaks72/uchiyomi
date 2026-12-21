@@ -7099,9 +7099,9 @@
   "1 series waiting": "1 series waiting",
   "{n} series waiting": "{n} series waiting",
   "again {when}": "again {when}",
-  "Each series is a run under Recent repairs: its Undo puts the imported files back.": "Each series is a run under Recent repairs: its Undo puts the imported files back.",
-  "Put {to}’s copy on 1 imported chapter of “{title}”": "Put {to}’s copy on 1 imported chapter of “{title}”",
-  "Put {to}’s copy on {n} imported chapters of “{title}”": "Put {to}’s copy on {n} imported chapters of “{title}”",
-  "Imported chapters moved onto the main source": "Imported chapters moved onto the main source",
+  "Each series is a run under Recent repairs: its Undo puts the copies it had back.": "Each series is a run under Recent repairs: its Undo puts the copies it had back.",
+  "Put {to}’s copy on 1 chapter of “{title}”": "Put {to}’s copy on 1 chapter of “{title}”",
+  "Put {to}’s copy on {n} chapters of “{title}”": "Put {to}’s copy on {n} chapters of “{title}”",
+  "Chapters moved onto the main source": "Chapters moved onto the main source",
   "Last night: 1 chapter": "Last night: 1 chapter"
 }

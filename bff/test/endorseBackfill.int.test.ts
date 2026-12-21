@@ -96,6 +96,16 @@ before(async () => {
   await q(`INSERT INTO chapter_version_blocks (series_id, source_id, number, chapter_id) VALUES ($1,$2,2,$3)`, [S.one, A, `${A}:2`]);
   // two: imports 1-2 on A, both listed.
   await seed(S.two, A, 2, [1, 2]);
+  // ...and 3 and 4 downloaded from OTHER, both listed on A: 3 moves too (kept as OTHER's version); 4 an admin endorsed by hand.
+  for (const k of [3, 4]) {
+    writeFileSync(join(ROOT, S.two, `Chapter ${k}.cbz`), `other ${S.two} ${k}`);
+    await q(`INSERT INTO lib_books (id, series_id, source, file, number, title, pages, root, source_id, scanlator)
+             VALUES ($1,$2,'T!ebf',$3,$4,$5,20,$6,$7,'old group')`, [`b_${S.two}_${k}`, S.two, `${S.two}/Chapter ${k}.cbz`, k, `Chapter ${k}`, ROOT, OTHER]);
+    const copies = [copy(OTHER, k), copy(A, k)];
+    await q(`INSERT INTO series_listing (series_id, number, title, source_id, chosen, copies) VALUES ($1,$2,$3,$4,$5::jsonb,$6::jsonb)`,
+      [S.two, k, `Chapter ${k}`, A, JSON.stringify({ ...copies[0], number: k }), JSON.stringify(copies)]);
+  }
+  await q(`INSERT INTO series_chapter_endorse (series_id, number, source_id) VALUES ($1, 4, $2)`, [S.two, OTHER]);
   // cool: one import on B, whose source asked for a break.
   await seed(S.cool, B, 1, [1]);
   await q(`INSERT INTO source_health (source_id, blocked_until) VALUES ($1, now() + interval '2 hours')
@@ -125,15 +135,26 @@ test('the night window, the night a moment belongs to and when the next one open
   assert.equal(bf.nextOpen(at(12), w).getDate(), 21);
 });
 
-test('seeded once: the series with imports their main source lists, and those chapters', { skip }, async () => {
+test('seeded once: imports and other sources\' downloads the main source lists; a queue seeded with imports alone gets the rest once', { skip }, async () => {
   const r = await bf.seedBackfill();
-  // Other series of the database may be counted too; ours are there with their planned counts.
-  const rows = await q('SELECT series_id, source_id, planned, state FROM endorse_backfill WHERE series_id = ANY($1) ORDER BY series_id', [ALL]);
-  assert.deepEqual(rows.map((x: any) => [x.series_id, x.source_id, x.planned, x.state]), [
-    [S.cool, B, 1, 'queued'], [S.one, A, 2, 'queued'], [S.two, A, 2, 'queued'],
-  ]);
+  // Other series of the database may be counted too; ours are there with their planned counts (two: 2 imports + chapter 3).
+  const rows = async () => (await q('SELECT series_id, source_id, planned, state FROM endorse_backfill WHERE series_id = ANY($1) ORDER BY series_id', [ALL]))
+    .map((x: any) => [x.series_id, x.source_id, x.planned, x.state]);
+  const want = [[S.cool, B, 1, 'queued'], [S.one, A, 2, 'queued'], [S.two, A, 3, 'queued']];
+  assert.deepEqual(await rows(), want);
   assert.equal(r.seeded, true);
-  assert.ok(r.series >= 3 && r.chapters >= 5);
+  const all = (await q('SELECT count(*)::int AS s, sum(planned)::int AS c FROM endorse_backfill'))[0];
+  assert.deepEqual([r.series, r.chapters], [all.s, all.c]);
+
+  // The queue as the first seed (imports alone) left it: the other sources' chapters join once, the totals with them.
+  await q(`UPDATE endorse_backfill SET planned = 2 WHERE series_id = $1`, [S.two]);
+  await q(`UPDATE endorse_backfill_state SET others_at = NULL, total_chapters = total_chapters - 1`);
+  const topped = await bf.seedBackfill();
+  assert.equal(topped.seeded, true);
+  assert.deepEqual(await rows(), want, 'two takes its other source\'s chapter on top');
+  const st = (await q('SELECT total_series, total_chapters, others_at FROM endorse_backfill_state'))[0];
+  assert.deepEqual([st.total_series, st.total_chapters], [all.s, all.c]);
+  assert.ok(st.others_at);
   const again = await bf.seedBackfill();
   assert.equal(again.seeded, false, 'a second call adds nothing');
   // A series added afterwards is not this job's.
@@ -173,13 +194,17 @@ test('a night moves the imports with the same keeps, journals each series as a h
       'the night\'s count is kept, so a restart keeps the cap');
     assert.equal(await bf.backfillTick(undefined, { freeBytes: async () => 1e15 }), 0, 'tonight\'s share is taken');
 
-    // The next night: two moves its last chapter and is found finished.
+    // The next night: two moves its last import and OTHER's chapter 3 (A's share of 2 again); 4 stays, endorsed by hand.
     bf.setBackfillClock(() => at(23, 22));
-    assert.equal(await bf.backfillTick(undefined, { freeBytes: async () => 1e15 }), 1);
+    assert.equal(await bf.backfillTick(undefined, { freeBytes: async () => 1e15 }), 2);
     rows = await q('SELECT series_id, moved, kept, state FROM endorse_backfill WHERE series_id = ANY($1) ORDER BY series_id', [ALL]);
     assert.deepEqual(rows.map((x: any) => [x.series_id, x.moved, x.kept, x.state]), [
-      [S.cool, 0, 0, 'queued'], [S.one, 1, 1, 'done'], [S.two, 2, 0, 'done'],
+      [S.cool, 0, 0, 'queued'], [S.one, 1, 1, 'done'], [S.two, 3, 0, 'queued'],
     ]);
+    const two = await q('SELECT number::int AS n, source_id FROM lib_books WHERE series_id = $1 ORDER BY number', [S.two]);
+    assert.deepEqual(two.map((b: any) => [b.n, b.source_id]), [[1, A], [2, A], [3, A], [4, OTHER]]);
+    assert.deepEqual((await q(`SELECT source_id FROM lib_book_versions WHERE book_id = $1`, [`b_${S.two}_3`])).map((v: any) => v.source_id), [OTHER],
+      'the other source\'s copy is kept as a version under its source');
     const books = await q('SELECT number::int AS n, source_id FROM lib_books WHERE series_id = $1 ORDER BY number', [S.one]);
     assert.deepEqual(books.map((b: any) => [b.n, b.source_id]), [[1, A], [2, null], [3, null]]);
     assert.equal(readFileSync(join(ROOT, S.one, 'Chapter 1.cbz'), 'utf8'), `main copy b_${S.one}_1`);
@@ -192,7 +217,7 @@ test('a night moves the imports with the same keeps, journals each series as a h
     assert.deepEqual(runs.map((r: any) => [r.kind, r.sid, r.jkind]), [['hand:switch', S.one, 'endorse'], ['hand:switch', S.two, 'endorse']]);
 
     const st = await bf.backfillStatus();
-    assert.equal(st.tonight.moved, 1);
+    assert.equal(st.tonight.moved, 2);
     assert.ok(st.waiting.some((w) => w.seriesId === S.cool && w.why === 'source_cooling'));
     assert.equal(st.lastNight?.moved, 2);
   } finally { delete process.env.ENDORSE_BACKFILL_SOURCE_MAX; }
@@ -204,6 +229,10 @@ test('the source back: the waiting series moves once its retry time has passed',
   assert.equal(await bf.backfillTick(undefined, { freeBytes: async () => 1e15 }), 0, 'not before its retry time');
   bf.setBackfillClock(() => at(3, 23));
   assert.equal(await bf.backfillTick(undefined, { freeBytes: async () => 1e15 }), 1);
+  // The night after, two is found finished: nothing left but the hand endorsement.
+  bf.setBackfillClock(() => at(23, 23));
+  assert.equal(await bf.backfillTick(undefined, { freeBytes: async () => 1e15 }), 0);
+  assert.deepEqual((await q('SELECT moved, kept, state FROM endorse_backfill WHERE series_id = $1', [S.two]))[0], { moved: 3, kept: 0, state: 'done' });
 });
 
 test('Undo puts the imported files back and takes the series out of the backfill', { skip }, async () => {
@@ -216,7 +245,11 @@ test('Undo puts the imported files back and takes the series out of the backfill
     assert.ok('ok' in out, JSON.stringify(out));
   }
   const books = await q('SELECT number::int AS n, source_id, scanlator, source_chapter_id, mtime FROM lib_books WHERE series_id = $1 ORDER BY number', [S.two]);
-  assert.deepEqual(books.map((b: any) => [b.n, b.source_id, b.scanlator, b.source_chapter_id]), [[1, null, 'old group', null], [2, null, 'old group', null]]);
+  assert.deepEqual(books.map((b: any) => [b.n, b.source_id, b.scanlator, b.source_chapter_id]), [
+    [1, null, 'old group', null], [2, null, 'old group', null], [3, OTHER, 'old group', null], [4, OTHER, 'old group', null],
+  ]);
+  assert.equal(readFileSync(join(ROOT, S.two, 'Chapter 3.cbz'), 'utf8'), `other ${S.two} 3`, 'the other source\'s download is back');
+  assert.deepEqual((await q(`SELECT source_id FROM lib_book_versions WHERE book_id = $1`, [`b_${S.two}_3`])).map((v: any) => v.source_id), [A]);
   assert.equal(readFileSync(join(ROOT, S.two, 'Chapter 1.cbz'), 'utf8'), `imported ${S.two} 1`);
   const versions = await q(`SELECT v.source_id FROM lib_book_versions v WHERE v.book_id = $1`, [`b_${S.two}_1`]);
   assert.deepEqual(versions.map((v: any) => v.source_id), [A], 'the main\'s copy is kept as a version');

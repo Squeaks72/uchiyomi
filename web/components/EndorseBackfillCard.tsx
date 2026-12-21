@@ -47,7 +47,7 @@ export function EndorseBackfillCard() {
         </details>
       )}
       <p className="mt-2 text-xs text-fog-500">
-        {tr('Each series is a run under Recent repairs: its Undo puts the imported files back.')}{' '}
+        {tr('Each series is a run under Recent repairs: its Undo puts the copies it had back.')}{' '}
         <a href="#repairs" className="text-accent hover:underline">{tr('Recent repairs')}{' '}›</a>
       </p>
     </section>

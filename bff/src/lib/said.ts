@@ -788,7 +788,7 @@ const EN = {
   'journal.ignoreVersion': ({ title, number }: { title: string; number: number; seriesIds?: string[] }) =>
     `Ignored this version of chapter ${number} of “${title}”`,
   'journal.endorse': ({ title, to, n }: { title: string; to: string; n: number; seriesIds?: string[] }) =>
-    `Put ${to}’s copy on ${n} imported chapter${s(n, '', 's')} of “${title}”`,
+    `Put ${to}’s copy on ${n} chapter${s(n, '', 's')} of “${title}”`,
   'journal.keepOnce': ({ title, n }: { title: string; n: number; seriesIds?: string[] }) =>
     `Kept one of each of ${n} chapter${s(n, '', 's')} saved twice in “${title}”`,
   // Why a part of the run was passed over: solver_down | engine_down | no_engine | time | stopped | installs.
