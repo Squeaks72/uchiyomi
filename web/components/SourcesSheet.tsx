@@ -40,7 +40,9 @@ import {
 } from '@/lib/findSources';
 import { useFindRuns } from '@/lib/useFindRun';
 import { FindModeChoice, SeriesReview, type EditionAsk } from '@/components/FindSources';
-import { makeMainQuestion, mayMakeMain } from '@/lib/mainSource';
+import { mainSwitchedText, makeMainQuestion, mayMakeMain, type MainSwitchEndorse } from '@/lib/mainSource';
+import { useUndoNotice } from '@/components/UndoRun';
+import { handUndoOf } from '@/lib/undo';
 import { MigrateSourceSheet } from '@/components/MigrateSourceSheet';
 import { leftoversText, type SourceLeftovers } from '@/lib/sourceLeftovers';
 import { deletedText } from '@/lib/counted';
@@ -733,14 +735,17 @@ export function SourcesSheet({ id, title: seriesTitle, series, groups, admin, er
   // keeps the old main as a backup while it works and drops it when it does not; a refusal is said by its code.
   const [asked, setAsked] = useState<string | null>(null);
   const [promoting, setPromoting] = useState<string | null>(null);
+  const undoNotice = useUndoNotice();
   const [refused, setRefused] = useState<{ id: string; why: string } | null>(null);
   const makeMain = async (s: SeriesSource) => {
     setPromoting(s.sourceId);
     setRefused(null);
     try {
-      await api(`/api/admin/series/${encodeURIComponent(id)}/main-source`, { json: { sourceId: s.sourceId } });
+      const r = await api<{ ok: boolean; endorse?: MainSwitchEndorse; undo?: { runId: string; done: number } }>(
+        `/api/admin/series/${encodeURIComponent(id)}/main-source`, { json: { sourceId: s.sourceId } });
       setAsked(null);
-      toast(tr('{name} is now the main source', { name: `\u2068${s.name}\u2069` }), 'success');
+      // 2026-12-21: what the switch re-endorses, and Undo (a hand run, bff lib/handUndo.ts) -- switching back to the old main.
+      undoNotice(mainSwitchedText(s.name, r?.endorse), handUndoOf(r));
       onSaved();
       void applyChange(qc, { kind: 'chapters', seriesId: id });
     } catch (e) {

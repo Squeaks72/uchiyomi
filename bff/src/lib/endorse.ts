@@ -5,7 +5,10 @@
 //  - to one chapter at once, when an admin endorses a copy (or puts it back to the main source);
 //  - to a whole series when its main source changes (lib_series.endorse_pending, set by lib/mainSource.ts) or an admin asks;
 //  - to new chapters, by the pass below, so the library does not drift as the updater lands copies from other sources.
-// Files that arrived with no source (imports) are left alone unless an admin endorses a copy of that chapter by hand.
+// Files that arrived with no source (imports) are left alone unless an admin endorses a copy of that chapter by hand, or switches
+// the series' main source by hand (2026-12-21: then the new main's copy replaces them, the imported file kept as a version).
+// The rule never puts back a version an admin ignored (lib/versionBlocks.ts) nor a placeholder of SHORT_PAGES pages over a fuller
+// file; a hand endorsement (series_chapter_endorse, only ever written by an admin) always stands, also across a switch.
 //
 // Endorsing re-downloads the chosen source's copy onto the chapter's own row through the refetch job (routes/admin.ts
 // refetchChapters) -- the set-aside-and-restore path, so progress stays and a failed download costs nothing. The copy that was
@@ -28,41 +31,93 @@ const JOB_MAX = 100;
 
 export interface EndorseStep { bookId: string; number: number; source: string; sourceId: string; from: string | null }
 
-interface ListingCopy { source: string; sourceId: string }
+interface ListingCopy { source: string; sourceId: string; pages?: number | null; publishedAt?: string | null; scanlator?: string | null }
 
 /**
- * The chapters whose file is not the copy the rule endorses, each with the copy to put there. `numbers` limits it to those chapters
- * (and then imports count: the admin named them); `since` to chapters added after a moment (the pass's new chapters).
+ * Why a chapter keeps a copy other than the main source's (endorseReview): an admin endorsed another by hand; the main source's
+ * version is one an admin ignored (lib/versionBlocks.ts); it is a known-bad short chapter (its source lists SHORT_PAGES pages or
+ * fewer, and the file here holds more); or the main source does not have the chapter at all.
  */
-export async function endorsePlan(seriesId: string, o: { numbers?: number[]; since?: Date } = {}): Promise<EndorseStep[]> {
+export interface EndorseKept { byHand: number; blocked: number; short: number; missing: number }
+
+/** At or below this many listed pages a copy is a placeholder, not a chapter: Health's "Suspiciously short" (1 to 2) and the row's amber. */
+export const SHORT_PAGES = 2;
+
+export interface EndorseOpts {
+  /** Only these chapters (and then imports count: the admin named them). */
+  numbers?: number[];
+  /** Only chapters added after this moment (the pass's new chapters). */
+  since?: Date;
+  /**
+   * Replace imports too (2026-12-21): a main-source switch makes the new main's copy EVERY chapter's file where it has the chapter,
+   * an imported file included -- the owner switched Frieren to MangaDot and 152 imported chapters stayed as they were. The
+   * imported file is kept beside it as a version (IMPORTED_KEY), so nothing is lost.
+   */
+  imports?: boolean;
+  /** Plan as though this were the main source (the switch's notice, read before the switch moves the listing). */
+  main?: string | null;
+}
+
+/**
+ * The chapters whose file is not the copy the rule endorses, each with the copy to put there, and how many chapters keep another
+ * copy and why. A hand endorsement (series_chapter_endorse: only ever written by an admin's hand) always stands.
+ */
+export async function endorseReview(seriesId: string, o: EndorseOpts = {}): Promise<{ steps: EndorseStep[]; kept: EndorseKept; unlisted: number }> {
+  const kept: EndorseKept = { byHand: 0, blocked: 0, short: 0, missing: 0 };
+  const none = { steps: [], kept, unlisted: 0 };
   const s = await one<{ source_id: string | null }>('SELECT source_id FROM lib_series WHERE id = $1 AND deleted_at IS NULL', [seriesId]).catch(() => null);
-  if (!s) return [];
+  if (!s) return none;
+  const main = o.main !== undefined ? o.main : s.source_id;
   const manual = new Map((await q<{ number: number; source_id: string }>(
     'SELECT number::float8 AS number, source_id FROM series_chapter_endorse WHERE series_id = $1', [seriesId])).map((r) => [Number(r.number), r.source_id]));
-  if (!s.source_id && !manual.size) return [];
-  const books = await q<{ id: string; number: number; source_id: string | null }>(
-    `SELECT id, number::float8 AS number, source_id FROM lib_books
+  if (!main && !manual.size) return none;
+  const books = await q<{ id: string; number: number; source_id: string | null; pages: number | null }>(
+    `SELECT id, number::float8 AS number, source_id, pages FROM lib_books
       WHERE series_id = $1 AND pruned_at IS NULL AND number_end IS NULL
         ${o.numbers ? 'AND number = ANY($2::real[])' : o.since ? 'AND created_at > $2' : ''}
       ORDER BY number`, o.numbers ? [seriesId, o.numbers] : o.since ? [seriesId, o.since] : [seriesId]);
-  if (!books.length) return [];
+  if (!books.length) return none;
   const listing = new Map((await q<{ number: number; source_id: string; chosen: { sourceId?: string } | null; copies: ListingCopy[] | null }>(
     'SELECT number::float8 AS number, source_id, chosen, copies FROM series_listing WHERE series_id = $1 AND number = ANY($2::real[])',
     [seriesId, books.map((b) => b.number)])).map((r) => [Number(r.number), r]));
-  const out: EndorseStep[] = [];
+  // The versions an admin ignored: never put back on a chapter by the rule. Imported lazily (versionBlocks reaches the journal).
+  const { activeBlocks, sameVersion } = await import('./versionBlocks.js');
+  const blocks = await activeBlocks(seriesId).catch(() => []);
+  const blocked = (n: number, c: ListingCopy) => blocks.some((b) => sameVersion(b, {
+    number: n, source: c.source, sourceId: c.sourceId, publishedAt: c.publishedAt ?? null, scanlator: c.scanlator ?? null, pages: c.pages ?? null,
+  }) === 'same');
+  const steps: EndorseStep[] = [];
+  let unlisted = 0;
   for (const b of books) {
     const n = Number(b.number);
-    const want = manual.get(n) ?? s.source_id;
-    if (!want || b.source_id === want) continue;
-    // An import is nobody's copy: replaced only when an admin names the chapter, or endorsed a copy of it by hand.
-    if (!b.source_id && !o.numbers && !manual.has(n)) continue;
+    const hand = manual.get(n);
+    const want = hand ?? main;
+    if (!want) continue;
+    if (hand && main && hand !== main) kept.byHand++;
+    if (b.source_id === want) continue;
+    // An import is nobody's copy: replaced only when an admin names the chapter, endorsed a copy of it by hand, or switched the main.
+    if (!b.source_id && !o.numbers && !o.imports && !hand) continue;
     const l = listing.get(n);
-    const copies = (l?.copies ?? []).filter((c) => c.source === want);
+    if (!l) unlisted++;
+    let copies = (l?.copies ?? []).filter((c) => c.source === want);
+    if (!copies.length) { if (!hand) kept.missing++; continue; }
+    if (!hand) {
+      copies = copies.filter((c) => !blocked(n, c));
+      if (!copies.length) { kept.blocked++; continue; }
+      // A placeholder the source posted before the real chapter (Frieren 148): not put over a file that holds more.
+      // Not when the admin named the chapter: then the hand decides.
+      const pages = (c: ListingCopy) => Number(c.pages) || 0;
+      if (!o.numbers && copies.every((c) => pages(c) > 0 && pages(c) <= SHORT_PAGES && pages(c) < (Number(b.pages) || Infinity))) { kept.short++; continue; }
+    }
     const copy = copies.find((c) => l?.source_id === want && c.sourceId === l?.chosen?.sourceId) ?? copies[0];
-    if (!copy) continue;
-    out.push({ bookId: b.id, number: n, source: want, sourceId: copy.sourceId, from: b.source_id });
+    steps.push({ bookId: b.id, number: n, source: want, sourceId: copy.sourceId, from: b.source_id });
   }
-  return out;
+  return { steps, kept, unlisted };
+}
+
+/** The steps of endorseReview alone. */
+export async function endorsePlan(seriesId: string, o: EndorseOpts = {}): Promise<EndorseStep[]> {
+  return (await endorseReview(seriesId, o)).steps;
 }
 
 /** Remove one kept copy: its file (only ever inside a `.versions` folder) and its row. */
@@ -177,10 +232,21 @@ export function scheduleEndorser(log: Log, delayMs = 12 * 60_000, everyMs = 30 *
     if (pendingBusy) return;
     pendingBusy = true;
     try {
-      for (const { id } of await q<{ id: string }>('SELECT id FROM lib_series WHERE endorse_pending AND deleted_at IS NULL')) {
+      for (const { id, recent, imports } of await q<{ id: string; recent: boolean; imports: boolean }>(
+        `SELECT id, COALESCE(endorse_pending_at > now() - interval '30 minutes', false) AS recent, endorse_imports AS imports
+           FROM lib_series WHERE endorse_pending AND deleted_at IS NULL`)) {
         if (runtime.stopping) break;
-        const steps = fresh(await endorsePlan(id));
-        if (!steps.length) { await q('UPDATE lib_series SET endorse_pending = false WHERE id = $1', [id]); continue; }
+        // A switch made by hand replaces imports too (EndorseOpts.imports, lib/mainSource.ts).
+        const review = await endorseReview(id, { imports });
+        const steps = fresh(review.steps);
+        if (!steps.length) {
+          // A switch that dropped the old main took its listing rows with it, and the refresh that lists the chapters again
+          // through the new main takes a while: chapters with no listing row wait for it (half an hour at most) instead of
+          // the flag being cleared with nothing done.
+          if (review.unlisted && recent) continue;
+          await q('UPDATE lib_series SET endorse_pending = false, endorse_imports = false WHERE id = $1', [id]);
+          continue;
+        }
         await run(id, steps);
       }
     } catch (e) { log.warn(`endorse: ${(e as Error)?.message || e}`); }

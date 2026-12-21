@@ -37,3 +37,28 @@ export function makeMainQuestion(next: Pick<SeriesSource, 'name'>, old: Pick<Ser
     ? tr('Make {name} this series’ main source? {old} is kept as a backup.', { name, old: was })
     : tr('Make {name} this series’ main source? {old} is dropped.', { name, old: was });
 }
+
+/** What a switch re-endorses (bff routes/admin.ts main-source `endorse`, lib/endorse.ts endorseReview). */
+export interface MainSwitchEndorse {
+  chapters: number;
+  kept: { byHand: number; blocked: number; short: number; missing: number };
+}
+
+/**
+ * The notice after Make main (2026-12-21): the new main, how many chapters take its version, and how many keep another and why --
+ * endorsed by hand (those stand across a switch), its version ignored, a placeholder, or not on the new main at all. A server that
+ * sends no `endorse` gets the old one-liner.
+ */
+export function mainSwitchedText(name: string, e: MainSwitchEndorse | null | undefined): string {
+  const who = `⁨${name}⁩`;
+  const head = tr('{name} is now the main source', { name: who });
+  if (!e) return head;
+  const parts: string[] = [];
+  parts.push(e.chapters === 1 ? tr('1 chapter takes its version') : tr('{n} chapters take its version', { n: e.chapters }));
+  const k = e.kept;
+  if (k.byHand) parts.push(k.byHand === 1 ? tr('1 endorsed by hand is kept') : tr('{n} endorsed by hand are kept', { n: k.byHand }));
+  if (k.missing) parts.push(k.missing === 1 ? tr('1 it does not have keeps its version') : tr('{n} it does not have keep their version', { n: k.missing }));
+  if (k.blocked) parts.push(k.blocked === 1 ? tr('1 whose version you ignored is kept') : tr('{n} whose version you ignored are kept', { n: k.blocked }));
+  if (k.short) parts.push(k.short === 1 ? tr('1 placeholder is not taken') : tr('{n} placeholders are not taken', { n: k.short }));
+  return `${head}. ${parts.join(' · ')}.`;
+}

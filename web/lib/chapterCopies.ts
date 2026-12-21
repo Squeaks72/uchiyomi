@@ -9,6 +9,7 @@
 // Pure, so the rules are unit-tested (test/chapterCopies.test.ts).
 import { matchesGroup, ALL_GROUPS } from './groupFilter';
 import type { VersionCopy } from './types';
+import { t as tr } from './i18n';
 
 /** The pick that means "the endorsed file", even when the account reads the series from another source (bff ENDORSED_KEY). */
 export const ENDORSED_PICK = '@endorsed';
@@ -214,4 +215,22 @@ export function sheetCopies(
     extra: true,
   }));
   return [...rows, ...extras];
+}
+
+/**
+ * The endorsed version's source on a chapter row (2026-12-21), beside its page count: its name on every row, so the owner need
+ * not unfold the versions to see it, and `other` when it is not the series' main source -- the row then marks it. A file nobody
+ * stamped and the listing matched to nothing is an import ("Imported", marked; nothing in a series with no source at all); an id no name resolves (a source since removed) shows
+ * nothing, as the row's caption never shows a raw id.
+ */
+export function endorsedSourceTag(
+  sourceId: string | null | undefined,
+  primary: string | null | undefined,
+  names: Readonly<Record<string, string>> | undefined,
+): { name: string; other: boolean } | null {
+  // A series with no source at all is imports through and through: nothing to say on each row.
+  if (!sourceId) return primary ? { name: tr('Imported'), other: true } : null;
+  const name = names?.[sourceId];
+  if (!name || name === sourceId) return null;
+  return { name: name.replace(/\s*\((?:[A-Z]{2,3}(?:-[A-Za-z]+)?|ALL|MULTI)\)$/, ''), other: !!primary && sourceId !== primary };
 }

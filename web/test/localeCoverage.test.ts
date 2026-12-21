@@ -222,6 +222,9 @@ function otherHalf(all: readonly string[], k: string, at: number, one: boolean):
 
 /** Pairs English inflects around the count as well as after it, named explicitly: singular → plural. */
 const IRREGULAR_PAIRS: Record<string, string> = {
+  // 2026-12-21, the Make main notice (lib/mainSource.ts mainSwitchedText): the verb and the pronoun agree.
+  '1 chapter takes its version': '{n} chapters take its version',
+  '1 it does not have keeps its version': '{n} it does not have keep their version',
   // 2026-12-16, Turn off's question (lib/sourcesPanel.ts turnOffAnswer): the one series is "the series", not "all 1".
   'The series that uses it also follows another source, so it’ll keep updating.': 'All {n} series also follow another source, so they’ll keep updating.',
   'The series that uses it has no other working source, so it stops getting new chapters until you turn this one back on:':

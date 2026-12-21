@@ -145,6 +145,7 @@ import { findingOf, groupBySeries, recheckCheck, RECHECKABLE_CHECKS, runHealthCh
 import { autofixRun, autofixSeriesIds, autofixState, scrubAutofixRecord, scrubAutofixRun, startAutofix, stopAutofix } from '../lib/autofix';
 import { undoCounts } from '../lib/repairJournal';
 import { handJournal, isHandKind, settleHand } from '../lib/handUndo';
+import { endorseReview } from '../lib/endorse';
 import { deleteFromLibrary, deletePreview, nameableDeletedIds } from '../lib/deleteFromLibrary';
 import { IGNORABLE_CHECKS, ignoreFinding, unignoreFinding } from '../lib/healthIgnore';
 import { readHealthReport, readHealthSummary, restoreHealthSummary, scheduleHealthSummaryRefresh, storeHealthSummary } from '../lib/healthSummary';
@@ -2169,8 +2170,14 @@ export default async function adminRoutes(app: FastifyInstance) {
     const { id } = req.params as { id: string };
     const b = z.object({ sourceId: z.string().min(1).max(200), old: z.enum(['auto', 'keep', 'drop']).optional() }).strict().safeParse(req.body ?? {});
     if (!b.success) return reply.code(400).send({ error: 'bad_request', message: 'Name the source ({sourceId}), and optionally what becomes of the old main ({old}).' });
+    // What the switch will re-endorse, read before it moves the listing (a dropped old main takes its listing rows with it): the
+    // notice says how many chapters take the new main's version, and how many keep another and why (lib/endorse.ts).
+    const preview = await endorseReview(id, { imports: true, main: b.data.sourceId }).catch(() => null);
+    // Undoable like the other hand actions (lib/handUndo.ts): a run of its own, Undo in the notice and in Recent repairs.
+    const startedAt = Date.now();
+    const journal = await handJournal(null);
     const out = await switchMainSource(id, b.data.sourceId, {
-      old: b.data.old ?? 'auto', ctx: await viewCtxFor(userIdOf(req), roleOf(req)), userId: userIdOf(req), via: 'manual', req,
+      old: b.data.old ?? 'auto', ctx: await viewCtxFor(userIdOf(req), roleOf(req)), userId: userIdOf(req), via: 'manual', req, journal,
     });
     if ('refused' in out) {
       if (out.refused === 'not_found' || !out.said) return reply.code(404).send({ error: 'not_found' });
@@ -2184,7 +2191,14 @@ export default async function adminRoutes(app: FastifyInstance) {
     const list = await seriesSourcesFor(id);
     // The listing again, through the new main: its chapters show on the series page now, not at the next sweep.
     void updateSeries(id, 0).catch(() => {});
-    return { ok: true, from: out.from, to: out.to, old: out.old, ...(out.langPinned ? { langPinned: out.langPinned } : {}), sources: list };
+    const undo = await settleHand(journal, { action: 'switch', userId: userIdOf(req), seriesId: id, startedAt }).catch(() => null);
+    return {
+      ok: true, from: out.from, to: out.to, old: out.old, ...(out.langPinned ? { langPinned: out.langPinned } : {}), sources: list,
+      // `chapters`: how many take the new main's version; `kept`: how many keep another -- by hand, ignored, a placeholder, or not
+      // on the new main.
+      ...(preview ? { endorse: { chapters: preview.steps.length, kept: preview.kept } } : {}),
+      ...(undo ? { undo } : {}),
+    };
   });
 
   /** The web page of this series on one source it follows, as the source itself reports it. `{url}`, or 404 when it has none. */

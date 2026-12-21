@@ -10946,6 +10946,11 @@ paths:
         The series' last-check figures, folder, cover, reading direction and floor stay. Audited as
         `series.main_source` {id, title, from, fromRef, to, toRef, old, coverage, addedBy, langPinned?, via:
         manual}. The answer's `sources` is read before the listing refresh the switch starts (through the new main).
+        Since 2026-12-21 the new main's version is endorsed on every chapter it has -- imported files included, kept
+        beside it as versions -- except where an admin endorsed another by hand, the new main's version is ignored
+        (chapter_version_blocks) or a placeholder of 1-2 pages over a fuller file, or the new main lacks the chapter;
+        `endorse` counts each. The switch is journaled as a hand run (`hand:switch`): `undo` names it for
+        POST /api/admin/repair/runs/{id}/undo, which switches back.
       parameters:
         - name: id
           in: path
@@ -10990,6 +10995,26 @@ paths:
                     type: array
                     items:
                       $ref: "#/components/schemas/SeriesSource"
+                  endorse:
+                    type: object
+                    description: Chapters that take the new main's version, and those that keep another, by why.
+                    properties:
+                      chapters: { type: integer }
+                      kept:
+                        type: object
+                        properties:
+                          byHand: { type: integer }
+                          blocked: { type: integer }
+                          short: { type: integer }
+                          missing: { type: integer }
+                  undo:
+                    type: object
+                    description: The hand run that undoes the switch.
+                    properties:
+                      runId: { type: string }
+                      done: { type: integer }
+                      undone: { type: integer }
+                      total: { type: integer }
         "400":
           description: bad_request (no sourceId, or an `old` it does not know).
         "401":

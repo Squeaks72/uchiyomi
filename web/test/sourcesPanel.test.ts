@@ -542,7 +542,7 @@ test('Make main is offered on a follower that works, asks first in one line, and
   const err = { status: 409, body: JSON.stringify({ error: 'busy', message: 'English', messageSaid: { code: 'renumber.checking' } }) };
   assert.equal(msgOf(err, 'fallback'), 'This series is being checked right now. Try again when that ends.', 'a refusal is said in the server\'s English');
   const sheet = slice(code('components/SourcesSheet.tsx'), 'const makeMain = async (s: SeriesSource) => {', 'const [unfollowing, setUnfollowing]');
-  assert.match(sheet, /await api\(`\/api\/admin\/series\/\$\{encodeURIComponent\(id\)\}\/main-source`, \{ json: \{ sourceId: s\.sourceId \} \}\);/);
+  assert.match(sheet, /await api<[^>]*>\(\s*`\/api\/admin\/series\/\$\{encodeURIComponent\(id\)\}\/main-source`, \{ json: \{ sourceId: s\.sourceId \} \}\);/);
   assert.match(sheet, /setRefused\(\{ id: s\.sourceId, why: msgOf\(e, tr\('Could not change the main source'\)\) \}\);/, 'a refusal is said in the server\'s English');
   assert.match(code('components/SourcesSheet.tsx'), /makeMain=\{adminAccount && mayMakeMain\(s\) \? \{/, 'Make main is offered where mayMakeMain says no');
 });

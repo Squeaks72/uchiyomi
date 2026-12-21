@@ -107,6 +107,8 @@ export function handLine(r: { kind: string; result?: any }): string {
     case 'delete-series': return tr('Series deleted from the library');
     // 2026-12-16 (bff lib/versionBlocks.ts): Ignore this version.
     case 'ignore_version': return tr('A chapter version ignored');
+    // 2026-12-21: Make main on the Sources sheet.
+    case 'switch': return tr('Main source changed');
     default: return '';
   }
 }

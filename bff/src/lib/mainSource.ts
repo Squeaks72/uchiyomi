@@ -250,8 +250,13 @@ export async function switchMainSource(seriesId: string, to: string, opts: Switc
   }
   // Health's sources and "can no longer update" rows count main sources: the header catches up now, not in 6 h.
   scheduleHealthSummaryRefresh();
-  // The new main's copy becomes every chapter's endorsed copy, except where an admin endorsed another (lib/endorse.ts).
-  await q('UPDATE lib_series SET endorse_pending = true WHERE id = $1', [seriesId]).catch(() => {});
+  // The new main's copy becomes every chapter's endorsed copy, except where an admin endorsed another, the new main's version is
+  // ignored or a placeholder, or it does not have the chapter (lib/endorse.ts). A switch made by hand on one series replaces
+  // imported files too (2026-12-21, Frieren: 152 imported chapters stayed on the old main's label after a switch to MangaDot);
+  // a run's switches (Replace, Fix everything, an approved proposal) and an Undo leave them, so a bulk move never re-downloads
+  // a library's imports by the way.
+  await q('UPDATE lib_series SET endorse_pending = true, endorse_pending_at = now(), endorse_imports = $2 WHERE id = $1',
+    [seriesId, opts.via === 'manual']).catch(() => {});
   // ...and starts on it now, not at the next pass. Imported lazily: lib/endorse.ts reaches routes/admin.ts, which reaches this file.
   void import('./endorse.js').then((m) => m.kickEndorser()).catch(() => {});
   return out.r;

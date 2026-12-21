@@ -2500,6 +2500,10 @@ CREATE TABLE IF NOT EXISTS series_chapter_endorse (
 );
 -- Set when the main source changes (or an admin asks): the endorse pass puts the main source's copy on every chapter of the series.
 ALTER TABLE lib_series ADD COLUMN IF NOT EXISTS endorse_pending boolean NOT NULL DEFAULT false;
+-- When it was set (2026-12-21): the pass waits up to half an hour for a switched series' listing before it gives up on unlisted chapters.
+ALTER TABLE lib_series ADD COLUMN IF NOT EXISTS endorse_pending_at timestamptz;
+-- A switch made by hand replaces imported files too (lib/endorse.ts EndorseOpts.imports); a run's switches leave them.
+ALTER TABLE lib_series ADD COLUMN IF NOT EXISTS endorse_imports boolean NOT NULL DEFAULT false;
 -- Members reach the sources only when an admin allows it (2026-11-18): "may download" becomes opt-in. Once, existing members without an
 -- explicit choice are set to not allowed, and new members default to it. An admin turns it on per member as before.
 ALTER TABLE server_settings ADD COLUMN IF NOT EXISTS members_download_optin boolean NOT NULL DEFAULT false;

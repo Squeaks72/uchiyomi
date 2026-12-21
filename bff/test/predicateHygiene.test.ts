@@ -71,8 +71,8 @@ const REVIEWED = [
   },
   {
     file:'lib/endorse.ts', kind:'predicate',
-    source:"'SELECT id FROM lib_series WHERE endorse_pending AND deleted_at IS NULL'",
-    why:'the endorse worker picks up queued series; background job lifecycle, no viewer',
+    source:"FROM lib_series WHERE endorse_pending AND deleted_at IS NULL`",
+    why:'the endorse worker picks up queued series (with when the switch was, and whether it replaces imports); background job lifecycle, no viewer',
   },
   {
     file:'lib/libraryFiling.ts', kind:'predicate',

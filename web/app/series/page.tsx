@@ -68,7 +68,7 @@ import { seriesBooksQuery, seriesQuery } from '@/lib/seriesPrefetch';
 import { fetchAllBooks } from '@/lib/seriesBooks';
 import { fetchingToast } from '@/lib/jobs';
 import { ALL_GROUPS, copySourceId, groupsOfRow, matchesGroup } from '@/lib/groupFilter';
-import { copiesForGroup, copiesOf, copyName, endorsedOrigin, pickFor, sheetCopies, type ChapterCopy } from '@/lib/chapterCopies';
+import { copiesForGroup, copiesOf, copyName, endorsedOrigin, endorsedSourceTag, pickFor, sheetCopies, type ChapterCopy } from '@/lib/chapterCopies';
 import { CopyTags, IgnoredTag, copyPages } from '@/components/CopyTags';
 import { chapterNumberMatcher } from '@/lib/chapterNumberFilter';
 import { SourcesSheet, useCheckNow, useSeriesGroups } from '@/components/SourcesSheet';
@@ -497,7 +497,7 @@ const keepSelection = (e: { shiftKey: boolean; preventDefault: () => void }) => 
 /** Narrower than Tailwind's `sm` (640px), asked at the moment: the row's ⋯ menu carries the keys a phone's row leaves out (review #9). */
 const phoneNow = (): boolean => typeof window !== 'undefined' && !!window.matchMedia?.('(max-width: 639px)').matches;
 
-function ChapterRow({ book, downloaded, sourceNames, primarySource, versions, group, thumbKey, expanded, onToggleCopies, below, onReader, onToggleDownload, onMark, onEdit, onVersions, onCopyPath, onHide, onRemove, onRefetch, onDelete, onBlock, onIgnoreVersion, onUnignoreVersion, onIgnoredPress, fresh, selectable, selected, onToggle, compact, lit, talk, onTalk, starred, onStar }: {
+function ChapterRow({ book, downloaded, sourceNames, primarySource, versions, group, endorsedSource, thumbKey, expanded, onToggleCopies, below, onReader, onToggleDownload, onMark, onEdit, onVersions, onCopyPath, onHide, onRemove, onRefetch, onDelete, onBlock, onIgnoreVersion, onUnignoreVersion, onIgnoredPress, fresh, selectable, selected, onToggle, compact, lit, talk, onTalk, starred, onStar }: {
   book: Book;
   /**
    * Admins only, on a file Uchiyomi downloaded (2026-12-16, bff lib/versionBlocks.ts): remove the file (undoable) and ignore
@@ -514,6 +514,8 @@ function ChapterRow({ book, downloaded, sourceNames, primarySource, versions, gr
   /** fork 2026-11-24: this account starred the whole chapter (a page-0 bookmark, routes/personal.ts); the menu stars and unstars it. */
   starred?: boolean;
   onStar?: () => void;
+  /** The endorsed version's source (lib/chapterCopies.ts endorsedSourceTag): its name beside the page count, marked when not the main. */
+  endorsedSource?: { name: string; other: boolean } | null;
   /** The group the file on disk came from (lib/chapterCopies.ts endorsedOrigin): the tag beside the title. Null when nobody said. */
   group?: string | null;
   /**
@@ -671,11 +673,14 @@ function ChapterRow({ book, downloaded, sourceNames, primarySource, versions, gr
             {group && <GroupTag name={group} />}
           </p>
           <div className="flex min-w-0 items-baseline gap-2">
-            {/* An ignored version's tag is the Ignored one beside the title, not the tombstone's chip. */}
-            <RowCaption via={altSource} versions={onToggleCopies ? undefined : versions} pruned={ignored ? null : prunedWords(book)} missing={book.missingPages?.length} talk={talk} tone={ignored ? 'text-fog-600' : undefined} />
+            {/* An ignored version's tag is the Ignored one beside the title, not the tombstone's chip. The source is its own tag beside
+                the page count now (2026-12-21); the caption's "via" stays for a server that sends no tag. */}
+            <RowCaption via={endorsedSource ? null : altSource} versions={onToggleCopies ? undefined : versions} pruned={ignored ? null : prunedWords(book)} missing={book.missingPages?.length} talk={talk} tone={ignored ? 'text-fog-600' : undefined} />
             {/* 2026-12-16: the pages its file holds ("24 p"); one or two marked, as a placeholder or a failed download looks.
                 An ignored version's count stays, struck through and muted: the reason it was ignored, and no longer a warning. */}
             {(!book.pruned || ignored) && <PageCount n={book.media?.pagesCount} ignored={ignored} />}
+            {/* 2026-12-21: whose version this file is, on every row; marked when it is not the series' main source. */}
+            {!book.pruned && endorsedSource && <SourceTag {...endorsedSource} />}
             {state === 'reading' && rp && (
               <span className="shrink-0 text-xs text-accent">{tr('Page {n} of {m}', { n: rp.page, m: book.media.pagesCount })}</span>
             )}
@@ -758,6 +763,20 @@ function PageCount({ n, ignored }: { n: number | null | undefined; ignored?: boo
     <span data-page-count={l.short ? 'short' : ''} title={l.full}
       className={`shrink-0 text-xs tabular-nums ${l.short ? 'rounded-[4px] border border-amber-400/60 px-1 font-semibold text-amber-300' : 'text-fog-500'}`}>
       <span aria-hidden>{l.text}</span><span className="sr-only">{l.full}</span>
+    </span>
+  );
+}
+
+/**
+ * The endorsed version's source on a chapter row (2026-12-21), beside the page count: its name, grey when it is the series' main
+ * source, and in sky blue with a border when it is another -- the chapters a main-source switch left on their old version stand out.
+ */
+function SourceTag({ name, other }: { name: string; other: boolean }) {
+  const full = other ? tr('Endorsed version from {name}, not the main source', { name }) : tr('Endorsed version from {name}', { name });
+  return (
+    <span data-endorsed-source={other ? 'other' : 'main'} title={full}
+      className={`min-w-0 max-w-[40%] shrink truncate text-xs ${other ? 'rounded-[4px] border border-sky-400/50 px-1 text-sky-300' : 'text-fog-500'}`}>
+      <span aria-hidden>{name}</span><span className="sr-only">{full}</span>
     </span>
   );
 }
@@ -2626,6 +2645,7 @@ function SeriesInner() {
             return (
               <ChapterRow key={b.id} book={b} compact={compact} lit={litCh === b.number} downloaded={downloaded.has(b.id)} sourceNames={sourceNames} primarySource={primarySource}
                 group={endorsedOrigin(b, versionsOf.get(b.number)).group}
+                endorsedSource={endorsedSourceTag(endorsedOrigin(b, versionsOf.get(b.number)).sourceId, primarySource, sourceNames)}
                 thumbKey={`${b.sourceId ?? ''}~${all.find((c) => c.reading)?.sourceId ?? ''}`}
                 expanded={accordion ? open : undefined}
                 onToggleCopies={accordion ? () => setOpenCopies((prev) => { const next = new Set(prev); if (next.has(b.id)) next.delete(b.id); else next.add(b.id); return next; }) : undefined}
