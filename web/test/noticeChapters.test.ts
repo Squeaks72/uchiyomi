@@ -60,7 +60,7 @@ test('the Sources & translations sheet: what applies, its own choice, and the wa
   assert.match(src, /method: 'PATCH', json: \{ hideNotices: on \}/);
   assert.match(src, /checked=\{series\.hideNoticesEffective\}/, 'the box must show what applies, not only the series\' own value');
   assert.match(src, /setHideNotices\(null\)/, 'no way back to the type\'s switch');
-  assert.match(src, /'series-books'/, 'the chapter list is not refetched after a flip');
+  assert.match(src, /json: \{ hideNotices: on \} \}\);\s*onSaved\(\);\s*void applyChange\(qc, \{ kind: 'chapters', seriesId: id \}\);/, 'the chapter list is not refetched after a flip');
 });
 
 test('the sheet says how many it hides as a label, which reads right at 1 in every language', () => {

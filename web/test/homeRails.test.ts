@@ -7,6 +7,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'fs';
 import { join } from 'path';
+import { keysFor } from '../lib/liveUpdates';
 import {
   HOME_RAILS, HOME_RAIL_KEYS, LISTS_RAIL, moveRail, orderRails, railsSetting, ratedSeed, ratedTitle, setRailHidden, shownRails,
 } from '../lib/homeRails';
@@ -159,7 +160,9 @@ test('Because you rated: the series last given 4 or 5 stars seeds a rail (fork d
   assert.match(home, /const lovedSeed = ratedSeed\(loved\?\.series, seed\?\.id\);/);
   assert.match(home, /queryFn: \(\) => api<\{ content: Series\[\] \}>\(`\/api\/series\/\$\{lovedSeed!\.id\}\/similar`\)/);
   // A new rating moves the rail.
-  assert.match(read('components/RatingsPanel.tsx'), /\[\['library'\], \['home'\], \['loved'\]\]/);
+  assert.match(read('components/RatingsPanel.tsx'), /applyChange\(qc, \{ kind: 'rating', seriesId \}\)/);
+  const keys = keysFor({ kind: 'rating', seriesId: 'x' }).map((k) => JSON.stringify(k));
+  for (const k of [['library'], ['home'], ['loved'], ['because']]) assert.ok(keys.includes(JSON.stringify(k)), JSON.stringify(k));
   // The route is still there.
   assert.match(read('../bff/src/routes/personal.ts'), /app\.get\('\/api\/ratings\/loved'/);
 });

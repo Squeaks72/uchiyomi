@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { applyChange } from '@/lib/liveUpdates';
 import { api } from '@/lib/api';
 import { adultShown, setAdultShown, onAdultChange } from '@/lib/adult';
 import { t as tr } from '@/lib/i18n';
@@ -98,7 +99,7 @@ export function AdultToggle({ className = '', alsoWhen = false }: { className?: 
       aria-pressed={on}
       onClick={() => {
         setAdultShown(!on);
-        qc.invalidateQueries();
+        void applyChange(qc, { kind: 'settings' });
       }}
       className={`chip whitespace-nowrap ${on ? 'chip-active' : ''} ${className}`}
     >
@@ -131,7 +132,7 @@ export function AdultBannerShown() {
   return (
     <div data-adult-banner className="flex items-center justify-center gap-2 bg-ink-800 px-4 py-1.5 text-xs text-fog-300 lg:ps-[calc(var(--rail-w)+1rem)]">
       <span className="min-w-0">{tr('18+ titles are showing.')}</span>
-      <button type="button" onClick={() => { setAdultShown(false); qc.invalidateQueries(); }}
+      <button type="button" onClick={() => { setAdultShown(false); void applyChange(qc, { kind: 'settings' }); }}
         className="btn-key h-6 shrink-0 px-2 text-xs" data-adult-off>{tr('Hide 18+')}</button>
     </div>
   );

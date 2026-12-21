@@ -14,6 +14,7 @@ import { providerStatus } from '../lib/providerGroups';
 import { sourceMark, SOURCE_STATUSES } from '../lib/status';
 import { setActiveLocale } from '../lib/format';
 import { failingSince, sourceSays, type OverviewSource } from '../lib/sourcesPanel';
+import { keysFor } from '../lib/liveUpdates';
 
 const ROOT = join(__dirname, '..');
 /** The file with its comments removed -- several comments quote the code they forbid. */
@@ -83,10 +84,11 @@ test('"Working normally." is never the page\'s own fallback', () => {
 test('a Test, a cleared block or a switched-off source refreshes Health and the header mark too', () => {
   // Reintroduce by dropping the Health keys from the panel's `changed` (or `onChanged` from the sheet's run): Health
   // keeps saying what it said before the Test.
-  const changed = panel().slice(panel().indexOf('const changed = () => Promise.all(['), panel().indexOf(']);', panel().indexOf('const changed = ')));
-  assert.match(changed, /qc\.invalidateQueries\(\{ queryKey: \['admin-health'\] \}\)/, 'a change here does not refresh Health');
-  assert.match(changed, /qc\.invalidateQueries\(\{ queryKey: \['health-summary'\] \}\)/, 'a change here does not refresh the header mark');
-  assert.match(changed, /qc\.invalidateQueries\(\{ queryKey: \['sources'\] \}\)/, 'a change here does not refresh the lists');
+  assert.match(panel(), /const changed = \(\) => applyChange\(qc, \{ kind: 'sources' \}\);/, 'a change here goes around the one map');
+  const keys = keysFor({ kind: 'sources' }).map((k) => JSON.stringify(k));
+  assert.ok(keys.includes('["admin-health"]'), 'a change here does not refresh Health');
+  assert.ok(keys.includes('["health-summary"]'), 'a change here does not refresh the header mark');
+  assert.ok(keys.includes('["sources"]') && keys.includes('["admin-sources"]'), 'a change here does not refresh the lists');
   const run = sheet().slice(sheet().indexOf('const run = async ('), sheet().indexOf('const test = () =>'));
   assert.match(run, /await onChanged\(\);/, 'the sheet\'s keys do not ask the lists and Health again');
   assert.match(panel(), /<SourceSheet [\s\S]*?onChanged=\{changed\} \/>/, 'the sheet is not handed the panel\'s refresh');

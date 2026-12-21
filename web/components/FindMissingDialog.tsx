@@ -12,6 +12,7 @@
  */
 import { useId, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { applyChange } from '@/lib/liveUpdates';
 import { api, ApiError } from '@/lib/api';
 import { Modal, actionFailure, msgOf } from '@/components/ConfirmDialog';
 import { Img, ProgressBar } from '@/components/ui';
@@ -247,9 +248,8 @@ export function FindMissingDialog({ seriesId, onClose, onAddEdition }: {
       });
       const following = res.sources.map((x) => x.sourceId);
       qc.setQueryData<Scan>(['fill-scan', seriesId, term], (old) => (old ? { ...old, following } : old));
-      qc.invalidateQueries({ queryKey: ['series', seriesId] });
       // The follow refreshes the series' listing in the background, which is where its chapters appear.
-      qc.invalidateQueries({ queryKey: ['series-listing', seriesId] });
+      void applyChange(qc, { kind: 'series', seriesId });
       // Said plainly, because a follow on its own downloads nothing today: that is what the owner read as broken.
       if (announce) toast(tr('Now following {s}. It is checked for new chapters every few hours; download what it has now below.', { s: c.name }), 'success');
       return true;

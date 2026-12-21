@@ -19,6 +19,7 @@
 // its own state plus the tick.
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { applyChange } from '@/lib/liveUpdates';
 import { api } from '@/lib/api';
 import { useToast } from '@/components/Toast';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
@@ -189,7 +190,7 @@ function AdultHidingRow({ data, save }: { data: any; save: Save }) {
   return (
     <SwitchRow id="adult-hiding" keepHelp label={tr('Hide 18+ until someone shows it')} on={data.adult_hiding !== false}
       help={tr('18+ titles, libraries and sources stay out of sight until someone taps Show 18+. Turn this off if only adults use this server: nothing is hidden, and Show 18+ goes away. Age limits on accounts still apply.')}
-      onChange={(next) => save({ adultHiding: next }).then(() => qc.invalidateQueries())} />
+      onChange={(next) => save({ adultHiding: next }).then(() => applyChange(qc, { kind: 'settings' }))} />
   );
 }
 

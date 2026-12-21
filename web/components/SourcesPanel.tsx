@@ -26,6 +26,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNod
 import { useSearchParams } from 'next/navigation';
 import { motion, useReducedMotion } from 'framer-motion';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { applyChange } from '@/lib/liveUpdates';
 import { api } from '@/lib/api';
 import { t as tr } from '@/lib/i18n';
 import { numberText } from '@/lib/format';
@@ -123,12 +124,8 @@ export function SourcesPanel() {
   const installed = useMemo(() => installedList(inst?.content ?? [], srcs?.content ?? []), [inst, srcs]);
 
   /** After anything here changes a source: the lists, the evidence, and Health with the header's mark. */
-  const changed = () => Promise.all([
-    qc.invalidateQueries({ queryKey: ['sources'] }),
-    qc.invalidateQueries({ queryKey: ['admin-sources'] }),
-    qc.invalidateQueries({ queryKey: ['admin-health'] }),
-    qc.invalidateQueries({ queryKey: ['health-summary'] }),
-  ]);
+  // The one map (lib/liveUpdates.ts): also the series pages and Library filters that name a source's standing.
+  const changed = () => applyChange(qc, { kind: 'sources' });
   // Replace runs started here are followed here (one at a time, server-wide); when one ends, everything is asked again.
   const fr = useFindRuns({ onEnded: changed });
   const check = useTestAll(changed);

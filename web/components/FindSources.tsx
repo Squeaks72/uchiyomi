@@ -19,6 +19,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { applyChange } from '@/lib/liveUpdates';
 import { api, img } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { t as tr } from '@/lib/i18n';
@@ -194,7 +195,7 @@ export function FindResultsSheet({ onClose, poll = true }: { onClose: () => void
       <OnBody>
         <AddSeriesDialog seed={{ kind: 'edition', of: adding.of, title: adding.title, lang: adding.lang, source: adding.source }}
           sources={[]} mayFollow={isAdmin} onClose={() => setAdding(null)}
-          onAdded={() => { for (const k of [['series', adding.of], ['library'], ['home'], ['source-jobs']]) void qc.invalidateQueries({ queryKey: k }); }} />
+          onAdded={() => { void applyChange(qc, { kind: 'series', seriesId: adding.of }, { kind: 'library' }); }} />
       </OnBody>
     );
   }
@@ -662,7 +663,7 @@ function ReviewStepper({ run, step, setStep, onClose, onOpen, onAddEdition }: {
         onDone={() => {
           setManual(false);
           setStep({ ...step, handled: [...step.handled, id] });
-          for (const k of [['series', id], ['library'], ['home'], ['series-listing', id], ['series-scanlators', id], ['series-groups', id], ['source-jobs']]) void qc.invalidateQueries({ queryKey: k });
+          void applyChange(qc, { kind: 'series', seriesId: id }, { kind: 'library', seriesIds: [id] });
           toast(tr('Source added'), 'success');
         }} />
     );
@@ -780,7 +781,7 @@ export function RunReviewSheet({ runId, ids, onClose }: { runId: string; ids: st
       <OnBody>
         <AddSeriesDialog seed={{ kind: 'edition', of: adding.of, title: adding.title, lang: adding.lang, source: adding.source }}
           sources={[]} mayFollow={isAdmin} onClose={() => setAdding(null)}
-          onAdded={() => { for (const k of [['series', adding.of], ['library'], ['home'], ['source-jobs']]) void qc.invalidateQueries({ queryKey: k }); }} />
+          onAdded={() => { void applyChange(qc, { kind: 'series', seriesId: adding.of }, { kind: 'library' }); }} />
       </OnBody>
     );
   }

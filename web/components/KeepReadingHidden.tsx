@@ -1,6 +1,7 @@
 'use client';
 import { actionFailure } from '@/components/ConfirmDialog';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { applyChange } from '@/lib/liveUpdates';
 import { api } from '@/lib/api';
 import { t as tr } from '@/lib/i18n';
 import { useAuth } from '@/lib/auth';
@@ -27,8 +28,7 @@ export function KeepReadingHidden({ count }: { count: number }) {
     try {
       await api(`/api/keep-reading/${encodeURIComponent(h.seriesId)}`, { method: 'PUT', json: { hidden: false } });
       toast(tr('Back in Keep reading'), 'success');
-      qc.invalidateQueries({ queryKey: ['home'] });
-      qc.invalidateQueries({ queryKey: ['keep-reading-hidden'] });
+      void applyChange(qc, { kind: 'keep-reading' });
     } catch (error) { toast(actionFailure(error, tr('Could not restore this series to Keep reading.')), 'error'); }
   };
   const menu = useContextMenu(() => (list.data ?? []).map((h, i) => ({

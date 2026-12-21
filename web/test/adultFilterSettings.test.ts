@@ -10,6 +10,7 @@ import { readFileSync, readdirSync } from 'fs';
 import { join } from 'path';
 import { metaBody, seedMeta } from '../lib/seriesMeta';
 import type { Series } from '../lib/types';
+import { keysFor } from '../lib/liveUpdates';
 
 const ROOT = join(__dirname, '..');
 const read = (p: string) => readFileSync(join(ROOT, p), 'utf8');
@@ -93,7 +94,8 @@ test("the server's own switch saves adultHiding, and the genre list goes while n
   const src = code(read('components/AdminSettings.tsx'));
   const row = src.slice(src.indexOf('function AdultHidingRow('), src.indexOf('function AdultFilterSection('));
   assert.ok(row.length > 0, 'no AdultHidingRow');
-  assert.match(row, /save\(\{ adultHiding: next \}\)\.then\(\(\) => qc\.invalidateQueries\(\)\)/, 'a save that leaves every listing stale');
+  assert.match(row, /save\(\{ adultHiding: next \}\)\.then\(\(\) => applyChange\(qc, \{ kind: 'settings' \}\)\)/, 'a save that leaves every listing stale');
+  assert.deepEqual(keysFor({ kind: 'settings' }), [[]], 'a settings change no longer reaches every listing');
   assert.match(row, /on=\{data\.adult_hiding !== false\}/, 'a server from before the switch reads as hiding');
   assert.match(src, /<AdultHidingRow data=\{data\} save=\{save\} \/>[\s\S]{0,40}?\{data\.adult_hiding !== false && <AdultFilterSection data=\{data\} save=\{save\} \/>\}/);
 });

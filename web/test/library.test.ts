@@ -12,6 +12,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, existsSync, statSync } from 'fs';
 import { join } from 'path';
+import { keysFor } from '../lib/liveUpdates';
 
 const ROOT = join(__dirname, '..');
 const read = (p: string) => readFileSync(join(ROOT, p), 'utf8');
@@ -485,7 +486,8 @@ test('the source counts refresh with the grid: they are keyed under the prefix e
   assert.equal(partialMatchKey(['library-sources'], ['library']), false);
   // What refreshes them after a bulk action.
   const settle = /const settle = \(\) => \{([\s\S]*?)\n {2}\};/.exec(code(read('app/library/page.tsx')))?.[1] ?? '';
-  assert.match(settle, /qc\.invalidateQueries\(\{ queryKey: \['library'\] \}\);/, 'a bulk action no longer refreshes the library');
+  assert.match(settle, /applyChange\(qc, \{ kind: 'library', seriesIds: \[\.\.\.picked\] \}\);/, 'a bulk action no longer refreshes the library');
+  assert.ok(keysFor({ kind: 'library', seriesIds: ['x'] }).some((k) => JSON.stringify(k) === '["library"]'), 'a library change no longer refreshes the grid');
   // ⚠️ And nothing writes into the prefix: a setQueriesData over ['library'] shaped for the grid's pages would now
   // hand the counts a page, or the grid a list of sources.
   const writers = [...walk(join(ROOT, 'app')), ...walk(join(ROOT, 'components')), ...walk(join(ROOT, 'lib'))]

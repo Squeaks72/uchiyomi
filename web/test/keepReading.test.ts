@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { keysFor } from '../lib/liveUpdates';
 
 const cards = readFileSync(new URL('../components/cards.tsx', import.meta.url), 'utf8');
 const page = readFileSync(new URL('../app/page.tsx', import.meta.url), 'utf8');
@@ -31,7 +32,9 @@ test('Keep reading moves after a chapter is read, whether or not Home\'s scan ru
   // the reader is, and a refetch on every page turn would be a request a page. Reintroduce by dropping the `.then` from
   // the reader's progress write: this fails.
   const reader = readFileSync(new URL('../app/reader/page.tsx', import.meta.url), 'utf8');
-  assert.match(reader, /api\(`\/api\/books\/\$\{chId\}\/progress`, \{ method: 'PUT'[^\n]*\)\.then\(\(\) => \{ void qc\.invalidateQueries\(\{ queryKey: \['home'\], refetchType: 'none' \}\); \}/,
+  // Since 2026-12-21 through lib/liveUpdates.ts markStale: every place that draws read state, Home's Keep reading included.
+  assert.ok(keysFor({ kind: 'read', seriesId: 'x' }).some((k) => JSON.stringify(k) === '["home"]'), 'a read change no longer reaches Home');
+  assert.match(reader, /api\(`\/api\/books\/\$\{chId\}\/progress`, \{ method: 'PUT'[^\n]*\)\.then\(\(\) => \{ markStale\(qc, \[\{ kind: 'read', seriesId: sId \}\], completed\); \}/,
     'reading no longer marks Home stale: Keep reading can show the chapter as it was before it was read');
   // …and Home's own refetch after its auto-scan follows a scan that ran (#476).
   assert.match(page, /triggerRefresh\(undefined, \{ auto: true \}\)\.then\(\(r\) => \{ if \(r\.scanned\) setTimeout\(\(\) => qc\.invalidateQueries\(\{ queryKey: \['home'\] \}\), 1800\); \}\);/);

@@ -4,6 +4,7 @@
 // Phone first, as the rest of Health: keys are 40 px tall under a finger, lines wrap, nothing moves.
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { applyChange } from '@/lib/liveUpdates';
 import { api } from '@/lib/api';
 import { t as tr } from '@/lib/i18n';
 import { ConfirmDialog, msgOf } from '@/components/ConfirmDialog';
@@ -21,12 +22,8 @@ function useAfterUndo() {
   return () => {
     void qc.invalidateQueries({ queryKey: REPAIR_RUNS_KEY });
     void qc.invalidateQueries({ queryKey: AUTOFIX_KEY });
-    void qc.invalidateQueries({ queryKey: ['repair-proposals'] });
-    void qc.invalidateQueries({ queryKey: ['admin-health'] });
-    void qc.invalidateQueries({ queryKey: ['health-summary'] });
-    void qc.invalidateQueries({ queryKey: ['repair-journal'] });
-    // A merge split again, chapters back: the library's lists too.
-    for (const k of [['library'], ['home'], ['series']]) void qc.invalidateQueries({ queryKey: k });
+    // Health's own answers, and -- a merge split again, chapters back -- every page that draws a series (lib/liveUpdates.ts).
+    void applyChange(qc, { kind: 'health' }, { kind: 'library' });
   };
 }
 

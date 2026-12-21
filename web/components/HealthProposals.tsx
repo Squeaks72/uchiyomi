@@ -8,6 +8,7 @@
 // (globals.css), and nothing moves.
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { applyChange } from '@/lib/liveUpdates';
 import { api } from '@/lib/api';
 import { t as tr } from '@/lib/i18n';
 import { ConfirmDialog, msgOf } from '@/components/ConfirmDialog';
@@ -100,9 +101,7 @@ export function Proposals() {
   const [asking, setAsking] = useState(false);
   const { pending, decided } = stripProposals(data);
   const after = () => {
-    void qc.invalidateQueries({ queryKey: ['repair-proposals'] });
-    void qc.invalidateQueries({ queryKey: ['admin-health'] });
-    void qc.invalidateQueries({ queryKey: ['health-summary'] });
+    void applyChange(qc, { kind: 'health' });
   };
   const decide = async (id: string, what: 'approve' | 'dismiss') => {
     setBusy(id);

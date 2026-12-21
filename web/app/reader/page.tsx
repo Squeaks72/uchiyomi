@@ -1,4 +1,5 @@
 'use client';
+import { markStale } from '@/lib/liveUpdates';
 import { ScrollRail, CARD_RAIL } from '@/components/ScrollRail';
 import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { isWide, joinedOrder, pageHeight, pairSlides, type WidePages } from '@/lib/readerSpread';
@@ -1378,7 +1379,9 @@ function ReaderInner() {
     // refetch 1.8 s after every visit whatever its auto-scan said; since v0.111.0 only after a scan that ran (app/page.tsx),
     // so back on Home within those 30 s, the scan refused as too soon, it showed the chapter as it was before this reading.
     // Home is not mounted while the reader is: this only marks it stale, and it asks again as it mounts.
-    api(`/api/books/${chId}/progress`, { method: 'PUT', json: payload,expectedOwnerId:actor, keepalive }).then(() => { void qc.invalidateQueries({ queryKey: ['home'], refetchType: 'none' }); }, error=>{
+    // The same for every other place that draws read state (lib/liveUpdates.ts): the series page's rows, counts and Continue,
+    // the Library's badges, Updates. Marked stale, not asked again from here; a finished chapter is told to the other tabs.
+    api(`/api/books/${chId}/progress`, { method: 'PUT', json: payload,expectedOwnerId:actor, keepalive }).then(() => { markStale(qc, [{ kind: 'read', seriesId: sId }], completed); }, error=>{
       if(!offlineAccountChanged(error)&&getCurrentUser()===actor)return queueProgress({ bookId: chId, ...payload },actor);
     });
   }, [user?.id, qc]);

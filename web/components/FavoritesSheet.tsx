@@ -13,6 +13,7 @@
  */
 import { useId, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { applyChange } from '@/lib/liveUpdates';
 import { api, img } from '@/lib/api';
 import { t as tr } from '@/lib/i18n';
 import type { Series } from '@/lib/types';
@@ -42,8 +43,7 @@ export function FavoritesSheet({ onClose }: { onClose: () => void }) {
   const [shown, setShown] = useState<Series[] | null>(null);
   const items = shown ?? data?.content ?? [];
   const after = () => {
-    void qc.invalidateQueries({ queryKey: ['home'] });
-    void qc.invalidateQueries({ queryKey: ['favorites'] });
+    void applyChange(qc, { kind: 'library' });
   };
 
   // One request at a time, the newest order each time. A refusal puts the server's order back and says so.

@@ -10,6 +10,7 @@
 // What decides (the tap, the request, the tile's numbers) is lib/ratings.ts, unit-tested in test/ratingsPanel.test.ts.
 import { useCallback, useId, useRef, useState, type KeyboardEvent } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
+import { applyChange } from '@/lib/liveUpdates';
 import { motion, useReducedMotion } from 'framer-motion';
 import { api } from '@/lib/api';
 import { useReduceEffects } from '@/lib/effects';
@@ -45,7 +46,7 @@ export function useSeriesRating(seriesId: string): (tapped: number) => void {
     queue.current = queue.current.then(async () => {
       try {
         await api(path, init);
-        for (const k of [['library'], ['home'], ['loved']]) qc.invalidateQueries({ queryKey: k });
+        void applyChange(qc, { kind: 'rating', seriesId });
       } catch {
         if (ticket.current === mine) put(before);
         toast(tr('Could not save your rating'), 'error');

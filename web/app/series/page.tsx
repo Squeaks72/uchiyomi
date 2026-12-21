@@ -53,6 +53,7 @@ import { VolumeList, volumesQuery } from '@/components/VolumeList';
 import { openRuns, showAllChaptersOn } from '@/lib/showAllChapters';
 import { chapterOrderAsc, chapterOrderChosen, nothingRead, seriesChapterAsc } from '@/lib/chapterOrder';
 import { hideReadOn, setHideReadOn } from '@/lib/hideRead';
+import { applyChange, markBooks } from '@/lib/liveUpdates';
 import { buttonsClass, compactChaptersOn, dotHide, rowClass, thumbHide } from '@/lib/compactChapters';
 import { CHAPTER_COL_MIN, CHAPTER_COL_STRETCH, chapterColumnWidth, rowChrome } from '@/lib/chapterColumns';
 import { resetTextWidth, textWidth } from '@/lib/textWidth';
@@ -135,7 +136,7 @@ function CollectionSheet({ seriesId, onClose }: { seriesId: string; onClose: () 
   const changed = (c: CollectionRow, contains: boolean) => {
     qc.setQueryData<{ content: CollectionRow[] }>(queryKey, (old) => ({ content: (old?.content ?? []).map((row) => row.id === c.id
       ? { ...row, contains, item_count: Math.max(0, Number(row.item_count) + (contains ? 1 : -1)) } : row) }));
-    for (const key of [['collections'], ['lists-all'], ['collection', c.id], ['home']]) qc.invalidateQueries({ queryKey: key });
+    void applyChange(qc, { kind: 'collections', collectionId: c.id, seriesId });
     toast(tr(contains ? 'Added to “{name}”' : 'Removed from “{name}”', { name: `\u2068${c.name}\u2069` }), 'success');
   };
   const saveMembership = async (c: CollectionRow, contains: boolean) => {
@@ -1410,7 +1411,7 @@ function SeriesInner() {
   const setMySource = async (sid: string | null) => {
     try {
       await api(`/api/series/${encodeURIComponent(id)}/my-source`, { method: 'PUT', json: { sourceId: sid } });
-      void qc.invalidateQueries({ queryKey: ['kept', id] });
+      void applyChange(qc, { kind: 'chapters', seriesId: id });
       toast(sid ? tr('Reading this series from {source}', { source: copyNames[sid] ?? sid }) : tr('Reading the endorsed copies'), 'success');
     } catch (e) { toast(actionFailure(e, tr('Could not save')), 'error'); }
   };
@@ -1466,7 +1467,7 @@ function SeriesInner() {
         onSelect: async () => {
           try {
             await api(`/api/admin/series/${encodeURIComponent(id)}/versions/drop`, { method: 'POST', json: { number: b.number, sourceId: c.sourceId } });
-            void qc.invalidateQueries({ queryKey: ['kept', id] });
+            void applyChange(qc, { kind: 'chapters', seriesId: id });
             toast(tr('Copy deleted'), 'success');
           } catch (e) { toast(actionFailure(e, tr('Could not delete this copy')), 'error'); }
         },
@@ -1542,7 +1543,7 @@ function SeriesInner() {
       try {
         toast(tr('Downloading this copy…'), 'info', { busy: true, key: 'fetch-copy' });
         const r = await api<{ result: string }>(`/api/series/${encodeURIComponent(id)}/versions/fetch`, { method: 'POST', json: { number: b.number, sourceId: c.sourceId } });
-        await qc.invalidateQueries({ queryKey: ['kept', id] });
+        await applyChange(qc, { kind: 'chapters', seriesId: id });
         if (r.result === 'is_endorsed') { toast(tr('This copy is the one on the server'), 'info', { key: 'fetch-copy' }); c = { ...c, held: true, endorsed: true, sourceId: null }; }
         else if (r.result !== 'kept' && r.result !== 'already') { toast(tr('Could not download this copy'), 'error', { key: 'fetch-copy' }); return; }
         else { toast(tr('Copy downloaded'), 'success', { key: 'fetch-copy' }); kept.push(c.sourceId!); }
@@ -1554,7 +1555,7 @@ function SeriesInner() {
     if ((keptData?.picks?.[b.id] ?? null) !== want) {
       try {
         await api(`/api/books/${encodeURIComponent(b.id)}/my-version`, { method: 'PUT', json: { sourceId: want } });
-        void qc.invalidateQueries({ queryKey: ['kept', id] });
+        void applyChange(qc, { kind: 'chapters', seriesId: id });
       } catch (e) { toast(actionFailure(e, tr('Could not open this copy')), 'error'); return; }
     }
     if (tab) { tab.opener = null; tab.location.href = `/reader/?book=${b.id}`; sent.to = true; return; }
@@ -1727,7 +1728,7 @@ function SeriesInner() {
     if (!series || !isAdmin) return;
     try {
       await api(`/api/admin/series/${id}/meta`, { method: 'PUT', json: metaBody({ ...seedMeta(series), genres }) });
-      qc.invalidateQueries({ queryKey: ['series', id] });
+      void applyChange(qc, { kind: 'series', seriesId: id });
     } catch (e) { toast(msgOf(e, tr('Could not save that')), 'error'); }
   };
 
@@ -1744,23 +1745,14 @@ function SeriesInner() {
     }
   };
 
-  // manual read-state changes go through the same progress endpoint the reader uses, but `silent`
-  // so bulk-marking a backlog doesn't count as chapters "read this week" on the leaderboard
+  // Manual read marks (lib/liveUpdates.ts markBooks): the rows darken, the counts and Continue move at once; the writes go
+  // through the progress endpoint the reader uses, `silent` so a backlog marked by hand is not "read this week", a few at a
+  // time; anything refused is put back; then every place that draws read state is refreshed (Tim, 2026-12-21: Mark previous
+  // as read showed nothing until a reload).
   const setRead = async (targets: Book[], completed: boolean) => {
     const actor=user?.id;if(!actor || getCurrentUser()!==actor)return;
-    for (const b of targets) {
-      if(getCurrentUser()!==actor)break;
-      try {
-        await api(`/api/books/${b.id}/progress`, {
-          method: 'PUT',
-          expectedOwnerId:actor,
-          json: { page: completed ? b.media.pagesCount || 1 : 0, completed, seriesId: id, silent: true },
-        });
-      } catch {}
-    }
-    qc.invalidateQueries({ queryKey: ['series-books', id] });
-    qc.invalidateQueries({ queryKey: ['series', id] });
-    qc.invalidateQueries({ queryKey: ['home'] });
+    const failed = await markBooks(qc, id, targets, completed, actor);
+    if (failed) toast(tr('Could not mark — try again when online'), 'error');
   };
   /**
    * The same for chapters the server does not hold (#69): they have no book id for the progress endpoint,
@@ -1781,10 +1773,7 @@ function SeriesInner() {
       ok = false;
       toast(tr('Could not mark — try again when online'), 'error');
     }
-    qc.invalidateQueries({ queryKey: ['series-listing', id] });
-    qc.invalidateQueries({ queryKey: ['series-books', id] });
-    qc.invalidateQueries({ queryKey: ['series', id] });
-    qc.invalidateQueries({ queryKey: ['home'] });
+    void applyChange(qc, { kind: 'read', seriesId: id });
     return ok;
   };
   const markGhost = async (ghost: Ghost, completed: boolean) => {
@@ -1841,7 +1830,7 @@ function SeriesInner() {
       if (applied) toast(tr('Marked unread'), 'success');
       else toast(tr('That series is no longer in the library'), 'error');
     } catch (error) { toast(requestFailure(error) ?? tr('Could not mark this series as unread.'), 'error'); }
-    for (const k of [['series-books', id], ['series-listing', id], ['series', id], ['home'], ['library'], ['collection']]) qc.invalidateQueries({ queryKey: k });
+    void applyChange(qc, { kind: 'read', seriesId: id });
   };
 
   // The one download loop, for Save all offline and for Save offline in select mode: stops at the first
@@ -1963,7 +1952,7 @@ function SeriesInner() {
     setExtrasBusy(false);
   };
   const invalidateChapters = () => {
-    for (const k of [['series-books', id], ['series-listing', id], ['series-versions', id], ['series-groups', id], ['series-scanlators', id], ['series', id], ['series-removed', id], ['series-version-blocks', id], ['home'], ['source-jobs']]) qc.invalidateQueries({ queryKey: k });
+    void applyChange(qc, { kind: 'chapters', seriesId: id });
   };
   // Ignore this version (bff lib/versionBlocks.ts): the file goes aside with Undo, and the version stays out until its source
   // publishes another. Un-ignore puts the file back while Undo still can, else lets the next check fetch it again.
@@ -2168,7 +2157,7 @@ function SeriesInner() {
     try {
       toast(tr('Endorsing…'), 'info', { busy: true, key: 'endorse' });
       const r = await api<{ started: number; already: boolean }>(`/api/admin/series/${encodeURIComponent(id)}/endorse`, { method: 'PUT', json: { number, sourceId } });
-      void qc.invalidateQueries({ queryKey: ['kept', id] });
+      void applyChange(qc, { kind: 'chapters', seriesId: id });
       if (r.started) { toast(tr('The endorsed copy is downloading'), 'info', { key: 'endorse' }); invalidateChapters(); }
       else toast(r.already ? tr('Endorsed') : tr('That copy could not be fetched right now'), r.already ? 'success' : 'error', { key: 'endorse' });
     } catch (e) { toast(actionFailure(e, tr('Could not endorse this copy')), 'error', { key: 'endorse' }); }
@@ -2211,7 +2200,6 @@ function SeriesInner() {
       }
       // What is true now: every number asked about is hidden, whether this press hid it or an earlier one did.
       toast(numbers.length === 1 ? tr('1 chapter is hidden.') : tr('{n} chapters are hidden.', { n: numbers.length }), 'success');
-      qc.invalidateQueries({ queryKey: ['series-hidden', id] });
       invalidateChapters();
       leaveSelect();
     } catch (e) {
@@ -2239,7 +2227,6 @@ function SeriesInner() {
       if (bookmarked) toast(tr('{n} kept: somebody bookmarked a page in it. Hide chapter number hides it without deleting.', { n: bookmarked }), 'info');
       if (notOwned) toast(tr('{n} kept: its file is in a library you assembled yourself. Hide chapter number hides it without deleting.', { n: notOwned }), 'info');
       if (other) toast(tr('{n} could not be removed.', { n: other }), 'error');
-      qc.invalidateQueries({ queryKey: ['series-hidden', id] });
       invalidateChapters();
       leaveSelect();
     } catch (e) {
@@ -2318,14 +2305,8 @@ function SeriesInner() {
   useEffect(() => {
     if (!jobDone) return;
     setStarted(null);
-    qc.invalidateQueries({ queryKey: ['series-books', id] });
-    qc.invalidateQueries({ queryKey: ['series-listing', id] });
     // The versions' `onDisk` marker and the groups' `{n} on this server` both count the files that just landed.
-    qc.invalidateQueries({ queryKey: ['series-versions', id] });
-    qc.invalidateQueries({ queryKey: ['series-groups', id] });
-    qc.invalidateQueries({ queryKey: ['series-scanlators', id] });
-    qc.invalidateQueries({ queryKey: ['series', id] });
-    qc.invalidateQueries({ queryKey: ['home'] });
+    void applyChange(qc, { kind: 'chapters', seriesId: id });
     // What did not land (a failed chapter) stops spinning once the refreshed lists have been drawn.
     setTimeout(() => setFetching((f) => (f.size ? new Set() : f)), 1500);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -2380,7 +2361,7 @@ function SeriesInner() {
     try {
       await api(`/api/admin/series/${encodeURIComponent(unlinking.seriesId)}/edition`, { method: 'DELETE' });
       toast(tr('Unlinked: it is a series of its own now'), 'success');
-      for (const k of [['series', id], ['series', unlinking.seriesId], ['library'], ['home']]) qc.invalidateQueries({ queryKey: k });
+      void applyChange(qc, { kind: 'library', seriesIds: [id, unlinking.seriesId] });
       setUnlinking(null);
     } catch (e) { toast(msgOf(e, tr('Could not change that')), 'error'); }
     setBusyAdmin(false);
@@ -2462,7 +2443,7 @@ function SeriesInner() {
   ].filter(Boolean).join(' · ');
   // Check for new chapters, the Sources sheet's and Edit details' own: the same notices, the same polling.
   const { checking, checkNow } = useCheckNow(id, () => {
-    for (const k of [['series', id], ['series-books', id], ['series-listing', id], ['series-versions', id], ['home']]) qc.invalidateQueries({ queryKey: k });
+    void applyChange(qc, { kind: 'chapters', seriesId: id });
   });
   const copyLink = async () => {
     try {
@@ -3089,15 +3070,14 @@ function SeriesInner() {
         <ChapterNamesDialog seriesId={id} books={books?.content ?? []} ghosts={ghosts} scope={namesFor} onClose={() => setNamesFor(false)}
           onApplied={(n) => {
             toast(n === 1 ? tr('Saved 1 chapter name') : tr('Saved {n} chapter names', { n }), 'success');
-            qc.invalidateQueries({ queryKey: ['series-books', id] });
-            qc.invalidateQueries({ queryKey: ['series-listing', id] });
+            void applyChange(qc, { kind: 'chapters', seriesId: id });
             if (selecting) leaveSelect();
           }} />
       )}
       {sourcesOpen && (
         <SourcesSheet id={id} title={title} series={series} groups={groups} admin={adminGroups} error={groupsError} isLoading={groupsLoading} haveNumbers={liveNumbers}
           checkedAt={supplyChecked}
-          onSaved={() => { for (const k of [['series', id], ['series-books', id], ['home'], ['library']]) qc.invalidateQueries({ queryKey: k }); }}
+          onSaved={() => { void applyChange(qc, { kind: 'series', seriesId: id }, { kind: 'chapters', seriesId: id }); }}
           onClose={() => setSourcesOpen(false)}
           onExplain={() => { setSourcesOpen(false); setExplaining(true); }}
           onFindMissing={() => { setSourcesOpen(false); setFindingMissing(true); }}
@@ -3153,7 +3133,7 @@ function SeriesInner() {
             try {
               toast(tr('Keeping this copy…'), 'info', { busy: true, key: 'keep-copy' });
               const r = await api<{ result: string }>(`/api/admin/series/${encodeURIComponent(id)}/versions/keep`, { method: 'POST', json: { number: chapterSheet.number, sourceId: copy.source } });
-              void qc.invalidateQueries({ queryKey: ['kept', id] });
+              void applyChange(qc, { kind: 'chapters', seriesId: id });
               toast(r.result === 'kept' || r.result === 'already' ? tr('Copy kept') : tr('Could not keep this copy'), r.result === 'kept' || r.result === 'already' ? 'success' : 'error', { key: 'keep-copy' });
             } catch (e) { toast(actionFailure(e, tr('Could not keep this copy')), 'error'); }
           } : undefined}
@@ -3209,7 +3189,8 @@ function SeriesInner() {
           setMoveBusy(true);
           try {
             const result = await moveSeriesToLibrary([id], libraryId, options);
-            for (const k of [['series', id], ['series-books', id], ['series-privacy'], ['library'], ['home'], ['collection'], ['content-privacy']]) qc.invalidateQueries({ queryKey: k });
+            void applyChange(qc, { kind: 'library', seriesIds: [id] });
+            for (const k of [['series-privacy'], ['content-privacy']]) void qc.invalidateQueries({ queryKey: k });
             return result;
           } finally { setMoveBusy(false); }
         }} />
@@ -3220,27 +3201,27 @@ function SeriesInner() {
           folder={series.folder}
           title={series.metadata?.title || series.name}
           onClose={() => setRenaming(false)}
-          onSaved={() => { for (const k of [['series', id], ['series-books', id], ['library'], ['home']]) qc.invalidateQueries({ queryKey: k }); }}
+          onSaved={() => { void applyChange(qc, { kind: 'series', seriesId: id }, { kind: 'chapters', seriesId: id }); }}
         />
       )}
       {editing && series && (
         // Keyed by the series: its fields are seeded once, from the series it opened on.
         <SeriesEditor key={id} id={id} series={series} tab={editing} onClose={() => setEditing(null)}
-          onSaved={() => { for (const k of [['series', id], ['series-books', id], ['home'], ['library']]) qc.invalidateQueries({ queryKey: k }); }}
+          onSaved={() => { void applyChange(qc, { kind: 'series', seriesId: id }, { kind: 'chapters', seriesId: id }); }}
           // Its Sources & translations link closes it first: one at a time, as the sheets above.
           onOpenSources={() => { setEditing(null); setSourcesOpen(true); }}
           onNewBanner={newBanner} />
       )}
       {editChapter && (
         <ChapterEditModal book={editChapter} onClose={() => setEditChapter(null)}
-          onSaved={() => { for (const k of [['series-books', id], ['series', id], ['home']]) qc.invalidateQueries({ queryKey: k }); }} />
+          onSaved={() => { void applyChange(qc, { kind: 'chapters', seriesId: id }); }} />
       )}
       {collecting && <CollectionSheet seriesId={id} onClose={() => setCollecting(false)} />}
       {addingLang && series && (
         <AddSeriesDialog seed={{ kind: 'edition', of: id, title, ...addingLang }} sources={[]} mayFollow={isAdmin}
           onClose={() => setAddingLang(null)}
           // The new edition is in the work at once on a "Nothing yet" add, and once its first chapter lands otherwise.
-          onAdded={() => { for (const k of [['series', id], ['library'], ['home'], ['source-jobs']]) qc.invalidateQueries({ queryKey: k }); }} />
+          onAdded={() => { void applyChange(qc, { kind: 'series', seriesId: id }); }} />
       )}
       {unlinking && (
         <ConfirmDialog

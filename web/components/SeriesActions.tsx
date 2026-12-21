@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
+import { applyChange } from '@/lib/liveUpdates';
 import { api } from '@/lib/api';
 import { canDownload, useAuth } from '@/lib/auth';
 import { t as tr } from '@/lib/i18n';
@@ -47,7 +48,7 @@ export function useSeriesActions({ onDone, builtinList }: { onDone?: () => void;
   const [cancelling, setCancelling] = useState(false);
 
   const settle = () => {
-    for (const key of [['library'], ['home'], ['collection'], ['series'], ['series-books'], ['favorite-ids']]) qc.invalidateQueries({ queryKey: key });
+    void applyChange(qc, { kind: 'library', seriesIds: ids.length ? ids : undefined });
     invalidateBrowsing(qc); // and the recommendation rows, which keep their own caches
     onDone?.();
   };
@@ -160,7 +161,7 @@ export function useSeriesActions({ onDone, builtinList }: { onDone?: () => void;
         if (!alive || !r.run) return;
         setRun(r.run);
         again = r.run.status === 'running';
-        if (!again) { qc.invalidateQueries({ queryKey: ['library'] }); qc.invalidateQueries({ queryKey: ['home'] }); }
+        if (!again) void applyChange(qc, { kind: 'library' });
       } catch { /* the server run is durable; keep asking */ }
       if (alive && again) timer = setTimeout(poll, BULK_CHAPTER_DELETE_POLL_MS);
     };

@@ -13,6 +13,7 @@ import { nativeHost } from '@/lib/native';
 import { setSmoothScroll } from '@/lib/smoothScroll';
 import { MotionConfig, MotionGlobalConfig } from 'framer-motion';
 import { UpdateReady } from '@/components/UpdateReady';
+import { listenForChanges } from '@/lib/liveUpdates';
 
 // No motion anywhere (2026-12-02). The 2026-11-19 effects removal (lib/effects.ts) left ~30 files animating through
 // framer-motion -- reader bars, sheets, the nav pill's spring, the Updates popover, cards. Rather than unpick each one
@@ -39,6 +40,8 @@ export function Providers({ children }: { children: ReactNode }) {
       }),
   );
 
+  // A change made in another tab of this account refreshes the same answers here (lib/liveUpdates.ts).
+  useEffect(() => listenForChanges(qc), [qc]);
   // A verified native UI generation is confirmed only after React has mounted.
   useEffect(() => { nativeHost()?.ready?.(); }, []);
   // The tab icon follows the accent, as the logo mark does (lib/favicon.ts).

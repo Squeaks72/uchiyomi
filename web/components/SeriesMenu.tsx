@@ -5,6 +5,7 @@ import { publicServerURL } from '@/lib/native';
 import { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useQueryClient } from '@tanstack/react-query';
+import { applyChange } from '@/lib/liveUpdates';
 import { api } from '@/lib/api';
 import { canDownload, useAuth } from '@/lib/auth';
 import { t as tr } from '@/lib/i18n';
@@ -37,9 +38,8 @@ export function useSeriesMenu(series: Series) {
 
   // ['collection']: a list's tiles carry the same badges since v0.55.7 (#164), and Mark all read from one of them must
   // move its count there too, not only on the Library.
-  const settle = () => {
-    for (const key of [['library'], ['home'], ['collection'], ['series', series.id], ['series-books', series.id]]) qc.invalidateQueries({ queryKey: key });
-  };
+  // Every place the series is drawn, by the one map (lib/liveUpdates.ts).
+  const settle = () => { void applyChange(qc, { kind: 'library', seriesIds: [series.id] }); };
   // The Library's bulk routes, for a selection of one: the same permission checks, and the same answer shape.
   const bulk = async (path: string, extra: Record<string, unknown>, done: string, failure: string) => {
     try {

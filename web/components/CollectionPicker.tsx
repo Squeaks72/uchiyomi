@@ -3,6 +3,7 @@
 // "Added to your library" window's list choice both use it.
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { applyChange } from '@/lib/liveUpdates';
 import { api } from '@/lib/api';
 import type { CollectionRow } from '@/lib/types';
 import { t as tr } from '@/lib/i18n';
@@ -42,8 +43,7 @@ export function CollectionPickerModal({ seriesIds, want: one, wants, onClose, on
     try {
       await addToList(seriesIds, pick, want);
       toast(tr('Added to “{name}”', { name: `⁨${label}⁩` }), 'success');
-      qc.invalidateQueries({ queryKey: ['collections'] });
-      qc.invalidateQueries({ queryKey: ['collection'] });
+      void applyChange(qc, { kind: 'collections' });
       onDone?.();
       onClose();
     } catch { toast(tr('Could not do that'), 'error'); setBusy(false); }

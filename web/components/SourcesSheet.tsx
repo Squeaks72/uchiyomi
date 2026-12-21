@@ -11,6 +11,7 @@
 import { Fragment, useEffect, useMemo, useState } from 'react';
 import { KeptVersions } from '@/components/KeptVersions';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { applyChange } from '@/lib/liveUpdates';
 import { api, ApiError } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import type { EditionRow, GroupStat, Series, SeriesGroups, SeriesSource, StoredPrefs } from '@/lib/types';
@@ -650,7 +651,7 @@ export function SourcesSheet({ id, title: seriesTitle, series, groups, admin, er
       await api(`/api/admin/series/${id}`, { method: 'PATCH', json: { scanlatorPrefs } });
       toast(tr('Saved'), 'success');
       // The ghost rows' `why` and the versions' `blocked` markers both follow the effective prefs.
-      for (const k of ['series-scanlators', 'series-groups', 'series-listing', 'series-versions']) qc.invalidateQueries({ queryKey: [k, id] });
+      void applyChange(qc, { kind: 'chapters', seriesId: id });
       // And whether the block left any of that group's chapters on the shelf: the question under the rows (#396).
       void qc.invalidateQueries({ queryKey: blockedChaptersKey(id) });
       onSaved();
@@ -701,7 +702,7 @@ export function SourcesSheet({ id, title: seriesTitle, series, groups, admin, er
     try {
       const r = await api<{ found?: BlockedChapters }>(`/api/admin/series/${encodeURIComponent(id)}/block-groups`, { json: { groups: [name] } });
       toast(tr('Saved'), 'success');
-      for (const k of ['series-scanlators', 'series-groups', 'series-listing', 'series-versions']) qc.invalidateQueries({ queryKey: [k, id] });
+      void applyChange(qc, { kind: 'chapters', seriesId: id });
       void qc.invalidateQueries({ queryKey: ['blocked-chapters'] });
       onSaved();
       if (hasBlocked(r.found)) setBlockedNow({ group: normGroup(name), data: r.found });
@@ -741,7 +742,7 @@ export function SourcesSheet({ id, title: seriesTitle, series, groups, admin, er
       setAsked(null);
       toast(tr('{name} is now the main source', { name: `\u2068${s.name}\u2069` }), 'success');
       onSaved();
-      for (const k of ['series-listing', 'series-scanlators', 'series-groups']) qc.invalidateQueries({ queryKey: [k, id] });
+      void applyChange(qc, { kind: 'chapters', seriesId: id });
     } catch (e) {
       // The refusal in the server's own words, by its code (lib/mainSource.ts): not followed, posting order, a series being
       // checked, another language…
@@ -780,7 +781,7 @@ export function SourcesSheet({ id, title: seriesTitle, series, groups, admin, er
     } catch (e) { toast(msgOf(e, tr('Could not remove that')), 'error'); return false; }
     finally {
       onSaved();
-      for (const k of ['series-listing', 'series-books', 'series-versions', 'series-groups']) qc.invalidateQueries({ queryKey: [k, id] });
+      void applyChange(qc, { kind: 'chapters', seriesId: id });
       setUnfollowing(null);
     }
   };
@@ -817,12 +818,12 @@ export function SourcesSheet({ id, title: seriesTitle, series, groups, admin, er
     try {
       await api(`/api/admin/series/${encodeURIComponent(id)}`, { method: 'PATCH', json: { hideNotices: on } });
       onSaved();
-      for (const k of ['series-books', 'series-listing', 'series-groups', 'series-versions']) qc.invalidateQueries({ queryKey: [k, id] });
+      void applyChange(qc, { kind: 'chapters', seriesId: id });
       toast(on === null ? tr('Back to the server default') : on ? tr('Notice chapters hidden') : tr('Notice chapters shown'), 'success');
     } catch (e) { toast(msgOf(e, tr('Could not save')), 'error'); }
     setHidingNotices(false);
   };
-  const { checking, checkNow } = useCheckNow(id, () => { onSaved(); for (const k of ['series-scanlators', 'series-groups', 'series-listing', 'series-versions']) qc.invalidateQueries({ queryKey: [k, id] }); });
+  const { checking, checkNow } = useCheckNow(id, () => { onSaved(); void applyChange(qc, { kind: 'chapters', seriesId: id }); });
 
   // `getElementById`, not `querySelector('#ch-12.5')`: a chapter number with a decimal point is not a valid
   // selector and the tap would throw instead of scrolling. ⚠️ The sheet closes FIRST: the row is on the
@@ -869,7 +870,7 @@ export function SourcesSheet({ id, title: seriesTitle, series, groups, admin, er
         listed={main?.chapters ?? null} onClose={() => setMigrating(false)}
         onDone={() => {
           setMigrating(false); onSaved();
-          for (const k of ['series-listing', 'series-scanlators', 'series-groups']) qc.invalidateQueries({ queryKey: [k, id] });
+          void applyChange(qc, { kind: 'chapters', seriesId: id });
         }} />
     );
   }
@@ -1071,7 +1072,7 @@ export function SourcesSheet({ id, title: seriesTitle, series, groups, admin, er
       {adminAccount && <OtherNames id={id} />}
       {adminAccount && (
         <FindMore id={id} onAddEdition={onAddEdition}
-          onFound={() => { onSaved(); for (const k of ['series-scanlators', 'series-groups', 'series-listing', 'series-versions', 'series-alt-titles']) qc.invalidateQueries({ queryKey: [k, id] }); }} />
+          onFound={() => { onSaved(); void applyChange(qc, { kind: 'chapters', seriesId: id }); void qc.invalidateQueries({ queryKey: ['series-alt-titles', id] }); }} />
       )}
     </Sheet>
   );

@@ -3,6 +3,7 @@
 // same name, or into one of yours). Titles travel, not ids, so a list made on one server imports on any other.
 import { useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
+import { applyChange } from '@/lib/liveUpdates';
 import { api } from '@/lib/api';
 import { t as tr } from '@/lib/i18n';
 import { Modal } from '@/components/ConfirmDialog';
@@ -93,9 +94,7 @@ export function ImportListModal({ onClose, onDone }: { onClose: () => void; onDo
     toast(autoAdd
       ? tr('Imported “{name}”: {a} in your library, {s} added and downloading, {f} could not be added', { name: `⁨${r.name}⁩`, a: r.added, s: started, f: failed })
       : tr('Imported “{name}”: {a} in your library, {s} saved for later', { name: `⁨${r.name}⁩`, a: r.added, s: r.saved }), 'success');
-    qc.invalidateQueries({ queryKey: ['collections'] });
-    qc.invalidateQueries({ queryKey: ['collection'] });
-    qc.invalidateQueries({ queryKey: ['library'] });
+    void applyChange(qc, { kind: 'collections' }, { kind: 'library' });
     onDone?.(r.id);
     onClose();
   };
@@ -139,7 +138,7 @@ export function ImportListModal({ onClose, onDone }: { onClose: () => void; onDo
         try { await api(`/api/admin/extensions/catalog/${encodeURIComponent(m.pkgName)}`, { json: { action: 'install' } }); } catch { failed++; }
       }
       setInstalling(null);
-      qc.invalidateQueries({ queryKey: ['sources'] });
+      void applyChange(qc, { kind: 'sources' });
       if (failed) toast(failed === 1 ? tr('1 extension could not be installed') : tr('{n} extensions could not be installed', { n: failed }), 'error');
     }
     setOffer(null);

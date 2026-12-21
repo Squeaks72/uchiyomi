@@ -1,4 +1,5 @@
 'use client';
+import { applyChange } from '@/lib/liveUpdates';
 import { openSurprise } from '@/components/SurpriseMe';
 import { Suspense, useCallback, useEffect, useMemo, useRef } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
@@ -299,10 +300,7 @@ function LibraryInner() {
         if (!alive || !response.run) return;
         setDeleteRun(response.run);
         again = response.run.status === 'running';
-        if (!again) {
-          qc.invalidateQueries({ queryKey: ['library'] });
-          qc.invalidateQueries({ queryKey: ['home'] });
-        }
+        if (!again) void applyChange(qc, { kind: 'library' });
       } catch {
         // Network/proxy failures leave the durable job running; retry instead of offering a duplicate POST.
       }
@@ -321,15 +319,15 @@ function LibraryInner() {
   const onRefresh = async () => {
     await triggerRefresh();
     await new Promise((r) => setTimeout(r, 1500));
-    qc.invalidateQueries({ queryKey: ['library'] });
+    void applyChange(qc, { kind: 'library' });
   };
 
   /** Leave select mode and show the shelf as it now is. */
   const settle = () => {
     setSelecting(false);
     setPicked(new Set());
-    qc.invalidateQueries({ queryKey: ['library'] });
-    qc.invalidateQueries({ queryKey: ['home'] });
+    // Every place a series in the selection is drawn (lib/liveUpdates.ts): its page, Home, Updates, the lists, Health.
+    void applyChange(qc, { kind: 'library', seriesIds: [...picked] });
     invalidateBrowsing(qc); // and the recommendation rows, which keep their own caches
   };
 
@@ -968,7 +966,8 @@ function LibraryInner() {
             setActing(true);
             try {
               const result = await moveSeriesToLibrary([...picked], libraryId, options);
-              for (const key of [['library'], ['home'], ['collection'], ['series'], ['series-privacy'], ['content-privacy']]) qc.invalidateQueries({ queryKey: key });
+              void applyChange(qc, { kind: 'library', seriesIds: [...picked] });
+              for (const key of [['series-privacy'], ['content-privacy']]) qc.invalidateQueries({ queryKey: key });
               if (!result.skipped.length) settle();
               return result;
             } finally { setActing(false); }

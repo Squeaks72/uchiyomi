@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { applyChange } from '@/lib/liveUpdates';
 import { api } from '@/lib/api';
 import { AutoFollow, AutoFollowResult, FollowWhy, GroupStat, Page, Series } from '@/lib/types';
 import { Modal, msgOf } from '@/components/ConfirmDialog';
@@ -449,7 +450,7 @@ export function AddSeriesDialog({ seed, sources, mayFollow, onClose, onAdded }: 
     addToList([newSeriesId], listChoice)
       .then(() => {
         toast(tr('Added to your list'), 'success');
-        qc.invalidateQueries({ queryKey: ['collections'] });
+        void applyChange(qc, { kind: 'collections' });
       })
       .catch(() => { listApplied.current = false; toast(tr('Could not do that'), 'error'); });
   }, [newSeriesId, listChoice, qc, toast]);
@@ -533,7 +534,7 @@ export function AddSeriesDialog({ seed, sources, mayFollow, onClose, onAdded }: 
     // been scanned in. Either way it names the row this add actually landed on.
     const known = done.seriesId ?? job?.seriesId;
     if (known) {
-      qc.invalidateQueries({ queryKey: ['library'] });
+      void applyChange(qc, { kind: 'library' });
       router.push(`/series/?id=${known}`);
       return;
     }
@@ -548,7 +549,7 @@ export function AddSeriesDialog({ seed, sources, mayFollow, onClose, onAdded }: 
       // to the library, where nothing showed until the first chapter was in. One view serves both builds now.
       const p = await api<Page<Series>>('/api/series/search', { expectedOwnerId: contentScope.ownerId, json: { fullTextSearch: done.title, size: 5 } });
       const hit = p.content.find((s) => normTitle(s.metadata?.title || s.name) === normTitle(done.title));
-      qc.invalidateQueries({ queryKey: ['library'] });
+      void applyChange(qc, { kind: 'library' });
       router.push(hit ? `/series/?id=${hit.id}` : downloadsHref(done.folder));
     } catch { router.push(downloadsHref(done.folder)); }
   };

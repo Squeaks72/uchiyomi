@@ -8,6 +8,7 @@ import { useEffect, useRef, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { applyChange } from '@/lib/liveUpdates';
 import { api, img } from '@/lib/api';
 import type { Series } from '@/lib/types';
 import { relativeTime } from '@/lib/format';
@@ -115,7 +116,8 @@ function UpdatesPanel() {
   const clear = async () => {
     await api('/api/updates/seen', { method: 'POST' });
     toast(tr('Cleared. The chapters are still unread.'), 'success');
-    void qc.invalidateQueries({ queryKey: ['home'] });
+    void applyChange(qc, { kind: 'keep-reading' });
+    void qc.invalidateQueries({ queryKey: ['updates'] });
     void refetch();
   };
   return (

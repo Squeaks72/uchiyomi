@@ -5,6 +5,7 @@
 //    switching source never makes a chapter unread.
 //  - for an admin: the series' switch to keep every followed source's copy (more disk; a pass fetches them in the background).
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { applyChange } from '@/lib/liveUpdates';
 import { useState } from 'react';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
@@ -54,7 +55,7 @@ export function ColorToggle({ id, className = '' }: { id: string; className?: st
     setBusy(true);
     try {
       await api(`/api/series/${encodeURIComponent(id)}/my-source`, { method: 'PUT', json: { sourceId: to ? data.coloredSource : null } });
-      for (const k of [['series-books', id], ['series-listing', id], ['kept', id]]) void qc.invalidateQueries({ queryKey: k });
+      void applyChange(qc, { kind: 'chapters', seriesId: id });
     } catch { toast(tr('Could not save'), 'error'); } finally { setBusy(false); }
   };
   return (
@@ -86,7 +87,7 @@ export function KeptVersions({ id, title }: { id: string; title?: string }) {
     try {
       await api(`/api/series/${encodeURIComponent(id)}/my-source`, { method: 'PUT', json: { sourceId } });
       // Pages and chapter lists are per source now: everything cached for this series is asked again.
-      for (const k of [['series-books', id], ['series-listing', id], ['kept', id]]) void qc.invalidateQueries({ queryKey: k });
+      void applyChange(qc, { kind: 'chapters', seriesId: id });
     } catch { toast(tr('Could not save'), 'error'); } finally { setBusy(false); }
   };
   const setKeep = async (on: boolean) => {
@@ -180,14 +181,14 @@ export function ReadFromPicker({ id, names }: { id: string; names: Record<string
   const set = async (sid: string | null) => {
     try {
       await api(`/api/series/${encodeURIComponent(id)}/my-source`, { method: 'PUT', json: { sourceId: sid } });
-      for (const k of [['kept', id], ['series-books', id]]) void qc.invalidateQueries({ queryKey: k });
+      void applyChange(qc, { kind: 'chapters', seriesId: id });
       toast(sid ? tr('Reading this series from {source}', { source: nameOf(sid) }) : tr('Reading the endorsed copies'), 'success');
     } catch { toast(tr('Could not save'), 'error'); }
   };
   const clearPicks = async () => {
     try {
       await api(`/api/series/${encodeURIComponent(id)}/my-picks/clear`, { method: 'POST' });
-      void qc.invalidateQueries({ queryKey: ['kept', id] });
+      void applyChange(qc, { kind: 'chapters', seriesId: id });
       toast(tr('Every chapter follows your choice again'), 'success');
     } catch { toast(tr('Could not save'), 'error'); }
   };

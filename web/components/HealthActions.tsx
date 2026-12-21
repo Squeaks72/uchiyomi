@@ -22,6 +22,7 @@
 // -- live in one place and apply however the work was started.
 import { useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
+import { applyChange } from '@/lib/liveUpdates';
 import { api } from '@/lib/api';
 import { ConfirmDialog, msgOf } from '@/components/ConfirmDialog';
 import { useToast } from '@/components/Toast';
@@ -374,6 +375,8 @@ export function HealthRow({ check, item: itemIn, rowKey, links, children, compac
       // elsewhere -- and the row stays busy until it has ANSWERED (v0.48.3).
       setSync({ action: a, at, state: { kind: 'working', startedAt: at, step: tr('Checking the result…') } });
       await rr.recheck().catch(() => {});
+      // And every page that draws the series it acted on -- its chapters, counts, Library badge, Home (lib/liveUpdates.ts).
+      void applyChange(qc, item.seriesId ? { kind: 'chapters', seriesId: item.seriesId } : { kind: 'library' });
       if (err) { setSync({ action: a, at, state: { kind: 'failed', finishedAt: Date.now(), reason: err } }); toast(err, 'error'); return; }
       if (!out) { setSync(null); return; }
       // v0.53.0, Source health: Turn off and Ignore move a compact row into a fold that is closed, and this line goes with
@@ -490,7 +493,7 @@ export function HealthRow({ check, item: itemIn, rowKey, links, children, compac
   const doRemove = async (): Promise<{ text: string }> => {
     setAsking(null);
     await api(`/api/admin/series/${encodeURIComponent(item.seriesId || '')}`, { method: 'DELETE' });
-    for (const k of [['library'], ['home'], ['series', item.seriesId]]) void qc.invalidateQueries({ queryKey: k });
+    void applyChange(qc, { kind: 'library', seriesIds: item.seriesId ? [item.seriesId] : undefined }, { kind: 'health' });
     const text = tr('Removed from the library');
     toast(text, 'success');
     return { text };

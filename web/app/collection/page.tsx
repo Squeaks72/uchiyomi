@@ -3,6 +3,7 @@ import { BackLink, Breadcrumb } from '@/components/BackLink';
 import { Suspense, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { applyChange } from '@/lib/liveUpdates';
 import { api } from '@/lib/api';
 import { listActionFailure } from '@/components/ConfirmDialog';
 import { Series } from '@/lib/types';
@@ -44,8 +45,7 @@ function ListNote({ id, value }: { id: string; value: string }) {
     setBusy(true);
     try {
       await api(`/api/collections/${id}`, { method: 'PATCH', json: { description: text } });
-      qc.invalidateQueries({ queryKey: ['collection', id] });
-      qc.invalidateQueries({ queryKey: ['collections'] });
+      void applyChange(qc, { kind: 'collections', collectionId: id });
       setOpen(false);
     } catch { toast(tr('Could not do that'), 'error'); }
     setBusy(false);

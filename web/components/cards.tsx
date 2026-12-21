@@ -21,6 +21,7 @@ import { t as tr } from '@/lib/i18n';
 import { useSeriesMenu } from './SeriesMenu';
 import { useContextMenu } from './ContextMenu';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { applyChange } from '@/lib/liveUpdates';
 import { api } from '@/lib/api';
 import { useToast } from './Toast';
 import { useAuth } from '@/lib/auth';
@@ -357,7 +358,7 @@ export function ContinueCard({ book, eager = false, note, keepReading = false, h
       try {
         await api(`/api/keep-reading/${encodeURIComponent(book.seriesId)}`, { method: 'PUT', json: { hidden: true } });
         toast(hideLabel ? tr('Removed from Home. Reading it again brings it back.') : tr('Removed from Keep reading. Reading it again brings it back.'), 'success');
-        qc.invalidateQueries({ queryKey: ['home'] });
+        void applyChange(qc, { kind: 'keep-reading' });
       } catch (error) { toast(actionFailure(error, tr('Could not remove this series from Keep reading.')), 'error'); }
     },
   }], { label: book.seriesTitle });

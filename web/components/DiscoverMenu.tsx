@@ -1,6 +1,7 @@
 'use client';
 import { useRouter } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { applyChange } from '@/lib/liveUpdates';
 import { api } from '@/lib/api';
 import { applyFavorite } from '@/lib/favoriteCache';
 import { t as tr } from '@/lib/i18n';
@@ -43,8 +44,7 @@ export function useDiscoverMenu({ title, libraryHref, librarySeriesId, onAdd, ad
       else await api(`/api/favorites/${librarySeriesId}`, { method: 'DELETE' });
       toast(next ? tr('Following') : tr('Unfollowed'), 'success');
       applyFavorite(qc, librarySeriesId, next);
-      qc.invalidateQueries({ queryKey: ['home'] });
-      qc.invalidateQueries({ queryKey: ['library'] });
+      void applyChange(qc, { kind: 'series', seriesId: librarySeriesId });
     } catch {
       qc.setQueryData(['favorite-ids'], had);
       toast(tr('Could not change whether you follow it'), 'error');

@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'fs';
 import { join } from 'path';
 import { LIST_SORTS, listSortOf, sortList, withListSort, type ListItem, type ListSort } from '../lib/listSort';
+import { keysFor } from '../lib/liveUpdates';
 
 const ROOT = join(__dirname, '..');
 const read = (p: string) => readFileSync(join(ROOT, p), 'utf8');
@@ -103,7 +104,8 @@ test("a list's page shows the Library's tile, sorts with the chips, and saves th
   assert.match(page, /const chosen = listSortOf\(user\?\.settings, id\);/, 'the order is not read from the account');
   assert.match(page, /api\('\/api\/settings', \{ method: 'PUT', json: \{ listSorts: map \} \}\)/, 'the order is not saved to the account');
   // A menu action on a list's tile (Mark all read) moves the list's badge too.
-  assert.match(code(read('components/SeriesActions.tsx')), /\['library'\], \['home'\], \['collection'\]/, "Mark all read from a list's tile leaves its badge stale");
+  assert.match(code(read('components/SeriesActions.tsx')), /applyChange\(qc, \{ kind: 'library'/, "Mark all read from a list's tile leaves its badge stale");
+  assert.ok(keysFor({ kind: 'library' }).some((k) => JSON.stringify(k) === '["collection"]'), "a library change leaves a list's badges stale");
 });
 
 test('the Lists pages say nothing in English only: every toast, question and label goes through tr()', () => {
