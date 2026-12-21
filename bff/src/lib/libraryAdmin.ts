@@ -906,6 +906,9 @@ export const SERIES_KEYED_TABLES = [
   'chapter_version_blocks',
   // #508: the ComicVine volume it was linked to (lib/comicvineDetails.ts). Cascades too; named for the same count.
   'series_comicvine',
+  // 2026-12-21: its place in the older series' move onto its main source (lib/endorseBackfill.ts). Cascades; named for the
+  // count, and so the schema probe in forgetSeries.int.test.ts finds it covered.
+  'endorse_backfill',
 ] as const;
 
 export interface ForgetRefusal {
