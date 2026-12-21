@@ -323,6 +323,10 @@ const WORDS: Record<string, (p: P) => string | null> = {
   'short.detail': (p) => (num(p, 'pages') === 1
     ? tr('Chapter {number} has 1 page', { number: num(p, 'number') })
     : tr('Chapter {number} has {n} pages', { number: num(p, 'number'), n: num(p, 'pages') })),
+  'short.ignored': (p) => (num(p, 'n') === 1 ? tr('1 version ignored') : tr('{n} versions ignored', { n: num(p, 'n') })),
+  'short.ignoredDetail': (p) => (num(p, 'pages') === 1
+    ? tr('Chapter {number} (1 page): this version is ignored until its source posts a new one', { number: num(p, 'number') })
+    : tr('Chapter {number} ({n} pages): this version is ignored until its source posts a new one', { number: num(p, 'number'), n: num(p, 'pages') })),
 
   // ---- Chapters that would not download
   'failures.live': (p) => {

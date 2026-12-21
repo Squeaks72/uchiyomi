@@ -41,7 +41,7 @@ import { reasonText, type Said } from '@/lib/said';
 import { offlineOutcome } from '@/lib/notices';
 import { FindMissingDialog } from '@/components/FindMissingDialog';
 import { normGroup } from '@/lib/scanlators';
-import { GHOST_CAP, mergeRows, whyLabel, runLabel, chunkNumbers, countsAsBehind, MARK_CHUNK, heldBy, lastOf, wholesHeld, prunedWords, deliberatelyDeleted, ghostOfDeleted, withoutBlockedDeleted, fetchPlan, type Row } from '@/lib/chapterRows';
+import { GHOST_CAP, mergeRows, whyLabel, runLabel, chunkNumbers, countsAsBehind, MARK_CHUNK, heldBy, lastOf, wholesHeld, prunedWords, isIgnoredVersion, ignoredWhy, deliberatelyDeleted, ghostOfDeleted, withoutBlockedDeleted, fetchPlan, type Row } from '@/lib/chapterRows';
 import { chParam, landingNumber } from '@/lib/healthLinks';
 import { pagesLabel } from '@/lib/pageCount';
 import { handUndoOf } from '@/lib/undo';
@@ -68,7 +68,7 @@ import { fetchAllBooks } from '@/lib/seriesBooks';
 import { fetchingToast } from '@/lib/jobs';
 import { ALL_GROUPS, copySourceId, groupsOfRow, matchesGroup } from '@/lib/groupFilter';
 import { copiesForGroup, copiesOf, copyName, endorsedOrigin, pickFor, sheetCopies, type ChapterCopy } from '@/lib/chapterCopies';
-import { CopyTags, copyPages } from '@/components/CopyTags';
+import { CopyTags, IgnoredTag, copyPages } from '@/components/CopyTags';
 import { chapterNumberMatcher } from '@/lib/chapterNumberFilter';
 import { SourcesSheet, useCheckNow, useSeriesGroups } from '@/components/SourcesSheet';
 import { ColorToggle, ReadFromPicker, useKept } from '@/components/KeptVersions';
@@ -492,7 +492,7 @@ function ButtonsWrap({ compact, menuOpen, children }: { compact: boolean; menuOp
 /** Shift+click in select mode picks a range; without this the browser also paints a text selection across it. */
 const keepSelection = (e: { shiftKey: boolean; preventDefault: () => void }) => { if (e.shiftKey) e.preventDefault(); };
 
-function ChapterRow({ book, downloaded, sourceNames, primarySource, versions, group, thumbKey, expanded, onToggleCopies, below, onReader, onToggleDownload, onMark, onEdit, onVersions, onCopyPath, onHide, onRemove, onRefetch, onDelete, onBlock, onIgnoreVersion, onUnignoreVersion, fresh, selectable, selected, onToggle, compact, lit, talk, onTalk, starred, onStar }: {
+function ChapterRow({ book, downloaded, sourceNames, primarySource, versions, group, thumbKey, expanded, onToggleCopies, below, onReader, onToggleDownload, onMark, onEdit, onVersions, onCopyPath, onHide, onRemove, onRefetch, onDelete, onBlock, onIgnoreVersion, onUnignoreVersion, onIgnoredPress, fresh, selectable, selected, onToggle, compact, lit, talk, onTalk, starred, onStar }: {
   book: Book;
   /**
    * Admins only, on a file Uchiyomi downloaded (2026-12-16, bff lib/versionBlocks.ts): remove the file (undoable) and ignore
@@ -501,6 +501,11 @@ function ChapterRow({ book, downloaded, sourceNames, primarySource, versions, gr
   onIgnoreVersion?: () => void;
   /** Admins only, where a version of this number is ignored: take the ignore back (the file returns while Undo can). */
   onUnignoreVersion?: () => void;
+  /**
+   * 2026-12-21: what a press on an ignored version's row does instead of opening it (lib/chapterRows.ts isIgnoredVersion) -- another
+   * copy of the chapter, or a notice that there is none yet. The ignored file itself is never opened.
+   */
+  onIgnoredPress?: () => void;
   /** fork 2026-11-24: this account starred the whole chapter (a page-0 bookmark, routes/personal.ts); the menu stars and unstars it. */
   starred?: boolean;
   onStar?: () => void;
@@ -609,6 +614,11 @@ function ChapterRow({ book, downloaded, sourceNames, primarySource, versions, gr
    * take away the one copy of it left in the world.
    */
   const pruned = book.pruned === true && !downloaded;
+  // 2026-12-21 (Tim): an ignored version stays a row, dimmed, with an Ignored tag. Dimmed by colour tokens, not opacity: opacity took
+  // the caption's fog-500 under 4.5:1 on the Graphite and Midnight cards. The row still presses -- to say what else there is --
+  // and the ⋯ key and its Un-ignore are untouched.
+  const ignored = isIgnoredVersion(book);
+  const ignoredName = ignored ? `${chapterLabel(book)}${chapterName(book) ? ` · ${chapterName(book)}` : ''}: ${ignoredWhy()}` : undefined;
 
   return (
     // `id="ch-N"` is what the chapter chips in the Sources & translations sheet scroll to. `lg:gap-2.5`: on
@@ -620,14 +630,15 @@ function ChapterRow({ book, downloaded, sourceNames, primarySource, versions, gr
     <div className={rowClass(!!compact)} {...(selectable ? {} : menu.bind)}>
       {/* In select mode a pruned chapter is still selectable -- Mark read and Fetch again are exactly the
           things one wants for it -- so the disable only applies to opening. */}
-      <button type="button" onClick={selectable ? (e) => onToggle?.(e.shiftKey) : onReader} onMouseDown={selectable ? keepSelection : undefined} disabled={pruned && !selectable} aria-pressed={selectable ? !!selected : undefined}
+      <button type="button" onClick={selectable ? (e) => onToggle?.(e.shiftKey) : ignored ? onIgnoredPress : onReader} onMouseDown={selectable ? keepSelection : undefined} disabled={pruned && !selectable && !(ignored && onIgnoredPress)} aria-pressed={selectable ? !!selected : undefined}
+        aria-label={ignoredName} data-ignored-version={ignored ? '' : undefined}
         // The same hover as the versions key beside it (2026-11-18): the opener lights as one surface, so it reads as a button. The negative
         // margins give the light room around the thumb and title without moving either.
         className="-mx-1.5 -my-1 flex min-w-0 flex-1 items-center gap-3 max-lg:gap-2.5 rounded-lg px-1.5 py-1 text-start transition-colors hover:bg-white/[0.06] disabled:cursor-default disabled:hover:bg-transparent">
-        <div className={`relative h-14 w-10 shrink-0${thumbHide(!!compact, !!selectable)} overflow-hidden rounded-lg border ${state === 'read' ? 'border-ink-800 opacity-45' : 'border-ink-700'} ${book.pruned && !downloaded ? 'border-dashed border-ink-600' : ''}`}>
+        <div className={`relative h-14 w-10 shrink-0${thumbHide(!!compact, !!selectable)} overflow-hidden rounded-lg border ${state === 'read' ? 'border-ink-800 opacity-45' : 'border-ink-700'} ${(book.pruned && !downloaded) || ignored ? 'border-dashed border-ink-600' : ''} ${ignored ? 'opacity-60' : ''}`}>
           {/* A tombstone has no file to draw a thumbnail from; asking would be a 404 per row on every visit.
               The dashed empty box is the ghost row's, so "no pages here" reads the same in both places. */}
-          {!(book.pruned && !downloaded) && <Img src={img.bookThumb(book.id, thumbKey)} alt="" className="h-full w-full" />}
+          {!(book.pruned && !downloaded) && !ignored && <Img src={img.bookThumb(book.id, thumbKey)} alt="" className="h-full w-full" />}
           {state === 'reading' && <span className="absolute inset-x-0 bottom-0 h-0.5 bg-accent" />}
           {selectable && <SelectBubble selected={!!selected} />}
         </div>
@@ -635,22 +646,25 @@ function ChapterRow({ book, downloaded, sourceNames, primarySource, versions, gr
         <div className="min-w-0 flex-1">
           {/* Two lines (mangadot's density): the title with the group's tag, then the caption with where the reader got to. The date
               and the versions key sit at the row's end, outside this opener -- a key inside a <button> is invalid DOM. */}
-          <p className={`flex min-w-0 items-center gap-2 text-sm ${state === 'read' ? 'text-fog-500' : 'text-fog-100'}`}>
+          <p className={`flex min-w-0 items-center gap-2 text-sm ${state === 'read' || ignored ? 'text-fog-500' : 'text-fog-100'}`}>
             <span className="min-w-0 truncate">
               {/* A starred chapter says so before its number: the star is a status here, the menu is the switch. */}
               {starred && <IcStar data-chapter-starred role="img" aria-label={tr('Starred chapter')} width={13} height={13} fill="currentColor" className="me-1 inline-block align-[-1px] text-accent" />}
               {chapterLabel(book)}
               {/* The chapter's own name, when the source gave one that is not just the number again. */}
-              {chapterName(book) && <span className="text-fog-500"> · {chapterName(book)}</span>}
+              {chapterName(book) && <span className={ignored ? 'text-fog-600' : 'text-fog-500'}> · {chapterName(book)}</span>}
               {/* The dot and the dimming say it in colour; this says it in words. */}
               <span className="sr-only"> · {state === 'read' ? tr('Read') : state === 'reading' ? tr('Reading') : tr('Unread')}</span>
             </span>
+            {ignored && <IgnoredTag />}
             {group && <GroupTag name={group} />}
           </p>
           <div className="flex min-w-0 items-baseline gap-2">
-            <RowCaption via={altSource} versions={onToggleCopies ? undefined : versions} pruned={prunedWords(book)} missing={book.missingPages?.length} talk={talk} />
-            {/* 2026-12-16: the pages its file holds ("24 p"); one or two marked, as a placeholder or a failed download looks. */}
-            {!book.pruned && <PageCount n={book.media?.pagesCount} />}
+            {/* An ignored version's tag is the Ignored one beside the title, not the tombstone's chip. */}
+            <RowCaption via={altSource} versions={onToggleCopies ? undefined : versions} pruned={ignored ? null : prunedWords(book)} missing={book.missingPages?.length} talk={talk} tone={ignored ? 'text-fog-600' : undefined} />
+            {/* 2026-12-16: the pages its file holds ("24 p"); one or two marked, as a placeholder or a failed download looks.
+                An ignored version's count stays, struck through and muted: the reason it was ignored, and no longer a warning. */}
+            {(!book.pruned || ignored) && <PageCount n={book.media?.pagesCount} ignored={ignored} />}
             {state === 'reading' && rp && (
               <span className="shrink-0 text-xs text-accent">{tr('Page {n} of {m}', { n: rp.page, m: book.media.pagesCount })}</span>
             )}
@@ -719,9 +733,16 @@ function ChapterRow({ book, downloaded, sourceNames, primarySource, versions, gr
  * A chapter's page count, "24 p" (lib/pageCount.ts). One or two pages are marked in amber with a border: that is what a
  * placeholder or a failed download looks like, and Ignore this version (the ⋯ menu) is the way out. Nothing when unknown.
  */
-function PageCount({ n }: { n: number | null | undefined }) {
+function PageCount({ n, ignored }: { n: number | null | undefined; ignored?: boolean }) {
   const l = pagesLabel(n);
   if (!l) return null;
+  if (ignored) {
+    return (
+      <span data-page-count="ignored" title={`${l.full} · ${ignoredWhy()}`} className="shrink-0 text-xs tabular-nums text-fog-600">
+        <s aria-hidden>{l.text}</s><span className="sr-only">{l.full}</span>
+      </span>
+    );
+  }
   return (
     <span data-page-count={l.short ? 'short' : ''} title={l.full}
       className={`shrink-0 text-xs tabular-nums ${l.short ? 'rounded-[4px] border border-amber-400/60 px-1 font-semibold text-amber-300' : 'text-fog-500'}`}>
@@ -768,24 +789,26 @@ function CopyRow({ copy: c, fetching, onRead, onReadNewTab, items }: { copy: Cha
         onMouseDown={(e) => { if (e.button === 1) e.preventDefault(); }}
         onAuxClick={(e) => { if (e.button === 1 && !fetching) { e.preventDefault(); onReadNewTab(c); } }}
         aria-current={c.reading ? 'true' : undefined} disabled={!!fetching}
-        title={c.held ? undefined : tr('Not on the server yet: download it and read')}
+        // An ignored version (2026-12-21): dimmed by colour, tagged, and a press says what else there is rather than opening it.
+        aria-label={c.ignored ? `${copyName(c, tr('This server'))}: ${ignoredWhy()}` : undefined} data-ignored-version={c.ignored ? '' : undefined}
+        title={c.ignored ? ignoredWhy() : c.held ? undefined : tr('Not on the server yet: download it and read')}
         // Wraps on a phone (2026-12-14): one line at 390 px cut every part to a stub -- "Weeb Ce… S… O..".
         className={`flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-start text-xs transition-colors max-lg:flex-wrap max-lg:gap-y-0.5 hover:bg-white/[0.05] disabled:cursor-wait pointer-coarse:py-2.5 ${c.reading ? 'bg-accent/[0.07]' : ''} ${c.held ? '' : 'opacity-70 hover:opacity-100'}`}>
         <span aria-hidden className="shrink-0 text-fog-600">└</span>
-        <span dir="auto" className={`min-w-0 truncate font-medium ${c.reading ? 'text-accent' : c.held ? 'text-fog-100' : 'text-fog-300'}`}>{copyName(c, tr('This server'))}</span>
+        <span dir="auto" className={`min-w-0 truncate font-medium ${c.reading ? 'text-accent' : c.ignored ? 'text-fog-500' : c.held ? 'text-fog-100' : 'text-fog-300'}`}>{copyName(c, tr('This server'))}</span>
         {/* Endorsed, Colored, Stamped: the Versions sheet draws the same tags (components/CopyTags.tsx). */}
         <CopyTags copy={c} />
         {/* The chapter's title as this copy's source lists it: sources name the same chapter differently. */}
-        {c.title && <span dir="auto" data-copy-title className="min-w-0 truncate text-fog-300">{c.title}</span>}
+        {c.title && <span dir="auto" data-copy-title className={`min-w-0 truncate ${c.ignored ? 'text-fog-600' : 'text-fog-300'}`}>{c.title}</span>}
         {c.group && (
-          <span className="flex min-w-0 items-center gap-1 text-fog-400">
+          <span className={`flex min-w-0 items-center gap-1 ${c.ignored ? 'text-fog-600' : 'text-fog-400'}`}>
             <span aria-hidden className="text-fog-600 max-lg:hidden">·</span>
             <IcUser aria-hidden width={11} height={11} className="shrink-0" />
             <span dir="auto" className="truncate">{c.group}</span>
           </span>
         )}
-        <span className="ms-auto shrink-0 tabular-nums text-fog-500">
-          {copyPages(c.pages)}
+        <span className={`ms-auto shrink-0 tabular-nums ${c.ignored ? 'text-fog-600' : 'text-fog-500'}`}>
+          {c.ignored && copyPages(c.pages) ? <s>{copyPages(c.pages)}</s> : copyPages(c.pages)}
         </span>
         {/* Not here yet: a press downloads it, then reads it. */}
         {!c.held && (fetching === c.sourceId
@@ -1392,7 +1415,29 @@ function SeriesInner() {
     } catch (e) { toast(actionFailure(e, tr('Could not save')), 'error'); }
   };
   // The version rows' menu (lib/chapterCopies.ts). Admin items: endorse, back to the main source, delete a kept copy.
+  /**
+   * A press on an ignored version (2026-12-21, Tim): never its file. Another copy on the server is read instead (the first the
+   * accordion lists); a copy a source lists but the server does not hold yet is left to the accordion, opened, to pick; with
+   * neither, a notice says there is no other copy yet.
+   */
+  const pressIgnored = (b: Book, copies: ChapterCopy[], accordion = false) => {
+    const other = copies.find((c) => !c.ignored && c.held);
+    if (other) { void readCopy(b, other); return; }
+    if (accordion && copies.some((c) => !c.ignored && !c.held)) {
+      setOpenCopies((prev) => new Set(prev).add(b.id));
+      toast(tr('This version of chapter {number} is ignored. Another source lists the chapter: pick its copy below to download it.', { number: b.number }), 'info');
+      return;
+    }
+    toast(tr('This version of chapter {number} is ignored, and there is no other copy of it yet. A new version downloads by itself once its source posts one.', { number: b.number }), 'info');
+  };
   const copyMenu = (b: Book, c: ChapterCopy): MenuItem[] => {
+    // The ignored version's own row: nothing to read or endorse; Un-ignore, for an admin, is what there is to do.
+    if (c.ignored) {
+      const block = blockAt.get(b.number);
+      return isAdmin && block
+        ? [{ label: tr('Un-ignore this version'), hook: 'unignore-version', onSelect: () => void unignoreVersion(block) }]
+        : [{ label: ignoredWhy(), onSelect: () => pressIgnored(b, copiesFor(b)) }];
+    }
     const mine = keptData?.mySource ?? null;
     const manual = keptData?.endorsements?.[String(b.number)] ?? null;
     const name = c.sourceName ?? tr('This server');
@@ -2577,7 +2622,8 @@ function SeriesInner() {
   const renderRow = (r: Row) => {
           if (r.kind === 'book') {
             const b = r.book;
-            const all = b.pruned ? [] : copiesFor(b);
+            // An ignored version keeps its accordion (2026-12-21): its other copies are where its readers go now.
+            const all = b.pruned && !isIgnoredVersion(b) ? [] : copiesFor(b);
             // Under a group filter the copies are that group's; a listed copy is offered only to someone who may download.
             const copies = all.length > 1 ? copiesForGroup(all, group).filter((c) => c.held || canDownload(user)) : [];
             const accordion = copies.length > 1;
@@ -2588,8 +2634,9 @@ function SeriesInner() {
                 thumbKey={`${b.sourceId ?? ''}~${all.find((c) => c.reading)?.sourceId ?? ''}`}
                 expanded={accordion ? open : undefined}
                 onToggleCopies={accordion ? () => setOpenCopies((prev) => { const next = new Set(prev); if (next.has(b.id)) next.delete(b.id); else next.add(b.id); return next; }) : undefined}
-                below={accordion ? <CopyRows copies={copies} fetching={fetchingCopy?.startsWith(`${b.id}|`) ? fetchingCopy.slice(b.id.length + 1) : null} onRead={(c) => void readCopy(b, c)} onReadNewTab={(c) => void readCopy(b, c, { newTab: true })} menuFor={(c) => copyMenu(b, c)} /> : undefined}
+                below={accordion ? <CopyRows copies={copies} fetching={fetchingCopy?.startsWith(`${b.id}|`) ? fetchingCopy.slice(b.id.length + 1) : null} onRead={(c) => (c.ignored ? pressIgnored(b, all) : void readCopy(b, c))} onReadNewTab={(c) => (c.ignored ? pressIgnored(b, all) : void readCopy(b, c, { newTab: true }))} menuFor={(c) => copyMenu(b, c)} /> : undefined}
                 onReader={() => router.push(`/reader/?book=${b.id}`)}
+                onIgnoredPress={() => pressIgnored(b, all, accordion)}
                 onToggleDownload={() => toggleDownload(b.id)}
                 onMark={(mode) => markChapter(b, mode)}
                 starred={stars.has(b.id)} onStar={() => void toggleStar(b.id)}
@@ -3082,7 +3129,7 @@ function SeriesInner() {
           // press on its accordion row, and Endorse is the copy menu's.
           held={chapterSheet.book ? sheetCopies(copiesFor(chapterSheet.book), versionsOf.get(chapterSheet.number),
             { names: copyNames, coloredSource: keptData?.coloredSource ?? null }) : undefined}
-          onReadHeld={chapterSheet.book ? (c) => { const b = chapterSheet.book!; setChapterSheet(null); void readCopy(b, c); } : undefined}
+          onReadHeld={chapterSheet.book ? (c) => { const b = chapterSheet.book!; setChapterSheet(null); if (c.ignored) pressIgnored(b, copiesFor(b)); else void readCopy(b, c); } : undefined}
           onEndorse={chapterSheet.book && isAdmin && chapterSheet.book.owned !== false
             ? (sid) => { const n = chapterSheet.number; setChapterSheet(null); void endorse(n, sid); } : undefined}
           canEndorse={(sid) => followedSource(sid) && (series?.sources ?? []).some((x) => x.sourceId === sid)}

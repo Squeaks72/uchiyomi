@@ -2,7 +2,7 @@
   "_meta": {
     "language": "ja",
     "note": "Machine-assisted translation, reviewed for tone but not by a native speaker. Corrections are very welcome: edit this file and open a pull request. Keys are the English source strings, so a missing entry falls back to English.",
-    "strings": 6871
+    "strings": 6878
   },
   "1 check found something": "1 件のチェックで問題を検出",
   "1 member": "メンバー 1 人",
@@ -6874,5 +6874,12 @@
   "A chapter version ignored": "A chapter version ignored",
   "1 more result is hidden because Show 18+ is off.": "「18+を表示」がオフのため、1件の結果が非表示です。",
   "{n} more results are hidden because Show 18+ is off.": "「18+を表示」がオフのため、{n}件の結果が非表示です。",
-  "Show them": "表示する"
+  "Show them": "表示する",
+  "Ignored until the source posts a new version": "ソースが新しいバージョンを公開するまで無視中",
+  "This version of chapter {number} is ignored. Another source lists the chapter: pick its copy below to download it.": "第{number}話のこのバージョンは無視中です。別のソースにこの話があります。下のコピーを選んでダウンロードしてください。",
+  "This version of chapter {number} is ignored, and there is no other copy of it yet. A new version downloads by itself once its source posts one.": "第{number}話のこのバージョンは無視中で、ほかのコピーはまだありません。ソースが新しいバージョンを公開すると自動でダウンロードされます。",
+  "1 version ignored": "1件のバージョンを無視中",
+  "{n} versions ignored": "{n}件のバージョンを無視中",
+  "Chapter {number} (1 page): this version is ignored until its source posts a new one": "第{number}話（1ページ）：ソースが新しいバージョンを公開するまで、このバージョンは無視されます",
+  "Chapter {number} ({n} pages): this version is ignored until its source posts a new one": "第{number}話（{n}ページ）：ソースが新しいバージョンを公開するまで、このバージョンは無視されます"
 }

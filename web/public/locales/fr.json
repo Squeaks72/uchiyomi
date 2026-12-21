@@ -2,7 +2,7 @@
   "_meta": {
     "language": "fr",
     "note": "Machine-assisted translation, reviewed for tone but not by a native speaker. Corrections are very welcome: edit this file and open a pull request. Keys are the English source strings, so a missing entry falls back to English.",
-    "strings": 6871
+    "strings": 6878
   },
   "1 check found something": "1 vérification a trouvé quelque chose",
   "1 member": "1 membre",
@@ -6874,5 +6874,12 @@
   "A chapter version ignored": "A chapter version ignored",
   "1 more result is hidden because Show 18+ is off.": "1 autre résultat est masqué car Afficher 18+ est désactivé.",
   "{n} more results are hidden because Show 18+ is off.": "{n} autres résultats sont masqués car Afficher 18+ est désactivé.",
-  "Show them": "Les afficher"
+  "Show them": "Les afficher",
+  "Ignored until the source posts a new version": "Ignorée jusqu’à ce que la source publie une nouvelle version",
+  "This version of chapter {number} is ignored. Another source lists the chapter: pick its copy below to download it.": "Cette version du chapitre {number} est ignorée. Une autre source propose le chapitre : choisissez sa copie ci-dessous pour la télécharger.",
+  "This version of chapter {number} is ignored, and there is no other copy of it yet. A new version downloads by itself once its source posts one.": "Cette version du chapitre {number} est ignorée, et il n’en existe pas encore d’autre copie. Une nouvelle version se télécharge d’elle-même dès que sa source en publie une.",
+  "1 version ignored": "1 version ignorée",
+  "{n} versions ignored": "{n} versions ignorées",
+  "Chapter {number} (1 page): this version is ignored until its source posts a new one": "Chapitre {number} (1 page) : cette version est ignorée jusqu’à ce que sa source en publie une nouvelle",
+  "Chapter {number} ({n} pages): this version is ignored until its source posts a new one": "Chapitre {number} ({n} pages) : cette version est ignorée jusqu’à ce que sa source en publie une nouvelle"
 }

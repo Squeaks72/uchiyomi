@@ -180,6 +180,19 @@ test('Ignore this version, then a re-sync with the same version: it stays blocke
   assert.ok((await haveNumbers(S.main)).includes(5), 'an ignored number is no gap');
 });
 
+test('Health keeps the ignored short chapter in sight: a quiet row, flagged, with no keys', { skip }, async () => {
+  // 2026-12-21 (Tim): an ignored version stays visible, on the series page and on Suspiciously short chapters.
+  const { recheckCheck } = await import('../src/lib/health');
+  const c = await recheckCheck('short-chapters');
+  const it = c!.items.find((i: any) => i.bookId === `b_${S.main}_5`);
+  assert.ok(it, 'the ignored chapter is listed');
+  assert.equal(it!.versionIgnored, true);
+  assert.equal(it!.info, true, 'quiet: no finding, the card does not turn amber for it');
+  assert.ok(!it!.actions?.length, 'no Fix or Ignore on a version already ignored');
+  assert.equal(it!.detailSaid?.[0]?.code, 'short.ignoredDetail');
+  assert.ok(JSON.stringify(c!.summarySaid ?? []).includes('"short.ignored"'), 'the summary counts it apart from the confirmed ones');
+});
+
 test('another source\'s copy of the number is still fetched', { skip }, async () => {
   const { updateSeries } = await import('../src/lib/updater');
   five[`${SRC2}:ref2-two`] = { sourceId: 'two-x5', pages: 19 };

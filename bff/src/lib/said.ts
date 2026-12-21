@@ -179,6 +179,9 @@ const EN = {
     '"Fix" replaces the chapter only if another source has a longer copy; "It\'s fine" records that it really is ' +
     'this short, and the nightly stops looking at it.',
   'short.detail': ({ number, pages }: { number: number; pages: number }) => `Chapter ${number} has ${pages} page${s(pages, '', 's')}`,
+  'short.ignored': ({ n }: { n: number }) => `${n} version${s(n, '', 's')} ignored`,
+  'short.ignoredDetail': ({ number, pages }: { number: number; pages: number }) =>
+    `Chapter ${number} (${pages} page${s(pages, '', 's')}): this version is ignored until its source posts a new one`,
   'short.specials': ({ n }: { n: number }) => `${n} special${s(n, '', 's')} left out`,
   'short.specialNote': () =>
     "A chapter whose title names a special (a Q&A, a giveaway, an announcement, an author's note, bonus art) is " +

@@ -314,6 +314,16 @@ export function prunedLabel(b: Pick<Book, 'pruned' | 'prunedReason' | 'owned'>):
 }
 
 /**
+ * A chapter whose version an admin ignored (Ignore this version, bff lib/versionBlocks.ts, 2026-12-16): its file set aside, and that
+ * source's version kept out until the source posts another. 2026-12-21 (Tim): such a row stays on the series page, dimmed, with an
+ * Ignored tag, and a press never opens the ignored file -- not even a copy saved on this device before the ignore.
+ */
+export const isIgnoredVersion = (b: Pick<Book, 'pruned' | 'prunedReason'>): boolean => b.pruned === true && b.prunedReason === 'ignored';
+
+/** The Ignored tag's tooltip, and what a screen reader hears after the chapter's name. */
+export const ignoredWhy = (): string => tr('Ignored until the source posts a new version');
+
+/**
  * The tombstone's words, whole and short (v0.55.7). `full` is prunedLabel's sentence; `short` is what the tag says
  * where the chapter list is a grid (lg up): a row there with a full date leaves its caption 51-68 px, which no
  * sentence fits, and the tag would wrap it to three lines on every tombstone -- and with the read-chapter cleanup on,

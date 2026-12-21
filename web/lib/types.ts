@@ -718,6 +718,11 @@ export interface HealthItem {
   /** An admin chose to stop being told about this, and when. The item is then `info`. */
   ignored?: { at: string; by: string | null };
   /**
+   * 2026-12-21, Suspiciously short chapters only (bff health.ts): a chapter whose short version an admin ignored, its block still
+   * holding. A quiet row with no keys, drawn dimmed with an Ignored tag and linked to the series page (Un-ignore is on its menu).
+   */
+  versionIgnored?: true;
+  /**
    * v0.49.0: what the last attempt at this finding found, from rows the repair stored, so it survives a
    * reload -- rendered in the reader's language by lib/healthCopy.ts `outcomeLine`.
    */

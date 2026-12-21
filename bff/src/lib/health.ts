@@ -210,6 +210,12 @@ export interface HealthItem {
   key?: string;
   /** An admin chose to stop being told about this, and when. The item is then `info`. */
   ignored?: { at: string; by: string | null };
+  /**
+   * 2026-12-21, Suspiciously short chapters only: the row is a chapter whose short version an admin ignored (Ignore this version,
+   * lib/versionBlocks.ts) and whose block still holds. Listed as `info`, no keys: the series page's chapter menu holds Un-ignore,
+   * and the web draws the row dimmed with an Ignored tag, linked to the series page rather than the reader.
+   */
+  versionIgnored?: true;
   /** 2026-12-02: snoozed until then (ISO), by POST /api/admin/health/:check/snooze {findings}. The item is then `info`. */
   snoozedUntil?: string;
   /** The card this row's finding really belongs to (lib/healthKit.ts CAUSED_BY). Never on the wire: a symbol key. */
@@ -983,10 +989,30 @@ async function shortChapters(): Promise<HealthCheck> {
         : {}),
     };
   };
-  const items = rows.map(item);
+  // 2026-12-21 (Tim): an ignored version stays in sight here too, as the series page keeps it -- a quiet row saying it is ignored,
+  // under the findings. Only short ones (the block's page count, else the file's), whose block still holds, in visible series.
+  const ignoredRows = await q<{ id: string; series_id: string; title: string; number: number; pages: number }>(
+    `SELECT b.id, b.series_id, ls.title, vb.number::float8 AS number, COALESCE(NULLIF(vb.pages, 0), b.pages) AS pages
+       FROM chapter_version_blocks vb
+       JOIN lib_books b ON b.id = vb.book_id AND b.series_id = vb.series_id
+       JOIN lib_series ls ON ls.id = b.series_id AND ${visibleToAll('ls')}
+      WHERE vb.lifted_at IS NULL AND b.pruned_at IS NOT NULL AND b.pruned_reason = 'ignored'
+        AND COALESCE(NULLIF(vb.pages, 0), b.pages) BETWEEN 1 AND 2
+      ORDER BY ls.title, vb.number`,
+  ).catch(() => []);
+  const ignoredItem = (r: typeof ignoredRows[number]): HealthItem => ({
+    seriesId: r.series_id,
+    bookId: r.id,
+    number: Number(r.number),
+    title: r.title,
+    ...detailOf([say('short.ignoredDetail', { number: Number(r.number), pages: Number(r.pages) })]),
+    info: true,
+    versionIgnored: true,
+  });
+  const items = [...rows.map(item), ...ignoredRows.map(ignoredItem)];
   const { items: shown, hidden } = truncate(items);
   const live = items.filter((i) => !i.info).length;
-  const quiet = items.length - live;
+  const quiet = items.length - live - ignoredRows.length;
   return withAll({
     id: 'short-chapters',
     title: 'Suspiciously short chapters',
@@ -994,6 +1020,7 @@ async function shortChapters(): Promise<HealthCheck> {
     ...summaryOf([
       live ? say('short.live', { n: live }) : say('short.none'),
       quiet > 0 && say('short.quiet', { n: quiet }),
+      ignoredRows.length > 0 && say('short.ignored', { n: ignoredRows.length }),
       specials > 0 && say('short.specials', { n: specials }),
       usual > 0 && say('short.usual', { n: usual }),
     ]),

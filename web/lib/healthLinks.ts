@@ -41,7 +41,9 @@ export const INSTALL_VOLUMES = 'https://github.com/AngeloSha/uchiyomi/blob/main/
 export function healthLinks(check: string, it: HealthItem): HealthLink[] {
   switch (check) {
     // The chapter itself: reading it is how anyone sees what is short about it.
+    // An ignored version (2026-12-21) has no file to read: its row on the series page, where Un-ignore is.
     case 'short-chapters':
+      if (it.versionIgnored && it.seriesId) return [{ href: seriesHref(it.seriesId, it.number) }];
       if (it.bookId) return [{ href: readerHref(it.bookId) }];
       break;
     // The first missing number. The series page lands on the chapter just before it when (as for a gap) the

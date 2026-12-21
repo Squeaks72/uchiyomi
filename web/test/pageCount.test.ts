@@ -19,7 +19,8 @@ test('an unknown count draws nothing: Suwayomi says -1 for a chapter nobody open
 
 test('the series page shows it on chapter rows (the file) and grey rows (the engine), and offers Ignore this version', () => {
   const src = readFileSync(join(__dirname, '..', 'app/series/page.tsx'), 'utf8');
-  assert.match(src, /\{!book\.pruned && <PageCount n=\{book\.media\?\.pagesCount\} \/>\}/);
+  // 2026-12-21: an ignored version keeps its count, struck through (PageCount's `ignored`); any other tombstone shows none.
+  assert.match(src, /\{\(!book\.pruned \|\| ignored\) && <PageCount n=\{book\.media\?\.pagesCount\} ignored=\{ignored\} \/>\}/);
   assert.match(src, /<PageCount n=\{ghost\.pages\} \/>/);
   assert.match(src, /onIgnoreVersion=\{isAdmin && b\.owned && !b\.pruned && b\.numberEnd == null \? \(\) => setIgnoring\(b\) : undefined\}/);
   assert.match(src, /chapters\/ignore-version`, \{ method: 'POST', json: \{ bookId: b\.id \} \}/);

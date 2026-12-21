@@ -40,6 +40,11 @@ export interface ChapterCopy {
   reading: boolean;
   /** Its source stamped a banner or logo on its pages (bff lib/edgeMarks.ts). Unknown, and false, for a copy not on the server. */
   stamped?: boolean;
+  /**
+   * 2026-12-21: the endorsed copy is a version an admin ignored (Ignore this version, bff lib/versionBlocks.ts): its file is set aside
+   * and nothing reads it. Drawn dimmed with an Ignored tag; a press never opens it (the series page says what else there is).
+   */
+  ignored?: boolean;
 }
 
 export interface CopyContext {
@@ -89,11 +94,13 @@ export function endorsedOrigin(
  * series' (one the server would never take).
  */
 export function copiesOf(
-  book: { sourceId?: string | null; scanlator?: string | null; chapterName?: string | null; media: { pagesCount: number } },
+  book: { sourceId?: string | null; scanlator?: string | null; chapterName?: string | null; media: { pagesCount: number }; pruned?: boolean; prunedReason?: string | null },
   kept: ReadonlyArray<KeptCopy> | undefined,
   ctx: CopyContext,
   listed?: ReadonlyArray<VersionCopy>,
 ): ChapterCopy[] {
+  // An ignored version is no copy anybody reads: it is listed (so the chapter says what happened to it), never served.
+  const ignored = book.pruned === true && book.prunedReason === 'ignored';
   const origin = endorsedOrigin(book, listed);
   // A copy's title is its source's listing entry's: the endorsed file's is the copy it was matched to, a kept copy's its source's.
   const titleBy = new Map<string, string>();
@@ -113,8 +120,9 @@ export function copiesOf(
     pages: book.media.pagesCount,
     endorsed: true,
     colored: !!ctx.coloredSource && ctx.coloredSource !== COLORED_SOURCE && origin.sourceId === ctx.coloredSource,
-    reading: servedKept === null,
+    reading: servedKept === null && !ignored,
     stamped: !!ctx.stampedEndorsed,
+    ...(ignored ? { ignored: true } : {}),
   };
   const rest = others
     .map((k): ChapterCopy => ({

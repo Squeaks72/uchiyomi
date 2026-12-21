@@ -1,5 +1,6 @@
 'use client';
 import { Suspense, useEffect, useMemo, useState } from 'react';
+import { IgnoredTag } from '@/components/CopyTags';
 import { useAdminSettingsViews } from '@/components/AdminSettings';
 import { ConsoleLayout, type PageView } from '@/components/ConsoleLayout';
 import { seenText, useNetwork } from '@/components/NetworkSettings';
@@ -2569,8 +2570,12 @@ function Health() {
                         {/* The server's words, in the reader's language where it sent their codes (lib/said.ts) and
                             in English where it could not (a folder's own error); a title in any script: `dir="auto"`,
                             or in an Arabic page a sentence's full stop and closing bracket land at its start. */}
-                        <p dir="auto" className="break-words text-sm text-fog-100">{itemTitle(it)}</p>
-                        <p dir="auto" className="text-xs text-fog-500">{itemDetail(it)}</p>
+                        {/* 2026-12-21: an ignored version (Suspiciously short chapters) is dimmed by colour and tagged, as on the series page. */}
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5" data-ignored-version={it.versionIgnored ? '' : undefined}>
+                          <p dir="auto" className={`min-w-0 break-words text-sm ${it.versionIgnored ? 'text-fog-500' : 'text-fog-100'}`}>{itemTitle(it)}</p>
+                          {it.versionIgnored && <IgnoredTag />}
+                        </div>
+                        <p dir="auto" className={`text-xs ${it.versionIgnored ? 'text-fog-600' : 'text-fog-500'}`}>{itemDetail(it)}</p>
                       </HealthRow>
                     ))}
                   </div>

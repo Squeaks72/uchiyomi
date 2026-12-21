@@ -149,3 +149,11 @@ test('v0.72.0: a disk row opens where its floor is set, a folder row Verify chap
   assert.deepEqual(healthLinks('files', { title: 'Walk', detail: '', seriesId: 's1' }), [{ href: '/series/?id=s1' }],
     'a file in a library somebody built: the series');
 });
+
+// 2026-12-21: an ignored version on Suspiciously short chapters has no file to read; its Open goes to its row on the series page.
+test('an ignored short chapter opens the series page at its number, not the reader', () => {
+  assert.deepEqual(healthLinks('short-chapters', { title: 'T', detail: '', seriesId: 's1', bookId: 'b1', number: 148, versionIgnored: true } as any),
+    [{ href: seriesHref('s1', 148) }]);
+  assert.deepEqual(healthLinks('short-chapters', { title: 'T', detail: '', seriesId: 's1', bookId: 'b1', number: 148 } as any),
+    [{ href: readerHref('b1') }]);
+});

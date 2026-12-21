@@ -211,16 +211,17 @@ function HeldRows({ rows, rowId, isAdmin, onReadHeld, onEndorse, canEndorse, onK
   const row = ({ copy: c, listing }: SheetCopy, i: number) => {
     const id = `${rowId}-h${i}`;
     // A held copy reads as its accordion row does; one not here yet is previewed from its source, read-only.
-    const read = c.held ? (onReadHeld ? () => onReadHeld(c) : undefined)
+    // An ignored version (2026-12-21) has no Read: nothing serves its file. Its row stays, dimmed and tagged, to say what happened to it.
+    const read = c.ignored ? undefined : c.held ? (onReadHeld ? () => onReadHeld(c) : undefined)
       : listing && onRead && (canRead ? canRead(listing) : true) ? () => onRead(listing) : undefined;
     return (
       <div key={`${c.endorsed ? 'endorsed' : c.sourceId}-${listing?.key ?? i}`} data-sheet-copy={c.endorsed ? 'endorsed' : c.sourceId ?? ''}
-        data-held={c.held ? '' : undefined} className="flex items-center gap-2.5 py-2.5 text-xs">
-        <GroupAvatar name={c.group || '?'} size={18} />
+        data-held={c.held ? '' : undefined} data-ignored-version={c.ignored ? '' : undefined} className="flex items-center gap-2.5 py-2.5 text-xs">
+        <GroupAvatar name={c.group || '?'} size={18} className={c.ignored ? 'opacity-60' : undefined} />
         <span className="min-w-0 flex-1">
           <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
             <span id={id} dir="auto" aria-current={c.reading ? 'true' : undefined}
-              className={`truncate text-sm font-medium ${c.reading ? 'text-accent' : c.held ? 'text-fog-100' : 'text-fog-300'}`}>{copyName(c, tr('This server'))}</span>
+              className={`truncate text-sm font-medium ${c.reading ? 'text-accent' : c.ignored ? 'text-fog-500' : c.held ? 'text-fog-100' : 'text-fog-300'}`}>{copyName(c, tr('This server'))}</span>
             <CopyTags copy={c} />
             {listing?.otherLanguage && <span title={tr('Another language than the series’: the server never takes it')} className="rounded-[4px] border border-amber-500/40 px-1.5 text-xs leading-4 text-amber-300" data-copy-other-language>{languageName(listing.otherLanguage)}</span>}
             {listing?.blocked && !c.held && <span className="rounded-[4px] border border-rose-500/40 px-1.5 text-xs leading-4 text-rose-300">{tr('blocked group')}</span>}
@@ -238,7 +239,9 @@ function HeldRows({ rows, rowId, isAdmin, onReadHeld, onEndorse, canEndorse, onK
             </span>
           )}
           <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-fog-500">
-            {copyPages(c.pages) && <span className="tabular-nums">{copyPages(c.pages)}</span>}
+            {copyPages(c.pages) && (c.ignored
+              ? <span className="tabular-nums text-fog-600"><s aria-hidden>{copyPages(c.pages)}</s><span className="sr-only">{copyPages(c.pages)}</span></span>
+              : <span className="tabular-nums">{copyPages(c.pages)}</span>)}
             {listing?.publishedAt && <span>{relativeTime(listing.publishedAt)}</span>}
             {!c.held && <span>{tr('Not on the server yet')}</span>}
           </span>

@@ -110,3 +110,16 @@ test('a version opens in a new tab on a middle click, and the thumbnail URL foll
   assert.match(src, /thumbKey=\{`\$\{b\.sourceId \?\? ''\}~\$\{all\.find\(\(c\) => c\.reading\)\?\.sourceId \?\? ''\}`\}/);
   assert.doesNotMatch(src, /data-endorse-main/, 'the Endorse main source key is gone');
 });
+
+// 2026-12-21 (Tim): an ignored version (Ignore this version) stays listed as the chapter's first copy, flagged, and is never the copy
+// anybody reads; every other copy is drawn as before.
+test('an ignored version is listed, flagged and never read', () => {
+  const ignored = { ...book, pruned: true, prunedReason: 'ignored' as const };
+  const c = copiesOf(ignored, kept, ctx);
+  assert.deepEqual(c.map((x) => [x.sourceId, !!x.ignored]), [[null, true], ['tcb', false], ['viz', false]]);
+  assert.equal(c[0].reading, false, 'nobody is served the ignored file');
+  assert.deepEqual(c.filter((x) => x.reading).map((x) => x.sourceId), []);
+  assert.deepEqual(copiesOf(ignored, kept, { ...ctx, mySource: 'viz' }).filter((x) => x.reading).map((x) => x.sourceId), ['viz']);
+  // Deleted on purpose is not ignored: no flag.
+  assert.equal(copiesOf({ ...book, pruned: true, prunedReason: 'deleted' }, kept, ctx)[0].ignored, undefined);
+});
