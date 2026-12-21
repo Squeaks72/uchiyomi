@@ -18814,6 +18814,131 @@ paths:
           description: OK
         "401":
           description: Not authenticated
+  /api/collections/import-cbl:
+    post:
+      tags:
+        - personal
+      summary: "Make a reading order from a ComicRack reading list (.cbl), or add one to a list."
+      operationId: postApiCollectionsImportCbl
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+  /api/collections/{id}/order:
+    get:
+      tags:
+        - personal
+      summary: "A list's reading order as this viewer is shown it: each issue or chapter, held and read, and where Continue goes."
+      operationId: getApiCollectionsIdOrder
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+    post:
+      tags:
+        - personal
+      summary: "Add chapters to the end of a list's reading order."
+      operationId: postApiCollectionsIdOrder
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+    put:
+      tags:
+        - personal
+      summary: "Put a list's reading order in a new order."
+      operationId: putApiCollectionsIdOrder
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+  /api/collections/{id}/order.cbl:
+    get:
+      tags:
+        - personal
+      summary: "A list's reading order as a .cbl file."
+      operationId: getApiCollectionsIdOrderCbl
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+  /api/collections/{id}/order/match:
+    post:
+      tags:
+        - personal
+      summary: "Look again for the reading order's issues the library did not hold."
+      operationId: postApiCollectionsIdOrderMatch
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
+  /api/collections/{id}/order/remove:
+    post:
+      tags:
+        - personal
+      summary: "Take entries out of a list's reading order."
+      operationId: postApiCollectionsIdOrderRemove
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
   /api/collections/{id}/wants:
     post:
       tags:

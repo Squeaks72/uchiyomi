@@ -87,6 +87,8 @@ function listOut(l: ListRow, uid: string) {
 const titleKey = (title: string): string =>
   String(title ?? '').normalize('NFKD').replace(/\p{M}+/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
 
+import readingOrderRoutes from './readingOrder';
+
 export default async function personalRoutes(app: FastifyInstance) {
   // server.ts registers the limiter at the root; a test or a tool that mounts this plugin bare gets it here instead,
   // so Test connection is never unlimited by accident (v0.61.0, the notify.ts and komgaCompat.ts precedent).
@@ -97,6 +99,8 @@ export default async function personalRoutes(app: FastifyInstance) {
   });
   /** The viewer attached above. */
   const vc = (req: any): ViewCtx => req.viewCtx as ViewCtx;
+  // Fork: reading orders (chapter-level lists, .cbl import), under the hooks above.
+  await app.register(readingOrderRoutes);
 
   // issue/rotate the caller's OPDS token (shown once); used as the HTTP Basic password in an external reader
   // Not from a session entered without a password: the token would open the library from anywhere.

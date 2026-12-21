@@ -160,3 +160,17 @@ test("a malformed id, and another member's private list, are 404", { skip }, asy
   assert.equal((await get(`/opds/lists/${lists.secret}`)).statusCode, 404);
   assert.equal((await get(`/opds/lists/${lists.adultOnly}`)).statusCode, 404, 'a shared list that shows this token nothing');
 });
+
+// Fork (2026-12-21, lib/readingOrder.ts): a list with a reading order is its chapters, in that order, across series --
+// the ones this token may open; the 18+ one stays out while the token hides 18+.
+test('a reading-order list is its chapters in order', { skip }, async () => {
+  const id = (await q(`INSERT INTO collections (user_id, name) VALUES ($1,'Osh Order') RETURNING id`, [reader]))[0].id as string;
+  const rows: Array<[string, string, string | null]> = [[S2, '2', book(S2, 2)], [S1, '1', book(S1, 1)], [SX, '1', book(SX, 1)], ['Nobody', '9', null], [S2, '1', book(S2, 1)]];
+  for (const [i, [s, n, b]] of rows.entries()) {
+    await q(`INSERT INTO collection_order (collection_id, position, series_name, number, matched_series, matched_book, matched_at)
+             VALUES ($1,$2,$3,$4,$5,$6, now())`, [id, i, s, n, b ? s : null, b]);
+  }
+  const r = await get(`/opds/lists/${id}`);
+  assert.equal(r.statusCode, 200, r.payload);
+  assert.deepEqual(entryIds(r.payload), [`yomi:book:${book(S2, 2)}`, `yomi:book:${book(S1, 1)}`, `yomi:book:${book(S2, 1)}`]);
+});

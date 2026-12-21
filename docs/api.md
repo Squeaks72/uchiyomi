@@ -1811,6 +1811,11 @@ POST   /api/collections/:id/wants
 DELETE /api/collections/:id/wants/:key
 GET    /api/collections/:id/export
 POST   /api/collections/import
+POST   /api/collections/import-cbl
+GET    /api/collections/:id/order POST   /api/collections/:id/order
+PUT    /api/collections/:id/order GET    /api/collections/:id/order.cbl
+POST   /api/collections/:id/order/match
+POST   /api/collections/:id/order/remove
 GET    /api/series/:id/other-titles
 GET    /api/tokens                POST   /api/tokens
 GET    /api/bookmarks             PUT    /api/bookmarks/:bookId/:page

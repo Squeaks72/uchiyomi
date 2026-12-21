@@ -23,7 +23,8 @@ import { serveImage } from '../lib/imageCache';
 import { editionLabels } from '../lib/editions';
 import { noticeShown, visibleBookCount } from '../lib/noticeChapters';
 import { onDeckPicks } from '../lib/onDeck';
-import { listFor, listsFor, listItems, ownerOf } from '../lib/lists';
+import { kindOf, listFor, listsFor, listItems, ownerOf } from '../lib/lists';
+import { orderFor } from '../lib/readingOrder';
 import { favoriteOrder } from '../lib/favorites';
 import { externalReaderSettings, rememberOpdsEstimate } from '../lib/externalReading';
 import { bookFileSignature, partialBufferMd5, partialMd5, rememberKoreaderHash } from '../lib/koreaderHash';
@@ -459,6 +460,38 @@ export default async function opdsRoutes(app: FastifyInstance) {
     const list = await listFor(uidOf(req), id);
     if (!list) return reply.code(404).send('not found');
     const page = Math.max(0, parseInt((req.query as { page?: string }).page || '0', 10) || 0);
+    // Fork (2026-12-21): a list with a reading order is its chapters in that order (lib/readingOrder.ts), the ones this
+    // reader may open, each named with its series -- what an e-reader wants from a comics event or a reading guide.
+    if (kindOf(list) === 'manual') {
+      const order = await orderFor(list.id, vc(req), list.user_id === uidOf(req));
+      const held = order.entries.filter((e) => e.bookId);
+      if (held.length) {
+        const slice = held.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
+        const bp = new Params();
+        const uid = bp.add(uidOf(req));
+        const rows = await q<ChapterRow & { series_title: string }>(
+          `SELECT b.id, b.title, b.number, b.pages, b.updated_at, b.root, b.file, rp.page AS last_page, rp.updated_at AS last_at,
+                  COALESCE(o.title, s.title) AS series_title
+             FROM lib_books b
+             JOIN lib_series s ON s.id = b.series_id AND ${visible('s', vc(req), bp)}
+             LEFT JOIN series_overrides o ON o.series_id = s.id
+             LEFT JOIN read_progress rp ON rp.book_id = b.id AND rp.user_id = ${uid}
+            WHERE b.id = ANY(${bp.add(slice.map((e) => e.bookId!))}) AND b.pruned_at IS NULL`, bp.values as any[]);
+        const byId = new Map(rows.map((b) => [b.id, b]));
+        const books = slice.map((e) => byId.get(e.bookId!)).filter((b): b is ChapterRow & { series_title: string } => !!b);
+        await countUnknownPages(books);
+        await estimatedPlaces(uidOf(req), books);
+        const owner = list.user_id === uidOf(req) ? '' : (await ownerOf(list)).name;
+        const self = `/opds/lists/${list.id}`;
+        return sendXml(reply, 'acq', feed({
+          id: `yomi:list:${list.id}`, title: owner ? `${list.name} · ${owner}` : list.name,
+          self: page ? `${self}?page=${page}` : self, kind: 'acq', up: '/opds',
+          next: (page + 1) * PAGE_SIZE < held.length ? `${self}?page=${page + 1}` : undefined,
+          entries: books.map((b) => chapterEntryXml(b, b.series_title)),
+          updated: newest(books.map((b) => iso(b.updated_at))),
+        }));
+      }
+    }
     const { items, total } = await listItems(list, vc(req), page, PAGE_SIZE);
     // Someone else's shared list is there for this reader only while it shows them something (lib/lists.ts listsFor).
     if (list.user_id !== uidOf(req) && total === 0) return reply.code(404).send('not found');

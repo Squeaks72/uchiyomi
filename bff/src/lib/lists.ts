@@ -51,6 +51,8 @@ export interface ListSummary {
    * (UI refresh). `all` scope only; absent from a server older than this.
    */
   preview?: string[];
+  /** Fork (2026-12-21): how many entries its reading order has (lib/readingOrder.ts); absent when none. */
+  order_count?: number;
 }
 
 /** How many covers a list's card shows. */
@@ -124,6 +126,9 @@ export async function listsFor(uid: string, ctx: ViewCtx, scope: 'manual' | 'all
     [uid],
   );
   const counts = await manualCounts(rows.filter((r) => kindOf(r) === 'manual').map((r) => r.id), ctx);
+  const orders = new Map((await q<{ id: string; n: number }>(
+    'SELECT collection_id AS id, count(*)::int AS n FROM collection_order WHERE collection_id = ANY($1) GROUP BY 1',
+    [rows.map((r) => r.id)]).catch(() => [])).map((r) => [r.id, r.n]));
   const out: ListSummary[] = [];
   for (const r of rows) {
     const mine = r.user_id === uid;
@@ -146,6 +151,7 @@ export async function listsFor(uid: string, ctx: ViewCtx, scope: 'manual' | 'all
     const query = mine && kind === 'smart' ? parseQuery(r.query) : null;
     out.push({
       id: r.id, name: r.name, accent: r.accent, sort_order: r.sort_order, description: r.description ?? null, item_count: n, kind, shared: r.shared, mine, preview,
+      ...(orders.get(r.id) ? { order_count: orders.get(r.id) } : {}),
       ...(mine ? {} : { owner: { id: r.user_id, name: r.owner_name || r.owner_username || '', avatar: r.owner_avatar ?? null } }),
       ...(query ? { query } : {}),
     });
