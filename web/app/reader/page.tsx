@@ -9,6 +9,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, apiWithHeaders, img, getCurrentUser } from '@/lib/api';
 import { fetchAllBooks } from '@/lib/seriesBooks';
 import { chapterOutcome } from '@/lib/readerState';
+import { applyChange } from '@/lib/liveUpdates';
 import { openableChapters } from '@/lib/chapterRows';
 import { buildFlow, startIndex, renderWindow } from '@/lib/readerFlow';
 import { drawnWidth, fitWidth, neverSofter, panReach } from '@/lib/readerFit';
@@ -217,7 +218,7 @@ function ReaderInner() {
    */
   const [failed, setFailed] = useState<null | 'unreadable' | 'unavailable' | 'pruned' | 'missing'>(null);
   /** The chapter that would not open (review #5): the failure card's Fetch again and Remove act on IT, not on the chapter before it. */
-  const [failedCh, setFailedCh] = useState<{ id: string; seriesId: string } | null>(null);
+  const [failedCh, setFailedCh] = useState<{ id: string; seriesId: string; seriesTitle?: string; title?: string } | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
 
   const [prefs, setPrefs] = useState<ReaderPrefs>(loadPrefs());
@@ -481,7 +482,7 @@ function ReaderInner() {
       const outcome = chapterOutcome(first);
       // `|| !first` is for the type narrower's benefit; chapterOutcome already answers 'unavailable' for null.
       if (outcome !== 'ok' || !first) {
-        setFailedCh(first ? { id: first.id, seriesId: first.seriesId } : null);
+        setFailedCh(first ? { id: first.id, seriesId: first.seriesId, seriesTitle: first.seriesTitle, title: first.title } : null);
         setFailed(outcome === 'ok' ? 'unavailable' : outcome); setReady(true); return;
       }
       // Where to open, in order of authority: an explicit deep link, then the server, then this device.
@@ -1330,7 +1331,7 @@ function ReaderInner() {
       if (outcome === 'ok') setChapters((cs) => (cs.some((c) => c.id === ch!.id) ? cs : [...cs, ch!]));
       // There IS a next chapter -- chapterRefs says so -- and it would not load. Claiming the series is
       // finished here is how a corrupt file or a dropped connection came to read as an ending.
-      else { noMore.current = true; setFailedCh(ch ? { id: ch.id, seriesId: ch.seriesId } : { id: next.id, seriesId: last?.seriesId ?? '' }); setFailed(outcome); }
+      else { noMore.current = true; setFailedCh(ch ? { id: ch.id, seriesId: ch.seriesId, seriesTitle: ch.seriesTitle, title: ch.title } : { id: next.id, seriesId: last?.seriesId ?? '' }); setFailed(outcome); }
       appending.current = false;
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -2580,7 +2581,7 @@ function ReaderInner() {
     setRemovingMissing(true);
     try {
       await api(`/api/admin/series/${c.seriesId}/chapters/delete`, { method: 'POST', json: { bookIds: [c.id] } });
-      void qc.invalidateQueries();
+      void applyChange(qc, { kind: 'chapters', seriesId: c.seriesId }, { kind: 'read', seriesId: c.seriesId }, { kind: 'health', seriesId: c.seriesId });
       toast(tr('Chapter removed.'), 'info');
       router.push(`/series/?id=${c.seriesId}`);
     } catch (e) {
@@ -2595,8 +2596,9 @@ function ReaderInner() {
         {failed === 'pruned' ? tr('Chapter deleted') : failed === 'missing' ? tr('File missing') : failed === 'unreadable' ? tr('Chapter unreadable') : tr('Chapter unavailable')}
       </p>
       <h2 className="mt-1.5 font-display text-2xl font-bold text-white">
-        {activeChapter?.seriesTitle || tr('This chapter')}
+        {activeChapter?.seriesTitle || failedCh?.seriesTitle || tr('This chapter')}
       </h2>
+      {failed === 'missing' && failedCh?.title && <p className="mt-1 text-sm text-fog-300">{failedCh.title}</p>}
       <p className="mx-auto mt-3 max-w-md text-sm text-fog-400">
         {/* Neutral about WHO deleted it: the same tombstone is left by an admin's Delete from server and
             by the scheduled cleanup, and the reader cannot tell which. The old sentence described the
@@ -2611,7 +2613,7 @@ function ReaderInner() {
             ? tr('This chapter has no readable pages. The file may be damaged, or its library may not be mounted right now.')
             : tr('This chapter could not be loaded. It may have been removed, or the connection dropped.')}
       </p>
-      <div className="mt-6 flex justify-center gap-2">
+      <div className="mt-6 flex flex-wrap justify-center gap-2">
         {/* No Try again for a pruned chapter: there is nothing to retry, and a button that cannot work is
             worse than no button. */}
         {failed === 'missing' ? (

@@ -2800,6 +2800,12 @@ function SeriesInner() {
               <button type="button" onClick={() => setChNum('')} aria-label={tr('Clear')} className="absolute end-1.5 text-fog-500 hover:text-fog-100">×</button>
             )}
           </span>
+          {/* The phone's ⋯ sits beside Oldest and Ch. #, so the first row holds all three whatever follows. */}
+          <button type="button" onClick={(e) => listMenu.openFrom(e.currentTarget)} aria-label={tr('More list actions')} aria-haspopup="menu" aria-expanded={listMenu.open}
+            data-chapter-toolbar-more className="btn-key !px-2.5 sm:hidden">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden><circle cx="5" cy="12" r="1.8" /><circle cx="12" cy="12" r="1.8" /><circle cx="19" cy="12" r="1.8" /></svg>
+          </button>
+          {listMenu.element}
           {/* Which source's copies this account reads, always in view, changed or undone from its menu (components/KeptVersions.tsx). */}
           <ReadFromPicker id={id} names={copyNames} />
           {/* The group filter, on the bar itself (mangadot's way): every group that released a chapter here or on a source, its
@@ -2826,11 +2832,6 @@ function SeriesInner() {
           <button onClick={() => { setSelecting((v) => !v); clearPicks(); }} className={`btn-key whitespace-nowrap ${selecting ? 'btn-key-accent' : ''}`}>
             {selecting ? tr('Done') : tr('Select')}
           </button>
-          <button type="button" onClick={(e) => listMenu.openFrom(e.currentTarget)} aria-label={tr('More list actions')} aria-haspopup="menu" aria-expanded={listMenu.open}
-            data-chapter-toolbar-more className="btn-key !px-2.5 sm:hidden">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden><circle cx="5" cy="12" r="1.8" /><circle cx="12" cy="12" r="1.8" /><circle cx="19" cy="12" r="1.8" /></svg>
-          </button>
-          {listMenu.element}
           {/* #214: the rows in columns, or one list the page's width so a long title is read whole. From lg up, where the
               columns are; the Library's own Layout control, so the two read as one habit (lib/chapterView.ts). */}
           <div className="ms-auto hidden lg:block" data-chapter-view={view}>

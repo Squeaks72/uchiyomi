@@ -873,6 +873,9 @@ export const serveLibBookThumb = async (req: FastifyRequest, reply: FastifyReply
   // Keyed by the file's own version too (2026-11-18): an endorse or a refetch replaces the file on the same row, and a key of the
   // row alone kept answering the old file's first page -- a thumbnail that matched no copy anyone could open.
   const st = await stat(abs).catch(() => null);
+  // Review #5: every chapter row asks for its thumbnail, so a row whose file is gone is found (and stamped, lib/missingFile.ts)
+  // the first time its series page is opened -- Keep reading and Continue then skip it, and Health lists it.
+  if (!st && !file.tag) void checkBookFile(id).catch(() => null);
   const fv = st ? `:${pageFileVersionOf(st)}` : '';
   return serveImage(req, reply, `lib-bthumb:${id}${file.tag}${fv}`, async () => {
     const first = await pageOrGone(abs, 0);
