@@ -5,7 +5,7 @@
 // someone else's private library), and only the owner's requests match; what each VIEWER of a shared list is shown is
 // decided again at read time, per viewer, like every list -- a held chapter they may not open reads as not held.
 import { q, tx } from './db';
-import { browsableIds, type ViewCtx } from './visibility';
+import { Params, SYSTEM_CTX, browsable, visible, type ViewCtx } from './visibility';
 import { matchOrder, shortNames, titleYear, type HeldBook, type HeldIssue, type HeldRun, type Match, type OrderEntry } from './readingOrderCore';
 
 export * from './readingOrderCore';
@@ -20,7 +20,8 @@ interface Row {
 const entryOf = (r: Row): OrderEntry => ({ seriesName: r.series_name, number: r.number, volume: r.volume, year: r.year, ids: r.ext_ids ?? null });
 
 /** Every held series under every name it goes by, and the followed runs' ids and start years. */
-async function heldRuns(): Promise<HeldRun[]> {
+async function heldRuns(ctx: ViewCtx): Promise<HeldRun[]> {
+  const p = new Params();
   const rows = await q<{ id: string; title: string; own: string | null; names: string[] | null; run_year: number | null; metron_id: number | null; cv_id: number | null; other: string[] | null }>(
     `SELECT s.id, s.title, NULLIF(btrim(o.title), '') AS own, cs.names, cs.run_year, cs.metron_id, cs.cv_id,
             ARRAY_REMOVE(ARRAY[ot.english, ot.romaji] || COALESCE((SELECT array_agg(a.title) FROM series_alt_titles a
@@ -29,7 +30,7 @@ async function heldRuns(): Promise<HeldRun[]> {
        LEFT JOIN series_overrides o ON o.series_id = s.id
        LEFT JOIN comic_series cs ON cs.series_id = s.id
        LEFT JOIN series_other_titles ot ON ot.series_id = s.id
-      WHERE s.deleted_at IS NULL AND s.merged_into IS NULL`);
+      WHERE ${browsable('s', ctx, p)}`, p.values as any[]);
   return rows.map((r) => {
     const title = r.own ?? r.title;
     const names = [title, r.title, ...(r.names ?? []), ...(r.other ?? [])].filter(Boolean);
@@ -60,9 +61,9 @@ async function heldBooks(seriesIds: string[]): Promise<HeldBook[]> {
 /** matchOrder against the library as it is now: runs first, then the chapters of the runs it found. */
 export async function matchEntries(entries: readonly OrderEntry[], ctx: ViewCtx): Promise<Match[]> {
   if (!entries.length) return [];
-  const [all, issuesAll] = await Promise.all([heldRuns(), heldIssues()]);
-  const shown = await browsableIds(all.map((r) => r.id), ctx);
-  const runs = all.filter((r) => shown.has(r.id));
+  // heldRuns is already only what this ctx may list (the shared predicate), so the issues follow its runs.
+  const [runs, issuesAll] = await Promise.all([heldRuns(ctx), heldIssues()]);
+  const shown = new Set(runs.map((r) => r.id));
   const issues = issuesAll.filter((i) => shown.has(i.seriesId));
   const first = matchOrder(entries, runs, issues, []);
   const ids = [...new Set(first.flatMap((m) => (m.seriesId ? [m.seriesId] : [])))];
@@ -106,12 +107,15 @@ async function addSeries(qq: <R = any>(text: string, params?: any[]) => Promise<
  * has (removed, its series forgotten or merged away). A held match is kept: it may be one a person picked by hand.
  */
 export async function rematch(listId: string, ctx: ViewCtx): Promise<{ held: number; total: number }> {
+  // "Still held" is the library's fact, not a viewer's: the system's predicate (a series not deleted or merged away).
+  const p = new Params();
+  const list = p.add(listId);
   const rows = await q<Row>(
     `SELECT c.* FROM collection_order c
-      WHERE c.collection_id = $1
-        AND NOT EXISTS (SELECT 1 FROM lib_books b JOIN lib_series s ON s.id = b.series_id AND s.deleted_at IS NULL
+      WHERE c.collection_id = ${list}
+        AND NOT EXISTS (SELECT 1 FROM lib_books b JOIN lib_series s ON s.id = b.series_id AND ${visible('s', SYSTEM_CTX, p)}
                          WHERE b.id = c.matched_book AND b.pruned_at IS NULL)
-      ORDER BY c.position`, [listId]);
+      ORDER BY c.position`, p.values as any[]);
   if (rows.length) {
     const m = await matchEntries(rows.map(entryOf), ctx);
     await tx(async (qq) => {
@@ -166,16 +170,18 @@ export async function orderFor(listId: string, ctx: ViewCtx, owner: boolean): Pr
     `SELECT count(*)::int AS n FROM collection_order WHERE collection_id = $1 AND matched_book IS NULL
         AND (matched_at IS NULL OR matched_at < now() - ($2 || ' milliseconds')::interval)`, [listId, String(REMATCH_MS)]);
   if ((stale[0]?.n ?? 0) > 0) await rematch(listId, ctx).catch(() => undefined);
+  // The series joins only when THIS viewer may list it (the shared predicate): one they may not reads as not held.
+  const p = new Params();
+  const list = p.add(listId);
   const rows = await q<Row & { book_series: string | null; book_title: string | null; series_title: string | null; s_ok: boolean }>(
     `SELECT c.*, b.series_id AS book_series, NULLIF(btrim(b.chapter_name), '') AS book_title,
             COALESCE(NULLIF(btrim(o.title), ''), s.title) AS series_title, (s.id IS NOT NULL) AS s_ok
        FROM collection_order c
        LEFT JOIN lib_books b ON b.id = c.matched_book AND b.pruned_at IS NULL
-       LEFT JOIN lib_series s ON s.id = COALESCE(b.series_id, c.matched_series) AND s.deleted_at IS NULL
+       LEFT JOIN lib_series s ON s.id = COALESCE(b.series_id, c.matched_series) AND ${browsable('s', ctx, p)}
        LEFT JOIN series_overrides o ON o.series_id = s.id
-      WHERE c.collection_id = $1 ORDER BY c.position`, [listId]);
-  const sids = [...new Set(rows.flatMap((r) => (r.s_ok ? [r.book_series ?? r.matched_series!] : [])))];
-  const shown = await browsableIds(sids, ctx);
+      WHERE c.collection_id = ${list} ORDER BY c.position`, p.values as any[]);
+  const shown = new Set(rows.flatMap((r) => (r.s_ok ? [r.book_series ?? r.matched_series!] : [])));
   const bookIds = rows.flatMap((r) => (r.book_series && shown.has(r.book_series) ? [r.matched_book!] : []));
   const progress = new Map<string, { page: number; completed: boolean }>();
   if (ctx.userId && bookIds.length) {
@@ -184,12 +190,12 @@ export async function orderFor(listId: string, ctx: ViewCtx, owner: boolean): Pr
   }
   const entries: ShownEntry[] = rows.map((r) => {
     const sid = r.s_ok ? (r.book_series ?? r.matched_series) : null;
-    const visible = !!sid && shown.has(sid);
-    const bookId = visible && r.book_series ? r.matched_book : null;
+    const mayOpen = !!sid && shown.has(sid);
+    const bookId = mayOpen && r.book_series ? r.matched_book : null;
     const p = bookId ? progress.get(bookId) : undefined;
     return {
       position: r.position, seriesName: r.series_name, number: r.number, volume: r.volume, year: r.year,
-      seriesId: visible ? sid : null, seriesTitle: visible ? r.series_title : null,
+      seriesId: mayOpen ? sid : null, seriesTitle: mayOpen ? r.series_title : null,
       bookId, bookTitle: bookId ? r.book_title : null,
       read: !!p?.completed, page: p && !p.completed && p.page > 0 ? p.page : null,
     };
@@ -245,13 +251,13 @@ async function renumber(qq: <R = any>(text: string, params?: any[]) => Promise<R
 export async function entriesForBooks(bookIds: readonly string[], ctx: ViewCtx): Promise<{ entries: OrderEntry[]; matches: Match[] }> {
   const ids = [...new Set(bookIds)].slice(0, 2000);
   if (!ids.length) return { entries: [], matches: [] };
+  const p = new Params();
   const rows = await q<{ id: string; series_id: string; number: number; title: string }>(
     `SELECT b.id, b.series_id, b.number, COALESCE(NULLIF(btrim(o.title), ''), s.title) AS title
-       FROM lib_books b JOIN lib_series s ON s.id = b.series_id AND s.deleted_at IS NULL
+       FROM lib_books b JOIN lib_series s ON s.id = b.series_id AND ${browsable('s', ctx, p)}
        LEFT JOIN series_overrides o ON o.series_id = s.id
-      WHERE b.id = ANY($1) AND b.pruned_at IS NULL`, [ids]);
-  const shown = await browsableIds(rows.map((r) => r.series_id), ctx);
-  const byId = new Map(rows.filter((r) => shown.has(r.series_id)).map((r) => [r.id, r]));
+      WHERE b.id = ANY(${p.add(ids)}) AND b.pruned_at IS NULL`, p.values as any[]);
+  const byId = new Map(rows.map((r) => [r.id, r]));
   const entries: OrderEntry[] = [];
   const matches: Match[] = [];
   for (const id of ids) {
