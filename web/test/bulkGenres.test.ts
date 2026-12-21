@@ -28,7 +28,9 @@ test('an admin can edit the genres of a Library selection from More', () => {
   assert.match(dialog, /api<BulkGenresResult>\('\/api\/admin\/series\/bulk\/genres', \{ json: \{ seriesIds, add, remove \} \}\)/);
   assert.match(dialog, /disabled=\{busy \|\| \(!add\.length && !remove\.length\)\}/, 'Apply is open with nothing to change (the server answers 400)');
 
-  // The route the dialog calls is still there and still the admin's.
-  const admin = read('../bff/src/routes/admin.ts');
-  assert.match(admin, /app\.post\('\/api\/admin\/series\/bulk\/genres'/);
+  // The route the dialog calls is still there and still the admin's: the fork's admin routes (routes/adminSeriesTools.ts)
+  // are a child of adminRoutes, behind its admin hooks.
+  const tools = read('../bff/src/routes/adminSeriesTools.ts');
+  assert.match(tools, /app\.post\('\/api\/admin\/series\/bulk\/genres'/);
+  assert.match(read('../bff/src/routes/admin.ts'), /await app\.register\(adminSeriesToolRoutes\);/);
 });
