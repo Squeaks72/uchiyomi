@@ -510,6 +510,10 @@ function ReaderInner() {
       if (first.offline && first.readingDirection) {
         setRtl(first.readingDirection === 'RIGHT_TO_LEFT');
       }
+      // The series (direction, library look, source) is asked for now, beside the chapter list: the pages wait for the
+      // title's look it carries, so the two round trips one after the other were the reader's first-page wait.
+      const seriesAsk = api<Series>(`/api/series/${first.seriesId}`);
+      seriesAsk.catch(() => {});
       // chapter list for prev/next/jump
       try {
         const list = await fetchAllBooks(first.seriesId);
@@ -548,7 +552,7 @@ function ReaderInner() {
       let readsRtl = first.readingDirection === 'RIGHT_TO_LEFT';
       let libLook: LibraryLook | null = null;
       try {
-        const s = await api<Series>(`/api/series/${first.seriesId}`);
+        const s = await seriesAsk;
         if (alive) {
           setRtl(s?.metadata?.readingDirection === 'RIGHT_TO_LEFT');
           libLook = s?.libraryReader ?? null;
@@ -1015,7 +1019,7 @@ function ReaderInner() {
   // memory -- is spent only once the page is near. Online pages only: a downloaded page is already on this device.
   const prefetched = useRef<Set<string>>(new Set());
   useEffect(() => {
-    if (prefs.mode !== 'vertical' || !activeSet.size) return;
+    if (!ready || prefs.mode !== 'vertical' || !activeSet.size) return;
     for (const i of prefetchList(flat, Math.max(...activeSet), PREFETCH)) {
       const it = flat[i];
       const ch = chapters[it.ci];
@@ -1028,13 +1032,17 @@ function ReaderInner() {
         .catch(() => { prefetched.current.delete(cacheKey); });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeSet]);
+  }, [activeSet, ready]);
 
   const srcFor = (i: number): string | null => {
     const it = flat[i];
     const ch = chapters[it.ci];
     if (!ch) return null;
     if (ch.offline) return blobUrls.current.get(it.key) || null;
+    // Not before the title's look is in (`ready`, review #7, 2026-12-21): the page tone is part of the address, and pages
+    // asked for under the stored default's tone were all fetched a second time when the library's or source's look landed
+    // a second later (gray, then paper), on a phone 2x the bytes and a 9.8 s open. Reintroduce by dropping the guard.
+    if (!ready) return null;
     return onlineSrc(ch, i);
   };
 
