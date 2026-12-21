@@ -294,6 +294,8 @@ interface ActiveRun {
   avoid: ReadonlySet<string> | null;
   /** 2026-12-14 (lib/repairJournal.ts): a Fix everything run's own run journals its switches and turn-off under that run. */
   journal: JournalCtx | null;
+  /** The journal is a hand run of the Replace run's own, kept (settleHand) when the run ends. */
+  handJournal?: boolean;
   /** Main sources whose description read failed in this run: not asked again for the next series. */
   dead: Set<string>;
   total: number;
@@ -416,7 +418,10 @@ export async function startFind(
     const stopped = new Promise<void>((r) => { signal = r; });
     const a: ActiveRun = {
       id, userId, startedAt: Date.now(), scope, review, mode, turnOff, promoted: 0, maxAgeRating: ctx.maxAgeRating, ctx, only, avoid, dead: new Set(),
-      journal: o.autofix ? { runId: o.autofix } : null,
+      // A Replace run started by hand journals its switches (and its turn-off) under a hand run of its own (2026-12-21,
+      // lib/handUndo.ts): Recent repairs lists it with Undo, as a Make main pressed on one series.
+      journal: o.autofix ? { runId: o.autofix } : mode === 'replace' ? { runId: randomUUID() } : null,
+      handJournal: !o.autofix && mode === 'replace',
       total: list.length, done: 0, followed: 0, results: [],
       current: null, waiting: null, stop: false, stopped, signal, card,
     };
@@ -545,6 +550,11 @@ async function runAll(a: ActiveRun, list: Array<{ id: string; title: string }>, 
       }
       replaced = { left, turnedOff: await isDisabled(X).catch(() => false) };
       Object.assign(a.card, replaced);
+    }
+    if (a.handJournal && a.journal) {
+      const { settleHand } = await import('./handUndo.js');
+      const undo = await settleHand(a.journal, { action: 'switch', userId: a.userId, startedAt: a.startedAt }).catch(() => null);
+      if (undo) Object.assign(a.card, { undoRunId: undo.runId });
     }
     endRun(a.card, status === 'failed' ? 'error' : 'done', status === 'failed' ? say('run.failed') : undefined);
     await logAudit('source.find', {

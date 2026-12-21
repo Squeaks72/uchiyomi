@@ -2281,16 +2281,20 @@ export default async function adminRoutes(app: FastifyInstance) {
       as: z.enum(['follower', 'main']), old: z.enum(['auto', 'keep', 'drop']).optional(), force: z.boolean().optional(),
     }).strict().safeParse(req.body ?? {});
     if (!b.success) return reply.code(400).send({ error: 'bad_request' });
+    // A move to a new main is undoable like Make main (2026-12-21): a hand run of its own (lib/handUndo.ts).
+    const startedAt = Date.now();
+    const journal = b.data.as === 'main' ? await handJournal(null) : null;
     const out = await attachManual(id, { source: b.data.source, sourceSeriesId: b.data.sourceSeriesId, force: b.data.force }, b.data.as, {
-      ctx: await viewCtxFor(userIdOf(req), roleOf(req)), userId: userIdOf(req), old: b.data.old, req,
+      ctx: await viewCtxFor(userIdOf(req), roleOf(req)), userId: userIdOf(req), old: b.data.old, req, journal,
     });
     if ('refused' in out) return refusedAttach(reply, out);
+    const undo = journal ? await settleHand(journal, { action: 'switch', userId: userIdOf(req), seriesId: id, startedAt }).catch(() => null) : null;
     await forgetVerdict(id, b.data.source);
     await adoptBackupOfSource(b.data.source, userIdOf(req));
     // Read before the refresh starts, as the follow's answer is (above): an attach is not a check.
     const list = await seriesSourcesFor(id);
     void updateSeries(id, 0).catch(() => {});
-    return { ...out, sources: list };
+    return { ...out, sources: list, ...(undo ? { undo } : {}) };
   });
 
   // A source detach is deliberately separate from file cleanup. Old clients' DELETE requests keep their downloads.

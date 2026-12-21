@@ -9,7 +9,7 @@
 // Skipped automatically unless TEST_DATABASE_URL is set.
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -31,7 +31,7 @@ if (!DSN) process.env.DATABASE_URL ||= 'postgres://unused:unused@127.0.0.1:1/unu
 
 const LIB = 'lib_eos', ADMIN = 'eos-admin';
 const OLD = 'eos-old', NEW = 'eos-new';
-const S = { hand: 's_eos_hand', run: 's_eos_run', drop: 's_eos_drop' };
+const S = { hand: 's_eos_hand', run: 's_eos_run', drop: 's_eos_drop', attach: 's_eos_attach' };
 const ALL = Object.values(S);
 
 /** Every listing waits on this while set: the refresh the route starts after a switch must not rewrite what a test reads. */
@@ -110,7 +110,7 @@ after(async () => {
   if (ROOT) rmSync(ROOT, { recursive: true, force: true });
   if (!DSN) return;
   await app?.close();
-  await q(`DELETE FROM repair_journal WHERE $1::text = ANY(series_ids) OR $2::text = ANY(series_ids)`, [S.hand, S.run]).catch(() => {});
+  await q(`DELETE FROM repair_journal WHERE series_ids && $1::text[]`, [ALL]).catch(() => {});
   await q(`DELETE FROM repair_runs WHERE kind = 'hand:switch' AND target->>'seriesId' = ANY($1)`, [ALL]).catch(() => {});
   await q('DELETE FROM lib_series WHERE id = ANY($1)', [ALL]).catch(() => {});
   await q('DELETE FROM users WHERE username = $1', [ADMIN]).catch(() => {});
@@ -160,17 +160,50 @@ test('a switch by hand re-endorses every chapter the new main has, imports inclu
   assert.equal(back.endorse_imports, false, 'an Undo leaves imports alone');
 });
 
-test('a run\'s switch re-endorses the stamped chapters but leaves imports alone', { skip }, async () => {
+test('every switch re-endorses the same way, imports included: Replace, a review, Fix everything (2026-12-21)', { skip }, async () => {
   hold = new Promise<void>((r) => { release = r; });
   const { switchMainSource } = await import('../src/lib/mainSource');
   const { SYSTEM_CTX } = await import('../src/lib/visibility');
-  const out: any = await switchMainSource(S.run, NEW, { old: 'keep', ctx: SYSTEM_CTX, userId: adminId, via: 'replace' });
+  const { handJournal } = await import('../src/lib/handUndo');
+  const journal = await handJournal(null);
+  const out: any = await switchMainSource(S.run, NEW, { old: 'keep', ctx: SYSTEM_CTX, userId: adminId, via: 'replace', runId: 'r1', journal });
   assert.equal(out.ok, true, JSON.stringify(out));
   const row = (await q('SELECT endorse_pending, endorse_imports FROM lib_series WHERE id = $1', [S.run]))[0];
-  assert.deepEqual([row.endorse_pending, row.endorse_imports], [true, false]);
+  assert.deepEqual([row.endorse_pending, row.endorse_imports], [true, true], 'a run\'s switch replaces imports too');
   const { endorseReview } = await import('../src/lib/endorse');
-  assert.deepEqual(planned((await endorseReview(S.run, { imports: false })).steps), ['2:eos-new'], 'the import stays');
+  const review = await endorseReview(S.run, { imports: row.endorse_imports });
+  assert.deepEqual(planned(review.steps), ['1:eos-new', '2:eos-new'], 'the import and the stamped chapter');
+  assert.deepEqual(review.kept, { byHand: 1, blocked: 1, short: 1, missing: 1 }, 'the same keeps as Make main');
+  // The same Undo: the switch is a journal row of the run.
+  const j = await q(`SELECT kind FROM repair_journal WHERE run_id = $1::uuid`, [journal.runId]);
+  assert.deepEqual(j.map((r: any) => r.kind), ['switch']);
   release(); hold = null;
+});
+
+test('One by one\'s move (attach as main) re-endorses and is undoable', { skip }, async () => {
+  hold = new Promise<void>((r) => { release = r; });
+  const r = await app.inject({ method: 'POST', url: `/api/admin/series/${S.attach}/attach-source`, headers: auth,
+    payload: { source: NEW, sourceSeriesId: `new|${S.attach}`, as: 'main', old: 'drop', force: true } });
+  assert.equal(r.statusCode, 200, r.body);
+  const j = r.json();
+  assert.equal(j.as, 'main');
+  assert.match(j.undo?.runId ?? '', /^[0-9a-f-]{36}$/, 'the answer carries Undo');
+  assert.equal((await q('SELECT kind FROM repair_runs WHERE id = $1::uuid', [j.undo.runId]))[0]?.kind, 'hand:switch');
+  const row = (await q('SELECT source_id, endorse_pending, endorse_imports FROM lib_series WHERE id = $1', [S.attach]))[0];
+  assert.deepEqual([row.source_id, row.endorse_pending, row.endorse_imports], [NEW, true, true]);
+  release(); hold = null;
+});
+
+test('a review\'s Make main and a hand Replace run journal their switches under a hand run', () => {
+  const read = (f: string) => readFileSync(join(__dirname, '..', 'src', f), 'utf8');
+  const fs = read('routes/findSources.ts');
+  assert.match(fs, /const journal = await handJournal\(null\);\n\s*const out = await promoteProposal\(runId, .*, journal\);/);
+  assert.match(fs, /settleHand\(journal, \{ action: 'switch'/);
+  const lib = read('lib/findSources.ts');
+  assert.match(lib, /journal: o\.autofix \? \{ runId: o\.autofix \} : mode === 'replace' \? \{ runId: randomUUID\(\) \} : null,/);
+  assert.match(lib, /settleHand\(a\.journal, \{ action: 'switch'/);
+  // Only an Undo leaves imports alone.
+  assert.match(read('lib/mainSource.ts'), /endorse_imports = \$2 WHERE id = \$1',\n\s*\[seriesId, opts\.via !== 'undo'\]\)/);
 });
 
 test('a missing chapter and a blocked version keep their copy; a lifted block lets the new main\'s version in', { skip }, async () => {

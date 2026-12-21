@@ -22,6 +22,7 @@ import {
   type DecideRefusal, type FindProposal, type FindResult, type FindScope, type PromoteRefusal,
 } from '../lib/findSources';
 import { adoptBackupOfSource } from '../lib/backupExtensions';
+import { handJournal, settleHand } from '../lib/handUndo';
 
 const REFUSED: Record<string, string> = {
   too_short: 'A name needs at least five letters or digits to be matched.',
@@ -242,7 +243,10 @@ export default async function findSourcesRoutes(app: FastifyInstance) {
     const { runId } = req.params as { runId: string };
     const b = z.object({ seriesId: z.string().min(1).max(64), sourceId: z.string().min(1).max(200) }).strict().safeParse(req.body ?? {});
     if (!b.success) return reply.code(400).send({ error: 'bad_request', message: 'Name the series and the source ({seriesId, sourceId}).' });
-    const out = await promoteProposal(runId, b.data.seriesId, b.data.sourceId, userIdOf(req)!, await viewCtxFor(userIdOf(req), roleOf(req)));
+    // Undoable like Make main (2026-12-21): the switch is journaled under a hand run of its own (lib/handUndo.ts).
+    const startedAt = Date.now();
+    const journal = await handJournal(null);
+    const out = await promoteProposal(runId, b.data.seriesId, b.data.sourceId, userIdOf(req)!, await viewCtxFor(userIdOf(req), roleOf(req)), journal);
     if ('refused' in out) {
       const [code, message] = NOT_PROMOTED[out.refused];
       return reply.code(code).send({
@@ -251,7 +255,8 @@ export default async function findSourcesRoutes(app: FastifyInstance) {
       });
     }
     await adoptBackupOfSource(b.data.sourceId, userIdOf(req));
-    return { result: shown(out.result, await listable(req, [out.result.seriesId])) };
+    const undo = await settleHand(journal, { action: 'switch', userId: userIdOf(req), seriesId: b.data.seriesId, startedAt }).catch(() => null);
+    return { result: shown(out.result, await listable(req, [out.result.seriesId])), ...(undo ? { undo } : {}) };
   });
 
   /**

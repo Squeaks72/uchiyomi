@@ -11351,7 +11351,7 @@ paths:
         `series.main_source` {id, title, from, fromRef, to, toRef, old, coverage, addedBy, langPinned?, via:
         manual}. The answer's `sources` is read before the listing refresh the switch starts (through the new main).
         Since 2026-12-21 the new main's version is endorsed on every chapter it has -- imported files included, kept
-        beside it as versions -- except where an admin endorsed another by hand, the new main's version is ignored
+        beside it as versions, by every switch but an Undo -- except where an admin endorsed another by hand, the new main's version is ignored
         (chapter_version_blocks) or a placeholder of 1-2 pages over a fuller file, or the new main lacks the chapter;
         `endorse` counts each. The switch is journaled as a hand run (`hand:switch`): `undo` names it for
         POST /api/admin/repair/runs/{id}/undo, which switches back.
@@ -11443,6 +11443,8 @@ paths:
       summary: Attach a source a person picked by hand, with no chapter-overlap gate.
       operationId: postApiAdminSeriesIdAttachSource
       description: >-
+        Since 2026-12-21 a switch to a new main re-endorses every chapter as Make main does (imports included) and is journaled
+        as a hand run (`hand:switch`): the answer carries `undo` {runId, done, undone, total}.
         Requires an admin account and a token carrying the admin scope. Scopes only ever restrict. For a series too short
         to be judged by chapter numbers (fewer than 3, or none): the person has searched and chosen, so the fill scan's
         and Find's overlap gates do not apply. The pair is still checked with the source: it is asked for the title, and
@@ -17186,6 +17188,8 @@ paths:
       summary: "Make one proposal of a Replace review the series' main source (since v0.54.0)."
       operationId: postApiAdminSourcesFindRunIdPromote
       description: >-
+        Since 2026-12-21 a switch to a new main re-endorses every chapter as Make main does (imports included) and is journaled
+        as a hand run (`hand:switch`): the answer carries `undo` {runId, done, undone, total}.
         Requires an admin account and a token carrying the admin scope. Scopes only ever restrict. Body {seriesId,
         sourceId}; what is promoted is the run's own record. A follower's proposal is switched to as POST
         /api/admin/series/{id}/main-source switches (the replaced source dropped); a search's is checked again as a

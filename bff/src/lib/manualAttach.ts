@@ -46,6 +46,7 @@ import { scheduleHealthSummaryRefresh } from './healthSummary';
 import { standingOf, standingRows } from './sourceStanding';
 import { refileFailures } from './chapterFailures';
 import { switchMainSource, type OldMain, type MainRefused } from './mainSource';
+import type { JournalCtx } from './repairJournal';
 import { adultSourceSeries } from './ageRating';
 import { budgetFor } from './sources/budget';
 import { say, type Part } from './said';
@@ -84,7 +85,11 @@ type Pre = {
 };
 const PRE = 'title, source_id, source_series_id, numbering, numbering_pending, renumber_plan, deleted_at, merged_into, lang';
 
-export interface AttachOpts { ctx: ViewCtx; userId: string | null; old?: OldMain; req?: FastifyRequest }
+export interface AttachOpts {
+  ctx: ViewCtx; userId: string | null; old?: OldMain; req?: FastifyRequest;
+  /** 2026-12-21: a move to a new main is journaled here (a hand run, lib/handUndo.ts), so it can be undone. */
+  journal?: JournalCtx | null;
+}
 export interface AttachPick {
   source: string;
   sourceSeriesId: string;
@@ -163,7 +168,7 @@ export async function attachManual(seriesId: string, pick: AttachPick, as: 'foll
   // ---- the new main (or the first one): the switch writes the checked pair in its own transaction ----
   const out = await switchMainSource(seriesId, pick.source, {
     old: opts.old ?? 'drop', ctx: opts.ctx, userId: opts.userId, via: 'manual', req: opts.req,
-    expect: pre.source_id, pick: { ref: pick.sourceSeriesId },
+    expect: pre.source_id, pick: { ref: pick.sourceSeriesId }, journal: opts.journal ?? null,
   });
   if ('refused' in out) return fromSwitch(out);
   await rate();
