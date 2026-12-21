@@ -14,6 +14,7 @@ import { otherTitlesFor } from '../lib/otherTitles';
 import { similarFacets, similarFor, MAX_SELECTED } from '../lib/anilistSimilar';
 import { searchAniListPicks } from '../lib/anilist';
 import { adultOk } from '../lib/anilistRelated';
+import { NO_SIGNALS, railOf, rankMoreLikeThis, signalsFor } from '../lib/moreLikeThis';
 import { linkSeriesWith } from '../lib/trackers';
 import { logAudit } from '../lib/audit';
 import { content as komga, NATIVE_PROGRESS, OWNED } from '../lib/backend';
@@ -55,7 +56,7 @@ import { isOwnFile } from '../lib/chapterFile';
 import { DL_ROOT, LIBRARY_ROOT, lastScanFailure, lastScanReport, scanProgress, scanRunning } from '../lib/library';
 import { noticeBook, noticeListed, noticesShortOnly } from '../lib/noticeChapters';
 import { noticeTypes, hiddenCount } from '../lib/noticeSettings';
-import { heldRecs, relatedFor } from '../lib/anilistRelated';
+import { relatedFor } from '../lib/anilistRelated';
 import { seriesGaps } from '../lib/seriesGaps';
 import { favoriteOrder } from '../lib/favorites';
 import { followedIds } from '../lib/follow';
@@ -870,33 +871,33 @@ export default async function catalogRoutes(app: FastifyInstance) {
     return { color: null };
   });
 
-  // "More like this" — series sharing genres with this one. Since v0.61.0 led by the library series AniList's readers
-  // recommend after this one (lib/anilistRelated.ts heldRecs, read from the table, never from AniList), then the genre
-  // matches, each series once, eighteen in all. Home's "Because you read" and the reader's "Because you finished this"
-  // read it too. Reintroduce the genre matches alone: "More like this leads with the held recommendations" in
-  // anilistRelated.int.test.ts finds a genre match first.
+  // "More like this" — Home's "Because you read" and "Because you rated" and the reader's "Because you finished this".
+  // Since v0.61.0 led by the library series AniList's readers recommend after this one (lib/anilistRelated.ts heldRecs,
+  // read from the table, never from AniList). Fork (review 2026-12-21 #6): the rest is no longer the library carrying ANY
+  // of the first three genres in title order (the same A-to-Z cards on every rail) but the series sharing the most of this
+  // one's genres, weighted by rarity, lifted by AniList/tracker recommendations the tables hold (lib/moreLikeThis.ts); and
+  // nothing at all when fewer than four are good matches. Reintroduce the genre matches alone: "More like this leads with
+  // the held recommendations" in anilistRelated.int.test.ts finds a genre match first.
   app.get('/api/series/:id/similar', async (req) => {
     const { id } = req.params as { id: string };
     const s = (await komga.series(vc(req), id).catch(() => null)) as any;
     if (!s) return { content: [] };
-    // A read that fails leaves the genre matches: the rail they made before v0.61.0.
-    const recIds = OWNED ? await heldRecs(id, vc(req)).catch(() => [] as string[]) : [];
-    const recs = (await Promise.all(recIds.map((x) => komga.series(vc(req), x).catch(() => null)))).filter(Boolean) as any[];
-    const genres = (s?.metadata?.genres ?? []).slice(0, 3);
-    const res = genres.length
-      ? await komga.searchSeries(vc(req), { condition: { anyOf: genres.map((g: string) => ({ genre: { operator: 'is', value: g } })) } }, 0, 24)
-      : { content: [] as any[] };
-    // Another edition of this work is not "more like this" (v0.52.0): it is this, in another language, and the
-    // switcher under the title already offers it.
-    const seen = new Set<string>([id]);
-    const content: any[] = [];
-    for (const x of [...recs, ...res.content]) {
-      if (content.length >= 18) break;
-      if (seen.has(x.id) || (s?.workId && x.workId === s.workId)) continue;
-      seen.add(x.id);
-      content.push(x);
-    }
-    return { content: await enrichSeries(req, content) };
+    // A read that fails leaves the genre matches.
+    const sig = OWNED ? await signalsFor(id, vc(req)).catch(() => NO_SIGNALS) : NO_SIGNALS;
+    const genres: string[] = (s?.metadata?.genres ?? []).filter((g: unknown) => typeof g === 'string').slice(0, 40);
+    const pool: any[] = genres.length
+      ? (await komga.searchSeries(vc(req), { condition: { anyOf: genres.map((g) => ({ genre: { operator: 'is', value: g } })) } }, 0, 2000)
+        .catch(() => ({ content: [] as any[] }))).content
+      : [];
+    // A held recommendation the genre search did not bring is read on its own (each only if this viewer may open it).
+    const have = new Set(pool.map((x) => x.id));
+    const extra = (await Promise.all([...sig.recs, ...sig.lifted].filter((x) => !have.has(x))
+      .map((x) => komga.series(vc(req), x).catch(() => null)))).filter(Boolean) as any[];
+    const all = [...pool, ...extra];
+    const asCand = (x: any) => ({ id: x.id, title: x.metadata?.title ?? x.name, genres: x.metadata?.genres ?? [], workId: x.workId ?? null });
+    const ids = railOf(rankMoreLikeThis(asCand(s), all.map(asCand), sig));
+    const byId = new Map(all.map((x) => [x.id, x]));
+    return { content: await enrichSeries(req, ids.map((x) => byId.get(x))) };
   });
 
   /**

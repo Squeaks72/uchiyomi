@@ -287,7 +287,8 @@ test('no page asks AniList: Related, Because you read and More like this read th
   assert.deepEqual(b.json(), { seed: null, seeds: [], content: [] });
   const s = await get('/api/series/s_rel_main/similar');
   assert.equal(s.status, 200, s.body);
-  assert.deepEqual((s.json().content as any[]).map((x) => x.id), ['s_genre_match'], 'More like this without a row is the genre matches');
+  // Fork (review 2026-12-21 #6): one genre match is too few for a rail (lib/moreLikeThis.ts MIN_GOOD), so it is left out.
+  assert.deepEqual((s.json().content as any[]).map((x) => x.id), [], 'More like this without a row and one weak genre match is no rail');
   // Reintroduce by asking on a miss (fetchAniListRelated in relatedFor when the row is absent): AniList is asked.
   assert.equal(anyAniList(), 0, `a page asked AniList: ${JSON.stringify(asked)}`);
 });
