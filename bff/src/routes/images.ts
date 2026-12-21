@@ -6,6 +6,7 @@ import { IMG_COOKIE, API_TOKEN_PREFIX, resolveApiToken, resolveOpdsBasic, accoun
 import { clientZone } from '../lib/clientAddr';
 import { verifyLocalSessionJwt } from '../lib/profileTokens';
 import { komga, komgaImage } from '../lib/komga';
+import { checkBookFile } from '../lib/missingFile';
 import { serveImage, getOrFetch } from '../lib/imageCache';
 import { doneTranslation, drawPage, readerLang } from '../lib/translate/pages';
 import { RENDER_VERSION } from '../lib/translate/render';
@@ -899,7 +900,12 @@ export const serveLibBookPage = async (req: FastifyRequest, reply: FastifyReply,
   // The reader changes ?cv= after reversible page edits. The disk cache must identify the new bytes too,
   // otherwise a fresh browser URL would still be answered with the old cached page.
   const fileStat = await stat(abs).catch(() => null);
-  if (!fileStat) return reply.code(404).send({ error: 'no_book' });
+  if (!fileStat) {
+    // Review #5: a row whose file is gone is stamped unreadable the first time a page of it is asked for (lib/missingFile.ts),
+    // so Keep reading stops offering it and Health lists it. Not for another source's copy (`tag`): that is a different file.
+    if (!file.tag) void checkBookFile(id).catch(() => null);
+    return reply.code(404).send({ error: 'no_book' });
+  }
   const fileVersion = pageFileVersionOf(fileStat);
   const requestedVersion = (req.query as Record<string, unknown>).cv;
   if (requestedVersion !== undefined && requestedVersion !== fileVersion)

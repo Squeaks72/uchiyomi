@@ -7,7 +7,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'fs';
 import { join } from 'path';
-import { continueChoice, continueText, readCountText, type ContinueBook } from '../lib/continueLabel';
+import { continueChoice, continueText, continueWithPick, readCountText, type ContinueBook } from '../lib/continueLabel';
 import { seriesOngoing } from '../lib/activity';
 import { setActiveLocale } from '../lib/format';
 import { setActiveDict } from '../lib/i18n';
@@ -126,7 +126,8 @@ test('the page draws its button, its line and its count from these', () => {
   const page = code(readFileSync(join(ROOT, 'app/series/page.tsx'), 'utf8'));
   assert.match(page, /const openable = \(b: Book\) => !b\.pruned \|\| downloaded\.has\(b\.id\);/, 'the button does not choose with the page\'s openable rule');
   // 2026-11-18: and with the list's "Show .5 & extras": hidden extras are not offered, unless nothing else is.
-  assert.match(page, /const shown = continueChoice\(books\?\.content \?\? \[\], \(b: Book\) => openable\(b\) && wholeOnly\(b\.number\), opts\);\s*return shown\.kind !== 'none' \? shown : continueChoice\(books\?\.content \?\? \[\], openable, opts\);/,
+  // Review #10: the server's pick goes first (continueWithPick), held to the same rule, and the list's own choice is its fallback.
+  assert.match(page, /const shown = continueChoice\(books\?\.content \?\? \[\], \(b: Book\) => openable\(b\) && wholeOnly\(b\.number\), opts\);[\s\S]*?continueWithPick\(books\?\.content \?\? \[\], series\?\.continueBookId, \(b: Book\) => openable\(b\) && wholeOnly\(b\.number\),\s*\(\) => \(shown\.kind !== 'none' \? shown : continueChoice\(books\?\.content \?\? \[\], openable, opts\)\)\);/,
     'Continue offers a chapter the list hides as an extra');
   assert.match(page, /const ctaText = books \|\| nothingYet \? continueText\(reading\)/, 'the button\'s words are not continueText\'s');
   assert.match(page, /<ContinueButton label=\{ctaText\.label\} disabled=\{!resumeBook\} onOpen=\{openReader\} \/>/);
@@ -152,4 +153,31 @@ test('everything read on a series still coming out: "Caught up", on the newest c
 test('which statuses mean "still coming out"', () => {
   for (const s of ['Ongoing', 'ONGOING', 'Publishing', 'releasing', 'On Hiatus', 'hiatus', 'serialized']) assert.equal(seriesOngoing(s), true, s);
   for (const s of ['Completed', 'COMPLETED', 'Publishing finished', 'Cancelled', 'dropped', 'Finished', '', null, undefined, 'Unknown']) assert.equal(seriesOngoing(s as string | null | undefined), false, String(s));
+});
+
+// Review #10 (2026-12-21): the series page's Continue said Ch. 6 while Home's Keep reading said Ch. 301. The server's pick
+// (bff lib/onDeck.ts, the series' continueBookId) now wins whenever the list can open it and does not show it finished.
+test('continueWithPick: the server pick wins, the list decides when it cannot', () => {
+  const open = () => true;
+  const list = [ch(1, { done: true }), ch(2, { done: true }), ch(3), ch(6, { page: 4, at: 30 }), ch(9, { page: 2, at: 1 })];
+  const fb = () => continueChoice(list, open);
+  // part-read pick: Continue on it, even though the list alone would pick ch. 9 (read more recently)
+  assert.deepEqual(continueWithPick(list, 'b6', open, fb), { kind: 'continue', book: list[3] });
+  // unread pick after finished chapters: Next
+  assert.equal(continueWithPick(list, 'b3', open, fb).kind, 'next');
+  // no pick, a pick not on the list, a pick the list shows finished (the answer is older than the list), an unopenable pick
+  assert.equal(continueWithPick(list, null, open, fb).book?.id, 'b9');
+  assert.equal(continueWithPick(list, 'b301', open, fb).book?.id, 'b9');
+  assert.equal(continueWithPick(list, 'b1', open, fb).book?.id, 'b9');
+  assert.equal(continueWithPick(list, 'b6', (b) => b.id !== 'b6', fb).book?.id, 'b9');
+  // nothing finished, the pick unread: Start
+  assert.equal(continueWithPick([ch(1), ch(2)], 'b2', open, () => continueChoice([ch(1), ch(2)], open)).kind, 'start');
+});
+
+test('the series page draws Continue from the server pick', () => {
+  // Every file of the series page (it is being split into parts): one of them draws the button from the pick.
+  const { readdirSync, statSync } = require('fs') as typeof import('fs');
+  const walk = (d: string): string[] => readdirSync(d).flatMap((f) => { const p = join(d, f); return statSync(p).isDirectory() ? walk(p) : [p]; });
+  const src = walk(join(ROOT, 'app/series')).filter((f) => f.endsWith('.tsx') || f.endsWith('.ts')).map((f) => code(readFileSync(f, 'utf8'))).join('\n');
+  assert.match(src, /continueWithPick\([^)]*continueBookId/);
 });

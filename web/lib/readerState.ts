@@ -13,10 +13,14 @@
 //     saying "the file may be damaged" about a file the admin deliberately removed sends someone to check
 //     their mounts over a working install. `pruned` is what tells the two empties apart.
 //   * anything else is a chapter that opens normally
-export type ChapterOutcome = 'ok' | 'unreadable' | 'unavailable' | 'pruned';
+//   * a row whose file is not on disk at all (review #5, 2026-12-21): the page list still has its pages -- they were counted
+//     when the file was there -- and every page then 404s. The server says so beside the list (`x-file: missing`), and the
+//     reader says "This chapter's file is missing" with Fetch again, instead of "Page did not load" on every page.
+export type ChapterOutcome = 'ok' | 'unreadable' | 'unavailable' | 'pruned' | 'missing';
 
-export function chapterOutcome(ch: { pages: unknown[]; pruned?: boolean } | null | undefined): ChapterOutcome {
+export function chapterOutcome(ch: { pages: unknown[]; pruned?: boolean; fileMissing?: boolean } | null | undefined): ChapterOutcome {
   if (!ch) return 'unavailable';          // threw: gone, hidden, or the network went
+  if (ch.fileMissing) return 'missing';
   // Checked before the length, not after: a pruned chapter is empty BY DEFINITION, so the order is the
   // whole distinction. There is nothing to retry and nothing wrong with the install.
   if (ch.pruned) return 'pruned';

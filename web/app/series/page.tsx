@@ -99,7 +99,7 @@ import { NumberingSheet } from '@/components/NumberingSheet';
 import type { PlanMode } from '@/lib/numbering';
 import { AddSeriesDialog } from '@/components/AddSeriesDialog';
 import { editionChipLabels } from '@/lib/editions';
-import { continueChoice, continueText, readCountText } from '@/lib/continueLabel';
+import { continueChoice, continueWithPick, continueText, readCountText } from '@/lib/continueLabel';
 import { radarText } from '@/lib/radar';
 import { catchUpText } from '@/lib/readingTime';
 import { offlineKeyShown, seriesActionGroups, type SeriesActionId } from '@/lib/seriesActions';
@@ -1595,8 +1595,11 @@ function SeriesInner() {
     // Continue follows the list's "Show .5 & extras" (2026-11-18): with extras hidden it never sends the reader to a chapter 8.16 the list
     // does not show. A series of nothing but extras still has something to continue with.
     const shown = continueChoice(books?.content ?? [], (b: Book) => openable(b) && wholeOnly(b.number), opts);
-    return shown.kind !== 'none' ? shown : continueChoice(books?.content ?? [], openable, opts);
-  }, [books, downloaded, series?.metadata?.status, wholeOnly]);
+    // Keep reading's pick for this series first (review #10, lib/continueLabel.ts continueWithPick): one resolver for both.
+    // An extra the list hides is not offered here either (the 2026-11-18 rule above): the list then decides.
+    return continueWithPick(books?.content ?? [], series?.continueBookId, (b: Book) => openable(b) && wholeOnly(b.number),
+      () => (shown.kind !== 'none' ? shown : continueChoice(books?.content ?? [], openable, opts)));
+  }, [books, downloaded, series?.metadata?.status, series?.continueBookId, wholeOnly]);
   const resumeBook = reading.book;
   // Caught up on an ongoing series, and no source lists anything past it yet: one dashed row for the chapter that is not out, at the newest
   // end of the list, with the Notify me key (2026-11-18; the owner: never while anything is left to read).

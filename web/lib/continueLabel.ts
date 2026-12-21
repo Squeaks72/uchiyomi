@@ -129,3 +129,19 @@ export function readCountText(read: number, total: number): string | null {
   if (!(total > 0)) return null;
   return tr('{read} of {total} read', { read: Math.min(Math.max(0, read), total), total });
 }
+
+/**
+ * Review #10 (2026-12-21): the server's pick for this series -- Keep reading's own resolver (bff lib/onDeck.ts), sent as the
+ * series' `continueBookId` -- wins over the list's own guess, so the series page and Home never name different chapters
+ * (Frieren: "Continue · Ch. 6" here, Ch. 301 on Keep reading). The list still decides when the server names nothing (no progress,
+ * everything finished), when the named chapter is not on the list or cannot be opened, and when the list already shows it
+ * finished: the series answer was fetched before the reader finished it, and the list is the fresher of the two.
+ */
+export function continueWithPick<B extends ContinueBook>(
+  books: readonly B[], pickId: string | null | undefined, openable: (b: B) => boolean, fallback: () => ContinueChoice<B>,
+): ContinueChoice<B> {
+  const pick = pickId ? books.find((b) => b.id === pickId) : undefined;
+  if (!pick || !openable(pick) || finished(pick)) return fallback();
+  if (partRead(pick)) return { kind: 'continue', book: pick };
+  return { kind: books.some(finished) ? 'next' : 'start', book: pick };
+}

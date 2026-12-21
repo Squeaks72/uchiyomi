@@ -903,7 +903,8 @@ const EN = {
   'files.none': () => 'Every chapter file the nightly count opened has pages',
   'files.note': () =>
     'The nightly repair opens each chapter file once to count its pages, and these are the files it found no page in: ' +
-    'empty, cut short by a download, damaged, or gone. Fetch again downloads a new copy of a file Uchiyomi fetched ' +
+    'empty, cut short by a download, damaged, or gone. Every run also looks for the file of each chapter someone is reading or ' +
+    'is about to read next, so a missing one shows here before it reaches Keep reading. Fetch again downloads a new copy of a file Uchiyomi fetched ' +
     'itself and keeps the old one until the new copy lands; a file in a library you built is yours to replace. Nothing ' +
     'here deletes a file, and Fix everything leaves these to you.',
 };

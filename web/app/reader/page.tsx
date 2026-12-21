@@ -70,7 +70,7 @@ interface PageDim { number: number; width: number | null; height: number | null;
  * found (`done`, the joins on its pages), still being measured (`pending`, asked again shortly), or `none` to find; unset
  * when it was not asked -- joining off, or a downloaded copy, which carries what was found when it was saved.
  */
-interface Chapter { id: string; seriesId: string; seriesTitle: string; title: string; pages: PageDim[]; offline: boolean; readingDirection?: string | null; pruned?: boolean; sourceId?: string | null; spreads?: 'done' | 'pending' | 'none' }
+interface Chapter { id: string; seriesId: string; seriesTitle: string; title: string; pages: PageDim[]; offline: boolean; readingDirection?: string | null; pruned?: boolean; sourceId?: string | null; spreads?: 'done' | 'pending' | 'none'; fileMissing?: boolean }
 /** A chapter in the reader's list: `read` and `partly` from the server's list, `offline` when this device holds a copy. */
 interface ChapterRef { id: string; label: string; read?: boolean; partly?: boolean; offline?: boolean }
 interface FlatItem { ci: number; number: number; width: number | null; height: number | null; key: string; firstOfChapter: boolean; junk?: boolean; join?: 'rtl' | 'ltr'; mark?: SpreadMark; panels?: { boxes: number[][]; textH: number | null }; forced?: boolean; missing?: boolean; contentVersion?: string; collapsed?: boolean }
@@ -139,12 +139,14 @@ function usePortrait(): boolean {
  * A chapter's page list as the reader keeps it. `spreads` (#229): asked with ?spreads=1 by a reader who turned Join split
  * double pages on -- the pages a source cut from one spread then carry `join` -- and the server's word on them with it.
  */
-async function pageList(bookId: string, spreads: boolean,actor=getCurrentUser()): Promise<{ pages: PageDim[]; spreads?: Chapter['spreads'] }> {
+async function pageList(bookId: string, spreads: boolean,actor=getCurrentUser()): Promise<{ pages: PageDim[]; spreads?: Chapter['spreads']; fileMissing?: boolean }> {
   const { data, headers } = await apiWithHeaders<PageInfo[]>(`/api/books/${bookId}/pages${spreads ? '?spreads=1' : ''}`,{expectedOwnerId:actor});
   const said = headers.get('x-spreads');
   return {
     pages: data.map((p) => ({ number: p.number, width: p.width ?? null, height: p.height ?? null, junk: p.junk, missing: p.missing, removed: p.removed, restorable: p.restorable, contentVersion: p.contentVersion, join: p.join, mark: p.mark, panels: p.panels })),
     spreads: spreads ? (said === 'done' || said === 'pending' ? said : 'none') : undefined,
+    // Review #5: the row's file is not on disk (bff lib/missingFile.ts) -- every page would 404.
+    fileMissing: headers.get('x-file') === 'missing',
   };
 }
 
@@ -170,6 +172,7 @@ async function loadChapter(bookId: string, spreads = false,actor=getCurrentUser(
       pruned: b.pruned === true,
       sourceId: b.sourceId ?? null,
       spreads: list.spreads,
+      fileMissing: list.fileMissing,
     };
   } catch {
     return null;
@@ -212,7 +215,9 @@ function ReaderInner() {
    * cleared the loading overlay and left a full-screen black rectangle. Mid-series both took the SAME branch
    * as a genuine end of series, so a transient error told the reader "You finished".
    */
-  const [failed, setFailed] = useState<null | 'unreadable' | 'unavailable' | 'pruned'>(null);
+  const [failed, setFailed] = useState<null | 'unreadable' | 'unavailable' | 'pruned' | 'missing'>(null);
+  /** The chapter that would not open (review #5): the failure card's Fetch again and Remove act on IT, not on the chapter before it. */
+  const [failedCh, setFailedCh] = useState<{ id: string; seriesId: string } | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
 
   const [prefs, setPrefs] = useState<ReaderPrefs>(loadPrefs());
@@ -475,7 +480,10 @@ function ReaderInner() {
       // Empty and absent are different sentences, and neither of them is silence.
       const outcome = chapterOutcome(first);
       // `|| !first` is for the type narrower's benefit; chapterOutcome already answers 'unavailable' for null.
-      if (outcome !== 'ok' || !first) { setFailed(outcome === 'ok' ? 'unavailable' : outcome); setReady(true); return; }
+      if (outcome !== 'ok' || !first) {
+        setFailedCh(first ? { id: first.id, seriesId: first.seriesId } : null);
+        setFailed(outcome === 'ok' ? 'unavailable' : outcome); setReady(true); return;
+      }
       // Where to open, in order of authority: an explicit deep link, then the server, then this device.
       const clamp = (n: number) => Math.max(1, Math.min(n, first.pages.length || 1));
       if (wantLast) {
@@ -1322,7 +1330,7 @@ function ReaderInner() {
       if (outcome === 'ok') setChapters((cs) => (cs.some((c) => c.id === ch!.id) ? cs : [...cs, ch!]));
       // There IS a next chapter -- chapterRefs says so -- and it would not load. Claiming the series is
       // finished here is how a corrupt file or a dropped connection came to read as an ending.
-      else { noMore.current = true; setFailed(outcome); }
+      else { noMore.current = true; setFailedCh(ch ? { id: ch.id, seriesId: ch.seriesId } : { id: next.id, seriesId: last?.seriesId ?? '' }); setFailed(outcome); }
       appending.current = false;
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -2546,10 +2554,11 @@ function ReaderInner() {
    * What the reader sees when a chapter will not open. Previously nothing: a black screen on first load, or
    * the "You finished" card mid-series. Both told them to stop looking.
    */
-  const retry = () => { setFailed(null); setReady(false); setReloadKey((k) => k + 1); };
+  const retry = () => { setFailed(null); setFailedCh(null); setReady(false); setReloadKey((k) => k + 1); };
   const [redownloading, setRedownloading] = useState(false);
   const redownload = async () => {
-    const c = activeChapter;
+    // The chapter that failed, not the one on screen: mid-series that is the chapter BEFORE it, and Redownload used to fetch that.
+    const c = failedCh?.seriesId ? failedCh : activeChapter;
     if (!c || redownloading) return;
     setRedownloading(true);
     try {
@@ -2561,11 +2570,29 @@ function ReaderInner() {
     }
     setRedownloading(false);
   };
+  // Remove (review #5): a chapter whose file is gone, taken off the series as Delete from server does -- the row stays as a
+  // tombstone, so reading history survives and the updater still knows the number. Then back to the series, whose Continue
+  // (and Home's Keep reading) now skips it.
+  const [removingMissing, setRemovingMissing] = useState(false);
+  const removeMissing = async () => {
+    const c = failedCh;
+    if (!c?.seriesId || removingMissing) return;
+    setRemovingMissing(true);
+    try {
+      await api(`/api/admin/series/${c.seriesId}/chapters/delete`, { method: 'POST', json: { bookIds: [c.id] } });
+      void qc.invalidateQueries();
+      toast(tr('Chapter removed.'), 'info');
+      router.push(`/series/?id=${c.seriesId}`);
+    } catch (e) {
+      toast(msgOf(e, tr('Could not remove it.')), 'error');
+    }
+    setRemovingMissing(false);
+  };
   const failureCard = (
     <div
       className="mx-auto w-full max-w-3xl px-6 py-16 text-center">
       <p className="text-xs font-semibold uppercase tracking-[0.2em] text-fog-500">
-        {failed === 'pruned' ? tr('Chapter deleted') : failed === 'unreadable' ? tr('Chapter unreadable') : tr('Chapter unavailable')}
+        {failed === 'pruned' ? tr('Chapter deleted') : failed === 'missing' ? tr('File missing') : failed === 'unreadable' ? tr('Chapter unreadable') : tr('Chapter unavailable')}
       </p>
       <h2 className="mt-1.5 font-display text-2xl font-bold text-white">
         {activeChapter?.seriesTitle || tr('This chapter')}
@@ -2576,6 +2603,10 @@ function ReaderInner() {
             cleanup's policy on installs where that job is off -- which is the default. */}
         {failed === 'pruned'
           ? tr('The file for this chapter was deleted from the server \u2014 by an admin, or by the read-chapter cleanup. The rest of the series is not affected; an admin can fetch it again.')
+          : failed === 'missing'
+            ? (isAdmin
+              ? tr("This chapter's file is missing from the server. Fetch it again from its source, or remove the chapter so Keep reading moves on.")
+              : tr("This chapter's file is missing from the server. An admin can fetch it again; Keep reading will move on to the next chapter."))
           : failed === 'unreadable'
             ? tr('This chapter has no readable pages. The file may be damaged, or its library may not be mounted right now.')
             : tr('This chapter could not be loaded. It may have been removed, or the connection dropped.')}
@@ -2583,9 +2614,19 @@ function ReaderInner() {
       <div className="mt-6 flex justify-center gap-2">
         {/* No Try again for a pruned chapter: there is nothing to retry, and a button that cannot work is
             worse than no button. */}
-        {failed !== 'pruned' && <button onClick={retry} className="btn-accent text-sm">{tr('Try again')}</button>}
-        {isAdmin && !activeChapter?.offline && <button onClick={redownload} disabled={redownloading} className="btn-ghost text-sm">{tr('Redownload this chapter')}</button>}
-        <button onClick={() => (seriesHref ? router.push(seriesHref) : back())} className={`text-sm ${failed === 'pruned' ? 'btn-accent' : 'btn-ghost'}`}>{tr('Back to series')}</button>
+        {failed === 'missing' ? (
+          <>
+            {isAdmin && <button onClick={redownload} disabled={redownloading} className="btn-accent text-sm">{tr('Fetch again')}</button>}
+            {isAdmin && <button onClick={removeMissing} disabled={removingMissing} className="btn-ghost text-sm">{tr('Remove')}</button>}
+          </>
+        ) : (
+          <>
+            {failed !== 'pruned' && <button onClick={retry} className="btn-accent text-sm">{tr('Try again')}</button>}
+            {isAdmin && !activeChapter?.offline && <button onClick={redownload} disabled={redownloading} className="btn-ghost text-sm">{tr('Redownload this chapter')}</button>}
+          </>
+        )}
+        <button onClick={() => { const sid = failedCh?.seriesId; if (sid) router.push(`/series/?id=${sid}`); else if (seriesHref) router.push(seriesHref); else back(); }}
+          className={`text-sm ${failed === 'pruned' || (failed === 'missing' && !isAdmin) ? 'btn-accent' : 'btn-ghost'}`}>{tr('Back to series')}</button>
       </div>
     </div>
   );

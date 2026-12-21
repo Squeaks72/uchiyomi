@@ -10,7 +10,7 @@
 // by one rule.
 import { q } from './db';
 import { Params, browsable, type ViewCtx } from './visibility';
-import { noticeBook } from './noticeChapters';
+import { noticeBook, atHiddenNumber } from './noticeChapters';
 
 /**
  * `recent`, Keep reading: series touched in the last RECENT_DAYS days, ordered by when you last read. `stale`, Pick back
@@ -18,7 +18,7 @@ import { noticeBook } from './noticeChapters';
  * chapter -- something you got into and put down, not a first chapter you bounced off. The two windows cannot share a
  * series: one asks for a row newer than the boundary, the other for none.
  */
-export type DeckWindow = 'recent' | 'stale';
+export type DeckWindow = 'recent' | 'stale' | 'any';
 
 export const RECENT_DAYS = 90;
 /** Beyond two years a series is not one you put down for a while; it is one you left. */
@@ -40,9 +40,16 @@ export interface DeckPick {
  * from browsing would otherwise stay on the rail. Params rather than hand-written $1/$2 because `browsable()` pushes its
  * own for a restricted viewer.
  */
-export async function onDeckPicks(uid: string, ctx: ViewCtx, o: { window: DeckWindow; limit: number }): Promise<DeckPick[]> {
+export async function onDeckPicks(
+  uid: string, ctx: ViewCtx,
+  o: { window: DeckWindow; limit: number; seriesId?: string; keepHidden?: boolean },
+): Promise<DeckPick[]> {
   const p = new Params();
   const uidP = p.add(uid);
+  // `any` + `seriesId` (2026-12-21, review #10): the series page's Continue asks the same question for one series, so the two can
+  // never name different chapters again (Keep reading said Ch. 301 while the series page said Ch. 6). `keepHidden`: a series taken
+  // off Keep reading still resumes from its own page.
+  const only = o.seriesId ? `AND rp.series_id = ${p.add(o.seriesId)}` : '';
   // Keep reading filters the rows to the window before grouping, as it always has; Pick back up has to see every row of
   // a series to know that none is recent, so it groups first and asks of the group. Reintroduce by dropping either edge
   // or the finished-chapter count: "Pick back up and Keep reading split at 90 days and never share a series" in
@@ -57,7 +64,7 @@ export async function onDeckPicks(uid: string, ctx: ViewCtx, o: { window: DeckWi
     `WITH touched AS (
        SELECT series_id, max(updated_at) AS last_read
          FROM read_progress rp
-        WHERE rp.user_id = ${uidP} ${rows}
+        WHERE rp.user_id = ${uidP} ${rows} ${only}
           AND EXISTS (SELECT 1 FROM lib_series s WHERE s.id = rp.series_id AND ${browsable('s', ctx, p)})
         GROUP BY series_id
         ${group}
@@ -75,27 +82,43 @@ export async function onDeckPicks(uid: string, ctx: ViewCtx, o: { window: DeckWi
                      -- instead of falling through to the next chapter. NOT EXISTS of a KNOWN tombstone, not EXISTS
                      -- of a live row: a Komga-backed install has no lib_books row for the book at all.
                      AND NOT EXISTS (SELECT 1 FROM lib_books pb WHERE pb.id = p.book_id AND pb.pruned_at IS NOT NULL)
+                     -- nor one whose file is gone or cannot be opened (2026-12-21, review #5): a row the page route, Health or
+                     -- the nightly count stamped unreadable (pages 0, checked) is a reader full of "did not load" -- Keep
+                     -- reading's first card was exactly that (Frieren Ch. 301). An ignored version is pruned, above.
+                     AND NOT EXISTS (SELECT 1 FROM lib_books ub WHERE ub.id = p.book_id AND ub.pages = 0 AND ub.pages_checked_at IS NOT NULL)
+                     -- nor a chapter at a number the admin hid: the chapter list does not show it
+                     AND NOT EXISTS (SELECT 1 FROM lib_books hb WHERE hb.id = p.book_id AND ${atHiddenNumber('hb')})
                    ORDER BY p.updated_at DESC LIMIT 1),
-                -- otherwise the lowest-numbered chapter you have not finished
+                -- otherwise the first chapter you have not finished after the highest one you did, else the lowest one you
+                -- have not finished: the series page's own rule (web/lib/continueLabel.ts "next"), so someone who started at
+                -- chapter 100 is not sent back to chapter 1 (2026-12-21, review #10)
                 (SELECT b.id FROM lib_books b
                    LEFT JOIN book_overrides bo ON bo.book_id = b.id
                    WHERE b.series_id = r.series_id
                      -- never offer a chapter whose pages were deleted (a tombstone, lib/chapterCleanup.ts)
                      AND b.pruned_at IS NULL
+                     -- nor one stamped unreadable (above)
+                     AND NOT (b.pages = 0 AND b.pages_checked_at IS NOT NULL)
                      AND NOT ${noticeBook('b.id')}
+                     AND NOT ${atHiddenNumber('b')}
                      AND NOT EXISTS (
                        SELECT 1 FROM read_progress p2
                         WHERE p2.user_id = ${uidP} AND p2.book_id = b.id AND p2.completed
                      )
-                   ORDER BY COALESCE(bo.number, b.number) ASC, b.file ASC LIMIT 1)
+                   ORDER BY (COALESCE(bo.number, b.number) <= COALESCE((
+                              SELECT max(COALESCE(bo3.number, b3.number)) FROM read_progress p3
+                                JOIN lib_books b3 ON b3.id = p3.book_id
+                                LEFT JOIN book_overrides bo3 ON bo3.book_id = b3.id
+                               WHERE p3.user_id = ${uidP} AND p3.series_id = r.series_id AND p3.completed), '-infinity'::real)),
+                            COALESCE(bo.number, b.number) ASC, b.file ASC LIMIT 1)
               ) AS book_id
          FROM touched r
      )
      SELECT book_id, series_id, last_read FROM pick
       WHERE book_id IS NOT NULL      -- a series you have finished entirely drops out, correctly
         -- "Remove from Keep reading": hidden until it is read again (read_progress.updated_at moves past hidden_at)
-        AND NOT EXISTS (SELECT 1 FROM keep_reading_hidden h
-                         WHERE h.user_id = ${uidP} AND h.series_id = pick.series_id AND h.hidden_at >= pick.last_read)
+        AND (${o.keepHidden ? 'true' : 'false'} OR NOT EXISTS (SELECT 1 FROM keep_reading_hidden h
+                         WHERE h.user_id = ${uidP} AND h.series_id = pick.series_id AND h.hidden_at >= pick.last_read))
       ORDER BY last_read DESC
       LIMIT ${p.add(o.limit)}`,
     p.values as any[],

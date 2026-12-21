@@ -33,6 +33,7 @@ import { actsAsAdmin, authenticate, roleOf, userIdOf } from '../lib/auth';
 import { warmHeroBackdrops } from './images';
 import { writeProgress, reachedEnd } from '../lib/progress';
 import { onDeckPicks, keepReadingHidden, type DeckPick } from '../lib/onDeck';
+import { checkBookFile } from '../lib/missingFile';
 import { enrichSeries, newSinceSeen, seenCounts, seriesSeen } from '../lib/enrich';
 import { queueTitleLogos } from '../lib/titleArt';
 import { seriesSourcesFor } from '../lib/seriesSources';
@@ -673,6 +674,11 @@ export default async function catalogRoutes(app: FastifyInstance) {
     // Where the chapters come from: the primary source first, then any followed ones. Every viewer gets
     // this -- it is what the "Sources" line under the title shows, and nothing in it names the host.
     out.sources = await seriesSourcesFor(id).catch(() => []);
+    // Review #10 (2026-12-21): the chapter Continue opens, by Keep reading's own resolver (lib/onDeck.ts), so the series page and
+    // Home never name two different chapters. Null: no progress in the series, or nothing left to resume (the page then decides
+    // Start / Read again / Caught up from the list itself).
+    out.continueBookId = await onDeckPicks(userIdOf(req), vc(req), { window: 'any', limit: 1, seriesId: id, keepHidden: true })
+      .then((r) => r[0]?.bookId ?? null).catch(() => null);
     // The reading defaults of the library it sits in (lib/libraryReader.ts); null when it has none. Every viewer gets
     // them: they are layered under the source's and the series' own in the reader.
     const lr = await one<{ p: unknown; lid: string | null; lname: string | null }>(
@@ -1408,10 +1414,19 @@ export default async function catalogRoutes(app: FastifyInstance) {
 
   app.get('/api/books/:id/pages', async (req, reply) => {
     const { id } = req.params as { id: string };
-    const pages = await komga.bookPages(vc(req), id);
+    // Review #5 (2026-12-21): is the chapter's file there at all? A row can keep its page count after its file went (Frieren
+    // Ch. 301), and the reader then drew "Page did not load" on every page. `x-file: missing` lets it say what is wrong and
+    // offer Fetch again; the check also stamps the row (lib/missingFile.ts), so Keep reading stops offering it and Health
+    // lists it. One stat, beside the page list.
+    const [pages, chosen, file] = await Promise.all([
+      komga.bookPages(vc(req), id),
+      chosenVersion(userIdOf(req), id),
+      checkBookFile(id).catch(() => 'unknown' as const),
+    ]);
     // Another source's copy (lib/bookVersionsRead.ts) is plain pages: junk marks, spread marks and joins, and panel boxes are the
     // endorsed file's, and a copy with a different page count would take them on the wrong image.
-    if (await chosenVersion(userIdOf(req), id)) return pages;
+    if (chosen) return pages;
+    if (file === 'missing') reply.header('x-file', 'missing');
     // `junk` rides along on the page list rather than being its own request, so the reader and the offline
     // download manifest -- which both read this route -- get it without either knowing the feature exists.
     // A chapter whose pages have not been hashed yet simply comes back with nothing flagged.

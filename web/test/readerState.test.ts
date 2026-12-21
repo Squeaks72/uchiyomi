@@ -50,3 +50,11 @@ test('pruned is decided before empty, because a pruned chapter is empty by defin
   assert.notEqual(chapterOutcome({ pages: [], pruned: true }), chapterOutcome({ pages: [] }));
   assert.equal(chapterOutcome({ pages: [{ number: 1 }], pruned: false }), 'ok');
 });
+
+// Review #5 (2026-12-21): a row whose file is gone still lists its pages (counted while the file was there), and every page
+// 404'd under "Page did not load". The server says `x-file: missing`, and that outranks everything but a failed load.
+test('a chapter whose file is missing is its own outcome', () => {
+  assert.equal(chapterOutcome({ pages: [1, 2, 3], fileMissing: true }), 'missing');
+  assert.equal(chapterOutcome({ pages: [], fileMissing: true }), 'missing');
+  assert.equal(chapterOutcome({ pages: [1], fileMissing: false }), 'ok');
+});

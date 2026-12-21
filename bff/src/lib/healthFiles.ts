@@ -24,6 +24,7 @@ import { DL_ROOT } from './library';
 import { isOwnFile } from './chapterFile';
 import { containedPath } from './fsGuard';
 import { countPagesOrNull } from './pageCount';
+import { fileMissing, stampMissing } from './missingFile';
 import { numKey } from './postingOrder';
 import { atHiddenNumber } from './noticeChapters';
 import { applyIgnores, noIgnores, type IgnoreCtx } from './healthIgnore';
@@ -72,7 +73,43 @@ export async function recountUnreadable(o: { max?: number; conc?: number; staleM
   return { checked, fixed };
 }
 
+/** At most this many on-deck chapters are looked at per run (a stat each, sixteen at a time). */
+export const ON_DECK_FILES = 600;
+
+/**
+ * Review #5 (2026-12-21): the chapters somebody is about to open -- every chapter part-read in the last 90 days, and the next
+ * chapter after the highest one each reader finished there -- are looked for on disk on EVERY run, not left to the random
+ * sample (lib/healthExtra.ts filesPresent) or to the nightly count, which had counted Frieren Ch. 301 before its file went
+ * and so never looked again. A missing one is stamped as the count stamps it (lib/missingFile.ts): the card below lists it
+ * with Fetch again, and Keep reading stops offering it. A stat per chapter, no reads.
+ */
+export async function checkOnDeckFiles(): Promise<{ checked: number; missing: number }> {
+  const rows = await q<{ id: string; root: string | null; file: string }>(
+    `WITH deck AS (
+       SELECT rp.book_id AS id FROM read_progress rp
+        WHERE NOT rp.completed AND rp.updated_at > now() - interval '90 days'
+       UNION
+       SELECT nb.id FROM (
+         SELECT rp.user_id, rp.series_id, max(b.number) AS hi FROM read_progress rp JOIN lib_books b ON b.id = rp.book_id
+          WHERE rp.completed AND rp.updated_at > now() - interval '90 days' GROUP BY rp.user_id, rp.series_id) t
+       CROSS JOIN LATERAL (SELECT b2.id FROM lib_books b2
+                            WHERE b2.series_id = t.series_id AND b2.number > t.hi AND b2.pruned_at IS NULL
+                            ORDER BY b2.number, b2.file LIMIT 1) nb
+     )
+     SELECT b.id, b.root, b.file FROM lib_books b JOIN deck d ON d.id = b.id
+      WHERE b.pruned_at IS NULL AND NOT (b.pages = 0 AND b.pages_checked_at IS NOT NULL)
+      LIMIT ${ON_DECK_FILES}`).catch(() => []);
+  let missing = 0;
+  for (let i = 0; i < rows.length; i += 16) {
+    await Promise.all(rows.slice(i, i + 16).map(async (r) => {
+      if (await fileMissing(r.root, r.file) === true && await stampMissing(r.id)) missing++;
+    }));
+  }
+  return { checked: rows.length, missing };
+}
+
 export async function chapterFiles(ctx: IgnoreCtx = noIgnores()): Promise<HealthCheck> {
+  await checkOnDeckFiles().catch(() => null);
   // Self-healing, bounded: before the card is built, a few flagged files (at most 200, stamped a day ago or more) are counted again.
   // The card is built from stamps, and a stamp is only as good as the read behind it; this is what keeps a wrong one from standing.
   // (Recheck, which calls this too, has just done a bigger pass of its own; the day's filter makes this one a no-op then.)

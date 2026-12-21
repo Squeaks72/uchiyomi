@@ -209,6 +209,8 @@ export interface SeriesTitleArt {
 export interface Series {
   /** Account-owned copy; authorization is always enforced by the server. */
   isPrivate?: boolean;
+  /** Review #10: the chapter Continue opens, by Home's Keep reading resolver (bff lib/onDeck.ts); null when there is nothing to resume. */
+  continueBookId?: string | null;
   /** Admins only: the library it is in. */
   library?: { id: string; name: string };
   /** The reading defaults of the library the series is in (#235): the content's look, never a theme; null when it has none. */
