@@ -347,6 +347,40 @@ export function makeSuwayomiAdapter(remote: RemoteSource, gqlRun: Gql = defaultG
       return result ? [result] : [];
     },
 
+    // The 18+ filter's evidence for results listed without genres (lib/adultResults.ts withCheckedGenres). What the engine
+    // already holds first, one local read; then up to `fetch` details from the site, a few at a time, each stored by the
+    // engine, so the next search reads them locally. A row it has never read answers nothing: unknown stays unknown.
+    async checkedGenres(ids, { fetch, budgetMs }) {
+      const out = new Map<string, string[]>();
+      const nums = [...new Set(ids.map(Number).filter((n) => Number.isSafeInteger(n) && n > 0))].slice(0, 200);
+      if (!nums.length) return out;
+      const deadline = Date.now() + Math.max(1, budgetMs);
+      const left = () => Math.max(1, deadline - Date.now());
+      const keep = (m: { id: number; genre?: string[] | null; sourceId?: string | number | null } | null | undefined) => {
+        if (!m || !ownManga(m.sourceId)) return;
+        const genres = Array.isArray(m.genre) ? m.genre.filter((g) => typeof g === 'string' && g.trim()) : [];
+        if (genres.length) out.set(String(m.id), genres);
+      };
+      const d = await gqlRun<{ mangas?: { nodes?: Array<{ id: number; sourceId?: string | number | null; genre?: string[] | null; initialized?: boolean }> } }>(
+        OPS.storedGenres.doc, { ids: nums }, left()).catch(() => null);
+      const nodes = Array.isArray(d?.mangas?.nodes) ? d!.mangas!.nodes! : [];
+      const unread: number[] = [];
+      for (const m of nodes) {
+        if (m?.initialized) keep(m);
+        else if (m && Number.isSafeInteger(m.id) && ownManga(m.sourceId)) unread.push(m.id);
+      }
+      const todo = unread.slice(0, Math.max(0, fetch));
+      const worker = async () => {
+        for (let id = todo.shift(); id !== undefined && Date.now() < deadline; id = todo.shift()) {
+          const r = await gqlRun<{ fetchMangaAndChapters?: { manga?: RemoteManga | null } }>(OPS.fetchManga.doc, { id }, left()).catch(() => null);
+          const m = r?.fetchMangaAndChapters?.manga;
+          if (m && m.id === id) keep(m);
+        }
+      };
+      await Promise.race([Promise.all([worker(), worker(), worker(), worker()]), new Promise((ok) => setTimeout(ok, left()).unref?.())]);
+      return out;
+    },
+
     // The source's own search filters, and a search with some of them set (lib/sources/suwayomi/filters.ts).
     async filters() {
       const d = await run<{ source: { filters?: unknown[] } | null }>(OPS.sourceFilters.doc, { id: remote.id });

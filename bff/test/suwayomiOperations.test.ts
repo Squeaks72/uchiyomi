@@ -93,6 +93,7 @@ async function recorder() {
     sourceCreatorFilters: { sources: { nodes: [{ id: '1', filters: [{ __typename: 'TextFilter', name: 'Author' }] }] } },
     fetchSourceManga: { fetchSourceManga: { mangas: [manga] } },
     mangaIdentity: { mangas: { nodes: [manga] } },
+    storedGenres: { mangas: { nodes: [{ id: 1, sourceId: '1', genre: [], initialized: false }] } },
     sourceFilters: { source: { id: '1', filters: [{ __typename: 'GroupFilter', name: 'Genres', filters: [{ __typename: 'TriStateFilter', name: 'Action', triDefault: 'IGNORE' }] }] } },
     fetchManga: { fetchMangaAndChapters: { manga } },
     fetchChapters: { fetchMangaAndChapters: { chapters: [{ id: 1, chapterNumber: 1, name: 'One', uploadDate: '1704067200000', sourceOrder: 1, url: '/1' }] } },
@@ -144,6 +145,7 @@ test('every adapter function sends documents from the registry, and every docume
   await a.filteredSearch!('', [{ path: [0, 0], tri: 'INCLUDE' }], 1);
   await a.getSeries('1');
   await a.lookupByPath!('/t', 1000);
+  await a.checkedGenres!(['1'], { fetch: 1, budgetMs: 1000 });
   await a.listChapters('1');
   await a.getPageUrls('1');
   await ext.listExtensions(run);

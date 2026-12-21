@@ -347,7 +347,9 @@ test('both shapes are what they always were, with the progress fields beside the
   const r = await app.inject({ method: 'GET', url: '/api/sources/search-all?q=Shared%20Title&wait=0', headers: tok(ids.plain) });
   const j = r.json();
   // v0.55.4: `rating` beside them, the 18+ filter the answer applied (safe: this request does not show 18+).
-  assert.deepEqual(Object.keys(j).sort(), ['asked', 'content', 'pending', 'rating', 'sources']);
+  // 2026-12-21: `hidden` beside them when Show 18+ being off kept cards back -- here the adult source's.
+  assert.deepEqual(Object.keys(j).sort(), ['asked', 'content', 'hidden', 'pending', 'rating', 'sources']);
+  assert.equal(typeof j.hidden, 'number');
   assert.equal(j.rating, 'safe');
   const card = j.content.find((g: any) => g.title === 'Shared Title');
   assert.ok(card, 'the shared title was not folded into one card');

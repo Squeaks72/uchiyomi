@@ -27,6 +27,7 @@ import { AddSeriesDialog, AddSeed } from '@/components/AddSeriesDialog';
 import { MemberDiscover } from '@/components/MemberDiscover';
 import { RequestsInbox } from '@/components/RequestsInbox';
 import { AdultToggle, useAdultShown } from '@/components/AdultToggle';
+import { setAdultShown } from '@/lib/adult';
 import { IcChevronLeft, IcSearch, IcX } from '@/components/icons';
 import { forStrip } from '@/lib/jobs';
 import { downloadsHref, stripHref } from '@/lib/libraryView';
@@ -55,7 +56,8 @@ interface SearchSourceLine { id: string; name: string; state: 'ok' | 'empty' | '
  * progress the server has reported since, and is optional so an older server's answer still renders. `rating` (v0.55.4)
  * is the 18+ filter the server applied: the one asked for, or `safe` for an account whose age limit shows no 18+.
  */
-interface SearchAnswer { content: SearchGroup[]; sources?: SearchSourceLine[]; pending?: number; asked?: number; rating?: RatingFilter }
+/** `hidden` (2026-12-21): how many cards Show 18+ being off kept out of this answer, for the line that offers them. */
+interface SearchAnswer { content: SearchGroup[]; sources?: SearchSourceLine[]; pending?: number; asked?: number; rating?: RatingFilter; hidden?: number }
 
 /**
  * How long the server may hold the FIRST answer to a search while the sources are still being asked. The
@@ -868,6 +870,17 @@ function DiscoverInner() {
               {tr('Try again')}
             </button>
           )}
+        </div>
+      )}
+
+      {/* Results Show 18+ being off kept back (2026-12-21): said, with the key that shows them, instead of a blank "no results"
+          that reads as the source having nothing. A search on MangaDot or Atsumaru alone answered exactly that. */}
+      {mode === 'search' && !pending && !stillAsking && (searchQ.data?.hidden ?? 0) > 0 && (
+        <div className="card col-span-full mt-2 flex flex-wrap items-center justify-center gap-3 p-4 text-center" data-search-hidden-adult>
+          <p className="text-sm text-fog-300">
+            {searchQ.data!.hidden === 1 ? tr('1 more result is hidden because Show 18+ is off.') : tr('{n} more results are hidden because Show 18+ is off.', { n: searchQ.data!.hidden! })}
+          </p>
+          <button type="button" className="btn-key px-4 py-1.5 text-sm" onClick={() => setAdultShown(true)}>{tr('Show them')}</button>
         </div>
       )}
 

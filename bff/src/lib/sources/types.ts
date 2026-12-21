@@ -38,6 +38,11 @@ export interface SourceSeries {
    * (lib/ageRating.ts taggedContentRating).
    */
   contentRating?: 'safe' | 'suggestive' | 'erotica' | 'pornographic';
+  /**
+   * The genres are the title's own full list, read from its details (SourceAdapter.checkedGenres), not whatever a listing
+   * happened to carry. Only then may a source's own NSFW flag be outweighed by genres that name nothing adult.
+   */
+  genresChecked?: boolean;
 }
 
 export interface SourceChapter {
@@ -183,6 +188,13 @@ export interface SourceAdapter {
    * A cold catalogue or an unsupported adapter returns no identity proof; title search still follows.
    */
   lookupByPath?(path: string, timeoutMs: number): Promise<SourceSeries[]>;
+  /**
+   * optional (2026-12-21): the genres of results this source listed without any, read from its catalogue -- the 18+ filter's
+   * evidence for a source that declares itself NSFW (lib/adultResults.ts withCheckedGenres). Answers only the ids it could
+   * read details for: an id left out is still unknown. Up to `fetch` of them may be fetched from the site when the catalogue
+   * has never read them; the rest come from what it already holds. Never longer than `budgetMs`.
+   */
+  checkedGenres?(ids: string[], opts: { fetch: number; budgetMs: number }): Promise<Map<string, string[]>>;
   /** optional: the source's own search filters (genres, tags, status, sort...), when it declares any. */
   filters?(): Promise<SourceFilter[]>;
   /** optional: a search on the source with some of its filters set (`query` may be empty: browse by filter alone). */

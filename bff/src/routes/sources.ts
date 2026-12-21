@@ -1,7 +1,7 @@
 import { automaticLibraryFor, automaticMayUse, automaticFallback, isExplicitSeries, libraryAllowsAdult, adultLibraryFor, kindOfSeries } from '../lib/libraryKind';
 import { COMICS_SOURCE } from '../lib/comics/source';
 import { addComicRun, wantNumbers } from '../lib/comics';
-import { resultJudge, tameResults } from '../lib/adultResults';
+import { resultJudge, tameResults, withCheckedGenres, CHECK_FETCH, CHECK_BUDGET_MS } from '../lib/adultResults';
 import { resolveAddScope, scopeForSeries, scopeSql, folderForScope, defaultPrivateFor, privateFolderOwner, reservedPrivateFolder, type AddScope } from '../lib/contentScope';
 // Search across sources and add a new series to the library (queues its download). Backed by the source
 // adapters + the downloader. The cover proxy lives under /img (cookie auth) so <img> tags can load it.
@@ -2662,8 +2662,18 @@ export default async function sourceRoutes(app: FastifyInstance) {
    * adult), every result judged by what it carries -- not only MangaDex's rating -- and, from a source that declares itself NSFW, an
    * unknown one left out unless the library holds the title outside the 18+ filter.
    */
-  const ratedForViewer = async <T extends { title?: string; contentRating?: string; genres?: string[] }>(req: FastifyRequest, items: T[], src: SourceAdapter): Promise<T[]> =>
-    cappedBelowAdult(req) || vc(req).hideAdultLibraries ? tameResults(items, src) : items;
+  // `fetch`: how many results' details the 18+ lookup may fetch from the site (lib/adultResults.ts withCheckedGenres). A search
+  // asks for some; a listing reads only what the engine already holds, so browsing a page never costs a dozen site requests.
+  const ratedForViewer = async <T extends { title?: string; contentRating?: string; genres?: string[]; sourceId?: string }>(
+    req: FastifyRequest, items: T[], src: SourceAdapter, opts: { fetch?: number } = { fetch: 0 },
+  ): Promise<T[]> =>
+    cappedBelowAdult(req) || vc(req).hideAdultLibraries ? tameResults(items, src, opts) : items;
+  /**
+   * How many results the "Show 18+" switch alone hid (2026-12-21), for the screen to say so and offer them instead of a blank
+   * "no results". Zero for an account capped below 18: switching Show 18+ on would not show it those.
+   */
+  const hiddenBySwitch = (req: FastifyRequest, before: number, after: number): number =>
+    !cappedBelowAdult(req) && vc(req).hideAdultLibraries ? Math.max(0, before - after) : 0;
   /** The sources this viewer may reach, in registry order. This is the ACCESS rule and nothing else. */
   const reachable = (req: FastifyRequest): SourceAdapter[] =>
     listSources().filter((s) => sourceAllowedFor(s, vc(req).maxAgeRating));
@@ -2859,9 +2869,12 @@ export default async function sourceRoutes(app: FastifyInstance) {
     const raw = await (creator ? src.searchCreator!(query.trim(), creator, p) : p > 1 ? src.searchPage!(query.trim(), p) : src.search(query.trim())).catch(() => []);
     // dedupe by sourceId (duplicate ids collide on the React key → wrong cover/title on a card)
     const seen = new Set<string>();
-    const results = (await ratedForViewer(req, raw.filter((r) => !!r.sourceId && !seen.has(r.sourceId) && (seen.add(r.sourceId), true)), src)).slice(0, 100);
+    const unique = raw.filter((r) => !!r.sourceId && !seen.has(r.sourceId) && (seen.add(r.sourceId), true));
+    const shown = await ratedForViewer(req, unique, src, { fetch: CHECK_FETCH });
+    const results = shown.slice(0, 100);
+    const hidden = hiddenBySwitch(req, unique.length, shown.length);
     // flag titles already in the library so the UI can mark them instead of offering a duplicate add
-    return { content: await decorate(results, src.id, vc(req)) };
+    return { content: await decorate(results, src.id, vc(req)), ...(hidden ? { hidden } : {}) };
   });
 
   // Search a title across ALL enabled providers at once, grouped so one card carries every source that
@@ -3827,13 +3840,25 @@ export default async function sourceRoutes(app: FastifyInstance) {
     // Every result judged by lib/adultResults.ts: its own signals, explicit genres and title words, and the library's safe titles.
     const judge = await resultJudge();
     const rated: Rated = { of: (r, src) => judge(r, src), want: rating };
+    // With 18+ results hidden, a source that flags itself NSFW and lists no genres would show nothing (2026-12-21): its
+    // results get their own genres where the engine can give them (lib/adultResults.ts withCheckedGenres), a dozen details
+    // for a search on that source alone and a few each across every source, in parallel, inside one budget. Copies: the
+    // shared entry keeps what the site said.
+    let per = ans.per;
+    if (rating === 'safe') {
+      const fetch = ask.length === 1 ? CHECK_FETCH : 3;
+      per = new Map(await Promise.all([...ans.per].map(async ([id, cell]) => {
+        const src = byId.get(id);
+        return [id, src?.isNsfw && cell.items.length ? { ...cell, items: await withCheckedGenres(cell.items, src, { fetch, budgetMs: CHECK_BUDGET_MS }, judge) } : cell] as const;
+      })));
+    }
 
     // Same fan-out either way; only the shaping differs. groupBy=source mirrors Mihon's global-search
     // screen (one rail per provider) for the import-review "search manually" sheet — the title-grouped
     // shape below groups all providers of the SAME title into one card instead, which is what Discover
     // wants but hides which specific source a manual pick would come from.
     if (groupBy === 'source') {
-      const rails = bySource(ans.per, order, rated);
+      const rails = bySource(per, order, rated);
       return { content: await Promise.all(rails.map(async (g) => ({ ...g, results: await decorate(g.results, g.source, vc(req)) }))), ...rest };
     }
 
@@ -3849,8 +3874,11 @@ export default async function sourceRoutes(app: FastifyInstance) {
     };
     // A selected provider's next page starts after its whole first page. Capping this at 30 when the
     // provider returned 100 would permanently lose results 31–100 before page two is requested.
-    const groups = groupByTitle(ans.per, order, ask.length === 1 ? 100 : 30, rated, keyOf);
+    const groups = groupByTitle(per, order, ask.length === 1 ? 100 : 30, rated, keyOf);
+    // How many cards the Show 18+ switch alone kept off this answer, for the page to say so and offer them (2026-12-21).
+    const hidden = hiddenBySwitch(req, groupByTitle(per, order, Infinity, { ...rated, want: 'adult' }, keyOf).length, 0);
     return {
+      ...(hidden ? { hidden } : {}),
       content: groups.map((g) => {
         const held = uniqueHeld(g.providers.flatMap((p) => heldFor(idx, { source: p.source, sourceId: p.sourceId, title: p.title, author: p.author })));
         return { ...ownedGroup(g, held.length ? held : undefined, held.filter((h) => may(h.id))), owned: held.length > 0 };

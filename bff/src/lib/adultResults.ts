@@ -17,13 +17,14 @@ import { ratingOf, type AdultLists, type Judged } from './searchAll';
 import { nameKey } from './onlineMatch';
 import { adultFilter, browsable, Params, SYSTEM_CTX, type ViewCtx } from './visibility';
 import { withMangadexRatings } from './mangadexRatings';
+import type { SourceAdapter } from './sources/types';
 
 /** Genres that mean 18+ whatever the admin's own list holds. */
 const EXPLICIT_GENRES = new Set(['hentai', 'smut', 'pornographic', 'porn', 'erotica', 'adult', '18+', 'r-18', 'r18', 'nsfw', 'doujinshi (18+)']);
 /** Words in a title that mean 18+ (shared with library filing, lib/libraryKind.ts). */
 const EXPLICIT_WORDS = EXPLICIT_TITLE_WORDS;
 
-type Item = { title?: string; genres?: string[]; contentRating?: string };
+type Item = { title?: string; genres?: string[]; contentRating?: string; genresChecked?: boolean };
 type Src = { id?: string; name?: string; isNsfw?: boolean } | null | undefined;
 
 /** One result's rating by every signal it carries itself (ratingOf, plus the explicit genres and title words). */
@@ -36,6 +37,12 @@ export function judgeResult(item: Item, src: Src, lists: AdultLists): Judged | u
   // declaration spoke, and ratingOf has already ruled out the admin's 18+ sources and genres. MangaDex rates every title,
   // and the MangaDex extension flags itself NSFW, so without this its safe titles were hidden with Show 18+ off.
   if (j === 'flagged' && (item.contentRating === 'safe' || item.contentRating === 'suggestive')) return 'safe';
+  // The title's own full genre list, read from its details (withCheckedGenres), outranks the site's flag too (2026-12-21): a
+  // listing with no genres says nothing, but details that name no adult genre -- by the built-in list above and the admin's
+  // (ratingOf) -- are the evidence the flag lacked. MangaDot and Atsumaru flag themselves NSFW and list no genres in a search,
+  // so with Show 18+ off a search on either showed nothing at all. Reintroduce by dropping this: "a checked title with no
+  // adult genre shows from a flagged source" in adultResults.test.ts finds it hidden.
+  if (j === 'flagged' && item.genresChecked && genres.length) return 'safe';
   return j;
 }
 
@@ -61,11 +68,45 @@ export async function resultJudge(): Promise<(item: Item, src: Src) => Judged | 
   };
 }
 
+/** How many result details one shaping may fetch from a site, and how long it may wait for them (withCheckedGenres). */
+export const CHECK_FETCH = 12;
+export const CHECK_BUDGET_MS = 4000;
+
+/**
+ * Results of a source that declares itself NSFW, with their own genres where its catalogue can give them (2026-12-21).
+ *
+ * With Show 18+ off such a source's results are hidden unless something says they are not adult, and most extensions list
+ * no genres in a search, so a search on MangaDot or Atsumaru showed nothing. Each result the judge would still hide as
+ * unknown is looked up (SourceAdapter.checkedGenres): what the engine already holds for all of them, and up to `fetch`
+ * details from the site, which the engine then keeps for the next search. A result that gets its genres carries
+ * `genresChecked`, and judgeResult rates it by them; one that does not stays hidden. A source without the lookup, or one
+ * that does not flag itself, is returned as it was. `fetch: 0` reads only what the engine already holds (the listings).
+ */
+export async function withCheckedGenres<T extends Item & { sourceId?: string }>(
+  items: T[], src: (Src & { checkedGenres?: SourceAdapter['checkedGenres'] }), opts: { fetch?: number; budgetMs?: number } = {},
+  judge?: (item: Item, src: Src) => Judged | undefined,
+): Promise<T[]> {
+  if (!src?.isNsfw || typeof src.checkedGenres !== 'function' || !items.length) return items;
+  const j = judge ?? (await resultJudge());
+  const want = items.filter((r) => r.sourceId && !r.genresChecked && j(r, src) === 'flagged').map((r) => r.sourceId!);
+  if (!want.length) return items;
+  const found = await src.checkedGenres(want, { fetch: opts.fetch ?? CHECK_FETCH, budgetMs: opts.budgetMs ?? CHECK_BUDGET_MS })
+    .catch(() => new Map<string, string[]>());
+  if (!found.size) return items;
+  return items.map((r) => {
+    const genres = r.sourceId ? found.get(r.sourceId) : undefined;
+    return genres?.length ? { ...r, genres, genresChecked: true } : r;
+  });
+}
+
 /** One source's results with Show 18+ off: the adult ones out, and an unknown one out when its source declares itself NSFW. */
-export async function tameResults<T extends Item & { url?: string; path?: string }>(items: T[], src: Src): Promise<T[]> {
+export async function tameResults<T extends Item & { url?: string; path?: string; sourceId?: string }>(
+  items: T[], src: Src & { checkedGenres?: SourceAdapter['checkedGenres'] }, opts: { fetch?: number } = {},
+): Promise<T[]> {
   // Results that link to a MangaDex title get MangaDex's rating first (lib/mangadexRatings.ts): the MangaDex extension's
   // lists carry none, so its whole Newest list was hidden as unknown-from-an-NSFW-source.
-  const [judge, rated] = await Promise.all([resultJudge(), withMangadexRatings(items, src)]);
+  const [judge, mdRated] = await Promise.all([resultJudge(), withMangadexRatings(items, src)]);
+  const rated = await withCheckedGenres(mdRated, src, opts, judge);
   return rated.filter((r) => {
     const j = judge(r, src);
     return j === 'safe' || (j === undefined && !src?.isNsfw);

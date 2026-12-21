@@ -2,7 +2,7 @@
   "_meta": {
     "language": "ar",
     "note": "Machine-assisted translation, reviewed for tone but not by a native speaker. Corrections are very welcome: edit this file and open a pull request. Keys are the English source strings, so a missing entry falls back to English.",
-    "strings": 6875
+    "strings": 6878
   },
   "1 check found something": "فحص واحد وجد شيئًا",
   "1 member": "عضو واحد",
@@ -6878,5 +6878,8 @@
   "Version ignored": "Version ignored",
   "{n} p": "{n} p",
   "Ignored this version of chapter {number} of “{title}”": "Ignored this version of chapter {number} of “{title}”",
-  "A chapter version ignored": "A chapter version ignored"
+  "A chapter version ignored": "A chapter version ignored",
+  "1 more result is hidden because Show 18+ is off.": "نتيجة واحدة أخرى مخفية لأن «إظهار 18+» متوقف.",
+  "{n} more results are hidden because Show 18+ is off.": "{n} نتائج أخرى مخفية لأن «إظهار 18+» متوقف.",
+  "Show them": "إظهارها"
 }

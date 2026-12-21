@@ -275,8 +275,18 @@ export function workOf(idx: LibraryIndex, it: ItemRef, held: Held[] = heldFor(id
   if (withoutConflictingPairs(idx, it, names).length < names.length) return `s:${it.source}:${it.sourceId}`;
   const k = nameKey(it.title);
   if (!k) return `s:${it.source}:${it.sourceId}`;
+  // A title that names its year -- "MAD (1952)", the DC magazine on the Comics source -- is that one run, and its name folds
+  // to the bare "mad" that nameKey makes of the manga MAD too (parentheses are dropped). Folded by name it became the
+  // manga's card: the magazine's title, cover and provider first, with MangaDot's MAD inside it (2026-12-21). So a year
+  // stays in its key, and the work a bare name is known to be is not looked up for it. Reintroduce by dropping this:
+  // "a title with its year is not the bare title's card" in discoverIdentity.test.ts folds the two.
+  const year = TITLE_YEAR.exec(it.title ?? '')?.[1];
+  if (year) return `n:${k}~${year}`;
   return workForKey(k) ?? `n:${k}`;
 }
+
+/** A year in parentheses ending a title: "MAD (1952)", "Batman (2016)". */
+const TITLE_YEAR = /\((1[89]\d\d|20\d\d)\)\s*$/;
 
 /**
  * Which held series this viewer may be told about BY NAME (v0.69.1): the id, the languages and the `lib:` work key a

@@ -89,3 +89,15 @@ test('a work key as it stands now: held works say so, unknown ones come back as 
   assert.deepEqual(currentWork(idx, 'md:abc'), { work: 'md:abc', owned: false });
   assert.deepEqual(currentWork(idx, 'lib:W9'), { work: 'lib:W9', owned: true });
 });
+
+test('a title with its year is not the bare title\'s card: DC\'s "MAD (1952)" and the manga MAD', async () => {
+  // 2026-12-21: titleKey drops parentheses, so the Comics source's "MAD (1952)" folded with MangaDot's and MangaDex's MAD and
+  // the card showed the magazine's title and cover. Reintroduce by dropping TITLE_YEAR in workOf: the two keys are equal.
+  const { workOf, noIndex } = await load();
+  const idx = noIndex();
+  const dc = workOf(idx, { source: 'comics', sourceId: 'metron:259', title: 'MAD (1952)' });
+  const manga = workOf(idx, { source: 'sw:5900936305360403385', sourceId: '73264', title: 'MAD' });
+  assert.notEqual(dc, manga);
+  assert.equal(workOf(idx, { source: 'sw:1', sourceId: '1', title: 'MAD (1952)' }), dc, 'the same run on two sources is one card');
+  assert.equal(workOf(idx, { source: 'x', sourceId: '1', title: 'Mad (Webtoon)' }), manga, 'a parenthesis that is not a year still folds');
+});

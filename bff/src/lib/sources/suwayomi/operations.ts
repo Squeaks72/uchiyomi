@@ -99,6 +99,12 @@ export const OPS = {
     mangas(condition:{sourceId:$source},filter:{url:{in:$paths}},first:2){ nodes { ${MANGA_FIELDS} } }
   }`),
   /**
+   * The genres the engine already holds for search results, by engine id, and whether it has read each one's details
+   * (`initialized`). A local read: it never reaches the site. The 18+ filter's lookup (lib/adultResults.ts) asks this
+   * first and fetches only the rows the engine has never read.
+   */
+  storedGenres: op('storedGenres', `query($ids:[Int!]!){ mangas(filter:{id:{in:$ids}}){ nodes { id sourceId genre initialized } } }`),
+  /**
    * A source's own search filters (Mihon's FilterList). Every field that differs by type is aliased: the same name with two
    * types in one selection is a conflict. A group holds one level of controls, which is all an extension declares.
    */

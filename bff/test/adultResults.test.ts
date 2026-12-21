@@ -34,3 +34,65 @@ test('a self-declared NSFW source with nothing else said is flagged, not safe; M
   assert.equal(judgeResult({ title: 'Solo Leveling', contentRating: 'safe' }, plain, lists), 'safe');
   assert.equal(judgeResult({ title: 'Solo Leveling' }, plain, lists), undefined);
 });
+
+// 2026-12-21: "Mad" on MangaDot and Atsumaru showed nothing with Show 18+ off. Both extensions flag themselves NSFW and list no
+// genres in a search, so every result was unknown-from-a-flagged-site. Their own genres, read from the details, decide now.
+test('a checked title with no adult genre shows from a flagged source; an adult one and an unchecked one do not', () => {
+  const admin = { genres: ['hentai', 'adult', 'smut', 'ecchi', 'mature'], sources: [] };
+  assert.equal(judgeResult({ title: 'MAD', genres: ['Action', 'Horror', 'Sci-Fi'], genresChecked: true }, flagged, admin), 'safe');
+  assert.equal(judgeResult({ title: 'MAD', genres: ['Action', 'Mature'], genresChecked: true }, flagged, admin), 'adult', "the admin's list still holds");
+  assert.equal(judgeResult({ title: 'Good Girl (MAD)', genres: ['Manhwa', 'Hentai'], genresChecked: true }, flagged, admin), 'adult');
+  assert.equal(judgeResult({ title: 'MAD', genres: ['Action'] }, flagged, admin), 'flagged', 'a listing\'s genres are not the full list');
+  assert.equal(judgeResult({ title: 'MAD', genres: [], genresChecked: true }, flagged, admin), 'flagged', 'no genres is still unknown');
+});
+
+test('a three-letter search on a flagged source gets its results\' genres looked up, and only the unknown ones', async () => {
+  const { withCheckedGenres } = await import('../src/lib/adultResults');
+  const asked: Array<{ ids: string[]; fetch: number }> = [];
+  const store = new Map([['164', ['Action', 'Sci-Fi']], ['900', ['Manhwa', 'Hentai']]]);
+  const src = {
+    id: 'sw:5900936305360403385', name: 'MangaDot (EN)', isNsfw: true,
+    async checkedGenres(ids: string[], opts: { fetch: number; budgetMs: number }) {
+      asked.push({ ids, fetch: opts.fetch });
+      return new Map(ids.filter((id) => store.has(id)).map((id) => [id, store.get(id)!] as const));
+    },
+  };
+  const lists = { genres: ['hentai'], sources: [] };
+  const judge = (item: Parameters<typeof judgeResult>[0], s: Parameters<typeof judgeResult>[1]) => judgeResult(item, s, lists);
+  // What src.search('Mad') answered: MangaDot lists no genres.
+  const results = [
+    { sourceId: '164', title: 'MAD' },
+    { sourceId: '900', title: 'Good Girl (MAD)' },
+    { sourceId: '901', title: 'Mad Place' },
+    { sourceId: '902', title: 'Mad Uncensored' },
+  ];
+  const out = await withCheckedGenres(results, src, { fetch: 12 }, judge);
+  assert.deepEqual(asked, [{ ids: ['164', '900', '901'], fetch: 12 }], 'a title already adult by its words is not looked up');
+  const shown = out.filter((r) => judge(r, src) === 'safe').map((r) => r.title);
+  assert.deepEqual(shown, ['MAD'], 'MAD shows; the hentai and the still-unknown stay hidden');
+  // A source that does not flag itself is not asked at all: its unknown results already show.
+  asked.length = 0;
+  await withCheckedGenres(results, { ...src, isNsfw: false }, {}, judge);
+  assert.equal(asked.length, 0);
+});
+
+test('the engine adapter reads stored genres first and fetches only rows it never read, of this source only', async () => {
+  const { makeSuwayomiAdapter } = await import('../src/lib/sources/suwayomi/sources');
+  const { opOf } = await import('../src/lib/sources/suwayomi/operations');
+  const fetched: number[] = [];
+  const run = (async (doc: string, vars: any) => {
+    const op = opOf(doc)?.name;
+    if (op === 'storedGenres') return { mangas: { nodes: [
+      { id: 164, sourceId: '59', genre: ['Action'], initialized: true },
+      { id: 165, sourceId: '59', genre: [], initialized: false },
+      { id: 166, sourceId: '59', genre: [], initialized: false },
+      { id: 167, sourceId: '77', genre: ['Comedy'], initialized: true },
+    ] } };
+    if (op === 'fetchManga') { fetched.push(vars.id); return { fetchMangaAndChapters: { manga: { id: vars.id, sourceId: '59', title: 'X', genre: vars.id === 165 ? ['Drama'] : [] } } }; }
+    throw new Error(`unexpected ${op}`);
+  }) as never;
+  const a = makeSuwayomiAdapter({ id: '59', name: 'MangaDot', lang: 'en', isNsfw: true } as never, run);
+  const got = await a.checkedGenres!(['164', '165', '166', '167'], { fetch: 1, budgetMs: 2000 });
+  assert.deepEqual(fetched, [165], 'one fetch allowed, the first unread row');
+  assert.deepEqual([...got], [['164', ['Action']], ['165', ['Drama']]], "another source's row is not answered");
+});

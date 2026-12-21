@@ -2,7 +2,7 @@
   "_meta": {
     "language": "ja",
     "note": "Machine-assisted translation, reviewed for tone but not by a native speaker. Corrections are very welcome: edit this file and open a pull request. Keys are the English source strings, so a missing entry falls back to English.",
-    "strings": 6868
+    "strings": 6871
   },
   "1 check found something": "1 件のチェックで問題を検出",
   "1 member": "メンバー 1 人",
@@ -6871,5 +6871,8 @@
   "Version ignored": "Version ignored",
   "{n} p": "{n} p",
   "Ignored this version of chapter {number} of “{title}”": "Ignored this version of chapter {number} of “{title}”",
-  "A chapter version ignored": "A chapter version ignored"
+  "A chapter version ignored": "A chapter version ignored",
+  "1 more result is hidden because Show 18+ is off.": "「18+を表示」がオフのため、1件の結果が非表示です。",
+  "{n} more results are hidden because Show 18+ is off.": "「18+を表示」がオフのため、{n}件の結果が非表示です。",
+  "Show them": "表示する"
 }

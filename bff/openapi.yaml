@@ -4016,6 +4016,9 @@ paths:
         `{ content: [] }`, never its first page again.
         `creator=author|artist` searches creator relationships instead of titles, only on a source whose
         `creatorSearch` capability is true and `creatorFields` includes that role. `page` continues the same creator query.
+        Since 2026-12-21, with Show 18+ off, the results of a source that flags itself NSFW and lists no genres are rated
+        by their own genres, read from their details (a dozen fetched per search; the engine keeps them), and the answer
+        carries `hidden`: how many results Show 18+ being off kept back (absent when none, and for an account capped below 18).
       parameters:
         - name: creator
           in: query
@@ -4335,6 +4338,9 @@ paths:
         rail results carry `rating` when known. Filtered per caller before the 30-card cap, never in the shared entry.
         An account capped below 18, and any request without `adult=1`, is held to `safe` -- so with Show 18+ off an
         18+ title from a source that is not adult itself (MangaDex's erotica) no longer shows.
+        Since 2026-12-21, while held to `safe` by Show 18+ being off, results of a source that flags itself NSFW are rated by
+        their own genres read from their details (a few per source, a dozen when narrowed to it), and `hidden` counts the
+        cards Show 18+ kept back (absent when none, and for an account capped below 18).
       parameters:
         - name: creator
           in: query
