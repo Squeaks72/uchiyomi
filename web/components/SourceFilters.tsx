@@ -147,13 +147,16 @@ export function SourceFilters({ initial, onSource }: { initial: string | null; o
   // The next page as the end of the grid comes near, as on Discover's wall; the button stays for keyboards.
   const sentinel = useRef<HTMLDivElement>(null);
   const { hasNextPage, isFetchingNextPage, fetchNextPage } = results;
+  // Only after a page that showed something: a page Show 18+ emptied waits for Show more, so a strict filter over a source that
+  // lists no genres does not page through fifty pages (each with its genre lookups) on its own.
+  const lastShowed = (results.data?.pages.at(-1)?.content.length ?? 0) > 0;
   useEffect(() => {
     const el = sentinel.current;
-    if (!el || !hasNextPage) return;
+    if (!el || !hasNextPage || !lastShowed) return;
     const io = new IntersectionObserver((e) => { if (e[0].isIntersecting && !isFetchingNextPage) void fetchNextPage(); }, { rootMargin: '800px' });
     io.observe(el);
     return () => io.disconnect();
-  }, [hasNextPage, isFetchingNextPage, fetchNextPage, items.length]);
+  }, [hasNextPage, isFetchingNextPage, fetchNextPage, items.length, lastShowed]);
 
   const [seed, setSeed] = useState<AddSeed | null>(null);
   const open = (it: SourceItem) => {
@@ -294,7 +297,11 @@ export function SourceFilters({ initial, onSource }: { initial: string | null; o
               })}
             </div>
           ) : !hasNextPage && (
-            <p className="py-8 text-center text-sm text-fog-400">{tr('Nothing on {name} matches those filters.', { name: source?.name ?? '' })}</p>
+            <p className="py-8 text-center text-sm text-fog-400">
+              {tr('Nothing on {name} matches those filters.', { name: source?.name ?? '' })}
+              {/* Some extensions list nothing at all without a title to search (Read Comics Online). */}
+              {!submitted.q && <span className="mt-1 block text-xs text-fog-500">{tr('Some sources list nothing without words in the title: try adding some.')}</span>}
+            </p>
           )}
           {hidden > 0 && !adultOn && (
             <div className="card flex flex-wrap items-center justify-center gap-3 p-4 text-center" data-browse-hidden-adult>
