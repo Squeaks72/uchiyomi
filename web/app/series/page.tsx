@@ -109,6 +109,7 @@ import { useNativeSidebar } from '@/lib/nativeLayout';
 import { IcListAdd, MoreKey, SeriesKey, SeriesMoreSheet, moreMenuItems } from '@/components/SeriesKeys';
 import { ProgressRing } from '@/components/ProgressRing';
 import { SeriesEditor, copyPath, type EditTab } from '@/components/SeriesEditor';
+import { WhenNear } from '@/components/WhenNear';
 import { RelatedRail } from '@/components/RelatedRail';
 import { FindSimilar } from '@/components/FindSimilar';
 import { safeColor } from '@/lib/safeColor';
@@ -1302,7 +1303,6 @@ function SeriesInner() {
   // the next one.
   const [group, setGroup] = useState<string>(ALL_GROUPS);
   useEffect(() => { setGroup(ALL_GROUPS); }, [id]);
-  const { data: similar } = useQuery({ queryKey: ['similar', id], queryFn: () => api<{ content: Series[] }>(`/api/series/${id}/similar`), enabled: !!id });
   // Saved pages and notes for this series. Both, because this door is the ONLY route to
   // `/moments/?series=<id>`, and that filtered view is the only place the note composer mounts -- the
   // nav, the profile verb and the palette all go to the bare `/moments`. Counting bookmarks alone left a
@@ -1730,10 +1730,6 @@ function SeriesInner() {
       qc.invalidateQueries({ queryKey: ['series', id] });
     } catch (e) { toast(msgOf(e, tr('Could not save that')), 'error'); }
   };
-  const otherTitles = useQuery({
-    queryKey: ['other-titles', id], enabled: !!id, staleTime: 10 * 60_000,
-    queryFn: () => api<{ titles: { english: string | null; romaji: string | null; native: string | null } | null }>(`/api/series/${encodeURIComponent(id)}/other-titles`),
-  });
 
   const toggleDownload = async (bookId: string) => {
     const actor=user?.id;if(!actor || getCurrentUser()!==actor)return;
@@ -3388,15 +3384,13 @@ function SeriesInner() {
       })()}
 
       {/* v0.61.0: what AniList relates this series to -- sequels, prequels, side stories -- just above More like this. */}
-      <RelatedRail seriesId={id} />
-      {(similar?.content?.length ?? 0) > 0 && (
-        <section className="mt-10">
-          <SectionTitle>{tr('More like this')}</SectionTitle>
-          <ScrollRail label={tr('More like this')} className={CARD_RAIL}>{similar!.content.map((s) => <SeriesCard key={s.id} series={s} />)}</ScrollRail>
-        </section>
-      )}
-      {/* Fork: More like this, narrowed by the genres and tags a person picks (components/FindSimilar.tsx). */}
-      <FindSimilar seriesId={id} />
+      {/* The page's foot is asked for as it comes near (components/WhenNear.tsx, review #11), not with the first screen. */}
+      <WhenNear key={id}>
+        <RelatedRail seriesId={id} />
+        <MoreLikeThis seriesId={id} />
+        {/* Fork: More like this, narrowed by the genres and tags a person picks (components/FindSimilar.tsx). */}
+        <FindSimilar seriesId={id} />
+      </WhenNear>
       {/* Room under the last rows for the phone's bar (ContinueBar), which can be up whenever the button has scrolled
           away; the select bar's own room takes over while Select is on. */}
       {!Toolbar && <div aria-hidden className="h-16 lg:hidden" />}
@@ -3443,5 +3437,17 @@ export default function SeriesPage() {
     <Suspense fallback={<div className="min-h-screen-d" />}>
       <KeyedSeries />
     </Suspense>
+  );
+}
+
+/** More like this (GET /api/series/:id/similar), asked only once the page's foot is near (WhenNear above). */
+function MoreLikeThis({ seriesId }: { seriesId: string }) {
+  const { data: similar } = useQuery({ queryKey: ['similar', seriesId], queryFn: () => api<{ content: Series[] }>(`/api/series/${seriesId}/similar`), enabled: !!seriesId });
+  if (!similar?.content?.length) return null;
+  return (
+    <section className="mt-10">
+      <SectionTitle>{tr('More like this')}</SectionTitle>
+      <ScrollRail label={tr('More like this')} className={CARD_RAIL}>{similar.content.map((s) => <SeriesCard key={s.id} series={s} />)}</ScrollRail>
+    </section>
   );
 }

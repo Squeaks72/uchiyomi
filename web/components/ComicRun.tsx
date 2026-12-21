@@ -157,7 +157,8 @@ export function ComicRunBar({ seriesId }: { seriesId: string }) {
   const { data } = useQuery({
     queryKey: ['comics-run', seriesId],
     queryFn: () => api<{ run: Run | null; issues: Issue[] }>(`/api/admin/comics/runs/${encodeURIComponent(seriesId)}`),
-    refetchInterval: 60_000,
+    // Every minute only for a followed run: every manga page an admin left open asked again each minute for a run it has not.
+    refetchInterval: (q) => (q.state.data?.run ? 60_000 : false),
   });
   const run = data?.run;
   if (!run) return null;
