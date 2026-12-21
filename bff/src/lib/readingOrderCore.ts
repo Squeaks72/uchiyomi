@@ -239,4 +239,6 @@ CREATE TABLE IF NOT EXISTS collection_order (
   matched_at     timestamptz,
   PRIMARY KEY (collection_id, position)
 );
+-- The reader's "Next in reading order" asks which orders hold the chapter being read (lib/readingOrder.ts ordersAfter).
+CREATE INDEX IF NOT EXISTS idx_collection_order_book ON collection_order (matched_book) WHERE matched_book IS NOT NULL;
 `;

@@ -2,7 +2,7 @@
   "_meta": {
     "language": "ar",
     "note": "Machine-assisted translation, reviewed for tone but not by a native speaker. Corrections are very welcome: edit this file and open a pull request. Keys are the English source strings, so a missing entry falls back to English.",
-    "strings": 7100
+    "strings": 7104
   },
   "1 check found something": "فحص واحد وجد شيئًا",
   "1 member": "عضو واحد",
@@ -7103,5 +7103,9 @@
   "Put {to}’s copy on 1 chapter of “{title}”": "Put {to}’s copy on 1 chapter of “{title}”",
   "Put {to}’s copy on {n} chapters of “{title}”": "Put {to}’s copy on {n} chapters of “{title}”",
   "Chapters moved onto the main source": "Chapters moved onto the main source",
-  "Last night: 1 chapter": "Last night: 1 chapter"
+  "Last night: 1 chapter": "Last night: 1 chapter",
+  "Next in reading order": "التالي في ترتيب القراءة",
+  "Next in reading order {list}: {chapter}": "التالي في ترتيب القراءة {list}: {chapter}",
+  "{n} not in library": "{n} غير موجودة في المكتبة",
+  "1 not in library": "1 غير موجود في المكتبة"
 }

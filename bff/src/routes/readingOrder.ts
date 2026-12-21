@@ -11,7 +11,7 @@ import { one } from '../lib/db';
 import { kindOf, listFor, ownListFor, type ListRow } from '../lib/lists';
 import type { ViewCtx } from '../lib/visibility';
 import {
-  appendEntries, entriesForBooks, orderEntries, orderFor, parseCbl, rematch, removeEntries, reorder, writeCbl, MAX_ENTRIES,
+  appendEntries, entriesForBooks, orderEntries, orderFor, ordersAfter, parseCbl, rematch, removeEntries, reorder, writeCbl, MAX_ENTRIES,
 } from '../lib/readingOrder';
 
 /** A .cbl is text; the biggest published ones are well under a megabyte. */
@@ -109,5 +109,12 @@ export default async function readingOrderRoutes(app: FastifyInstance) {
     if (!list) return reply;
     await reorder(list.id, b.data.positions);
     return { ok: true };
+  });
+
+  // The reading orders a chapter is in, each with the next entry this viewer may open: the reader's "Next in reading order"
+  // at the chapter's end (web lib/useReadingOrderNext.ts). An empty list for a chapter in no order, or one they may not open.
+  app.get('/api/books/:id/reading-orders', async (req) => {
+    const { id } = req.params as { id: string };
+    return { content: await ordersAfter(id.slice(0, 200), vc(req)) };
   });
 }

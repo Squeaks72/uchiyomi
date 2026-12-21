@@ -270,3 +270,65 @@ export async function entriesForBooks(bookIds: readonly string[], ctx: ViewCtx):
   return { entries, matches };
 }
 const numText = (n: number) => (Number.isInteger(n) ? String(n) : String(Math.round(n * 1000) / 1000));
+
+/** Where one chapter stands in a reading order this viewer may read, and what comes after it there. */
+export interface OrderStep {
+  listId: string;
+  listName: string;
+  /** 0-based place of the chapter in the order, and how long the order is. */
+  position: number;
+  total: number;
+  /** The next entry after it that this viewer may open (held, in a series they may list); null when none is left. */
+  next: { position: number; bookId: string; seriesId: string; seriesTitle: string; number: string; bookTitle: string | null; read: boolean } | null;
+  /** Entries passed over between the two because the library does not hold them (or this viewer may not open them). */
+  skipped: number;
+}
+
+/**
+ * The reading orders a chapter is in (lists the viewer owns, and shared ones), each with the next entry this viewer may
+ * open -- the reader's "Next in reading order" at a chapter's end. Matches are read as the owner last left them, like
+ * orderFor; the chapter itself must be one this viewer may open, or nothing is said about it.
+ */
+export async function ordersAfter(bookId: string, ctx: ViewCtx): Promise<OrderStep[]> {
+  if (!ctx.userId) return [];
+  const p = new Params();
+  const book = p.add(bookId);
+  const uid = p.add(ctx.userId);
+  const rows = await q<{
+    list_id: string; list_name: string; position: number; total: number;
+    next_pos: number | null; next_book: string | null; next_series: string | null; next_title: string | null; next_number: string | null;
+    next_name: string | null; next_read: boolean | null;
+  }>(
+    `WITH here AS (
+       SELECT DISTINCT ON (c.collection_id) c.collection_id, c.position, l.name
+         FROM collection_order c
+         JOIN collections l ON l.id = c.collection_id AND (l.user_id = ${uid}::uuid OR l.shared)
+         JOIN lib_books hb ON hb.id = c.matched_book AND hb.pruned_at IS NULL
+         JOIN lib_series hs ON hs.id = hb.series_id AND ${browsable('hs', ctx, p)}
+        WHERE c.matched_book = ${book}
+        ORDER BY c.collection_id, c.position)
+     SELECT h.collection_id AS list_id, h.name AS list_name, h.position,
+            (SELECT count(*)::int FROM collection_order t WHERE t.collection_id = h.collection_id) AS total,
+            n.position AS next_pos, n.book_id AS next_book, n.series_id AS next_series, n.series_title AS next_title,
+            n.number AS next_number, n.chapter_name AS next_name, n.read AS next_read
+       FROM here h
+       LEFT JOIN LATERAL (
+         SELECT c2.position, b2.id AS book_id, s2.id AS series_id, COALESCE(NULLIF(btrim(o2.title), ''), s2.title) AS series_title,
+                c2.number, NULLIF(btrim(b2.chapter_name), '') AS chapter_name,
+                COALESCE((SELECT rp.completed FROM read_progress rp WHERE rp.user_id = ${uid}::uuid AND rp.book_id = b2.id LIMIT 1), false) AS read
+           FROM collection_order c2
+           JOIN lib_books b2 ON b2.id = c2.matched_book AND b2.pruned_at IS NULL
+           JOIN lib_series s2 ON s2.id = b2.series_id AND ${browsable('s2', ctx, p)}
+           LEFT JOIN series_overrides o2 ON o2.series_id = s2.id
+          WHERE c2.collection_id = h.collection_id AND c2.position > h.position
+          ORDER BY c2.position LIMIT 1) n ON true
+      ORDER BY h.name, h.collection_id`, p.values as any[]);
+  return rows.map((r) => ({
+    listId: r.list_id, listName: r.list_name, position: r.position, total: r.total,
+    next: r.next_book && r.next_series && r.next_pos != null ? {
+      position: r.next_pos, bookId: r.next_book, seriesId: r.next_series, seriesTitle: r.next_title ?? '',
+      number: r.next_number ?? '', bookTitle: r.next_name, read: !!r.next_read,
+    } : null,
+    skipped: r.next_pos != null ? r.next_pos - r.position - 1 : r.total - r.position - 1,
+  }));
+}

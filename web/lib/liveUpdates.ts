@@ -91,7 +91,7 @@ export function keysFor(c: Change): QueryKey[] {
       return [['home'], ['hero'], ['keep-reading-hidden']];
     case 'collections':
       return [
-        ['collections'], ['lists-all'], ['collection'], ['home'],
+        ['collections'], ['lists-all'], ['collection'], ['home'], ['reading-order-next'],
         ...(c.seriesId ? [['series', c.seriesId] as QueryKey] : []),
       ];
     case 'sources':

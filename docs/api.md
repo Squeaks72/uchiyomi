@@ -1365,6 +1365,12 @@ answer is kept (`series_other_titles`) and asked again after a month, or after a
 AniList only then, and AniList being busy or down answers with what is kept. A series this account may not open is a
 `404`.
 
+**Next in reading order.** `GET /api/books/:id/reading-orders` answers `{content: [{listId, listName, position, total,
+next, skipped}]}`: every reading order (a list's chapter order, your own or a shared list) that holds this chapter, with
+`next` the first later entry you may open (`{position, bookId, seriesId, seriesTitle, number, bookTitle, read}`, or `null`
+at the end) and `skipped` the entries passed over because the library does not hold them. Empty for a chapter in no
+order or one you may not open. The reader offers it at the chapter's end.
+
 **A series page's first screen.** `GET /api/series/:id/first-screen?parts=series,books,…` asks the routes the series page
 opens with (the series, the first 1000 chapters, listing, versions, volumes, follow state, kept copies, groups or
 scanlators, version blocks, comic run, starred chapters, talk counts, other titles, source names, translation offer) in
@@ -1852,6 +1858,7 @@ POST   /api/collections/:id/order/match
 POST   /api/collections/:id/order/remove
 GET    /api/series/:id/other-titles
 GET    /api/series/:id/first-screen
+GET    /api/books/:id/reading-orders
 GET    /api/tokens                POST   /api/tokens
 GET    /api/bookmarks             PUT    /api/bookmarks/:bookId/:page
 DELETE /api/bookmarks/:bookId/:page

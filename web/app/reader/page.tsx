@@ -63,6 +63,8 @@ import { useContextMenu, type MenuItem } from '@/components/ContextMenu';
 import { ReaderShortcuts, useHasKeyboard } from '@/components/ReaderShortcuts';
 import { ReaderAutoBar } from '@/components/ReaderAutoBar';
 import { useHoldScroll, useReaderAuto } from '@/lib/useReaderAuto';
+import { useReadingOrderNext } from '@/lib/useReadingOrderNext';
+import { ReadingOrderNext } from '@/components/ReadingOrderNext';
 import { capLabel } from '@/components/ReaderKeys';
 
 interface PageDim { number: number; width: number | null; height: number | null; junk?: boolean; missing?: boolean; removed?: boolean; restorable?: boolean; contentVersion?: string; join?: 'rtl' | 'ltr'; mark?: SpreadMark; panels?: { boxes: number[][]; textH: number | null } }
@@ -1860,6 +1862,8 @@ function ReaderInner() {
     prefs, setPref, scrollRef, performRef, slideNow: () => slideNow(), current, pagedRtl,
     autoPlaying, setAutoPlaying, autoTemp, setAutoTemp, autoTick, setAutoTick,
   });
+  // Fork: "Next in reading order" at a chapter's end (lib/useReadingOrderNext.ts), drawn beside the chapter-end star below.
+  const orderNext = useReadingOrderNext({ bookId: activeChapter?.id, atEnd: atChapterEnd, readerNextId: nextId });
 
   // ---- keyboard (desktop) ----
   // The keys in force: this mode's defaults with this device's own bindings (lib/readerKeys.ts reproduces v0.60's).
@@ -2999,6 +3003,8 @@ function ReaderInner() {
           {chapterStarred ? tr('Starred chapter') : tr('Star this chapter')}
         </button>
       )}
+
+      <ReadingOrderNext steps={orderNext} chrome={chrome} raised={hiddenHere > 0} onGo={(cid) => goChapter(cid)} />
 
       {hiddenHere > 0 && (
           <button

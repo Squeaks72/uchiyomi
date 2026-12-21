@@ -3094,6 +3094,29 @@ paths:
           description: Not authenticated
         "404":
           description: Not found, or not visible to this account
+  /api/books/{id}/reading-orders:
+    get:
+      tags:
+        - personal
+      summary: The reading orders a chapter is in, each with the next entry this account may open.
+      operationId: getApiBooksIdReadingOrders
+      description: >-
+        `{content: [{listId, listName, position, total, next, skipped}]}` for every list order (own or shared) holding
+        the chapter. `next` is the first later entry this account may open, or null; `skipped` counts the entries passed
+        over because the library does not hold them. Empty when the chapter is in no order or not visible to this account.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Not authenticated
   /api/series/{id}/first-screen:
     get:
       tags:
