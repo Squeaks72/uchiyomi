@@ -17,7 +17,8 @@ import { byExpected, radarText } from '@/lib/radar';
 import { Img } from './ui';
 import { useToast } from './Toast';
 import { CheckForNew } from './CheckForNew';
-import { IcBell, IcCheck } from './icons';
+import { IcBell, IcCheck, IcX } from './icons';
+import { useLayer } from '@/lib/layers';
 
 interface UpdateItem { series: Series; newCount: number; latestAt?: string | null }
 
@@ -56,6 +57,11 @@ export function UpdatesHost() {
   const reduce = useReducedMotion();
   const path = usePathname();
   const rtl = typeof document !== 'undefined' && document.dir === 'rtl';
+  // Review #8 (2026-12-21): on a phone the bubble was anchored to the bell's end edge at its full width, so it ran off the
+  // left of the screen ("ates", "cted this week"). Under the `sm` breakpoint it is a full-width sheet from the bottom instead.
+  const narrow = useNarrow();
+  // The phone's sheet covers the screen (a scrim under it): a dialog on the stack, so notices stay clear of its keys.
+  useLayer('dialog', narrow && open);
 
   useEffect(() => {
     const on = (e: Event) => {
@@ -91,13 +97,32 @@ export function UpdatesHost() {
     return () => { window.removeEventListener('keydown', key); window.removeEventListener('pointerdown', down, true); };
   }, [open]);
 
+  if (narrow) return (
+    <AnimatePresence>
+      {open && (
+        <>
+          <motion.div key="scrim" aria-hidden initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+            className="fixed inset-0 z-[59] bg-black/50" />
+          <motion.div key="sheet" ref={panel} role="dialog" aria-label={tr('Updates')} data-updates-panel data-updates-sheet
+            initial={reduce ? { opacity: 0 } : { y: '100%' }} animate={reduce ? { opacity: 1 } : { y: 0 }} exit={reduce ? { opacity: 0 } : { y: '100%' }}
+            transition={{ type: 'spring', stiffness: 420, damping: 40 }}
+            style={{ maxHeight: '85dvh', paddingBottom: 'env(safe-area-inset-bottom)' }}
+            className="fixed inset-x-0 bottom-0 z-[60] flex flex-col overflow-hidden rounded-t-2xl border-t border-ink-700 bg-ink-900 shadow-2xl">
+            <div aria-hidden className="mx-auto mt-2 h-1 w-10 shrink-0 rounded-full bg-ink-600" />
+            <UpdatesPanel onClose={() => setOpen(false)} />
+          </motion.div>
+        </>
+      )}
+    </AnimatePresence>
+  );
+
   return (
     <AnimatePresence>
       {open && anchor && (
         <motion.div ref={panel} role="dialog" aria-label={tr('Updates')} data-updates-panel
           initial={reduce ? { opacity: 0 } : { opacity: 0, scale: 0.6 }} animate={{ opacity: 1, scale: 1 }} exit={reduce ? { opacity: 0 } : { opacity: 0, scale: 0.6 }}
           transition={{ type: 'spring', stiffness: 520, damping: 38, mass: 0.7 }}
-          style={{ top: anchor.top, insetInlineEnd: Math.max(8, anchor.end), transformOrigin: rtl ? 'top left' : 'top right', maxHeight: `calc(100dvh - ${anchor.top + 12}px)` }}
+          style={{ top: anchor.top, insetInlineEnd: Math.max(8, Math.min(anchor.end, window.innerWidth - Math.min(416, window.innerWidth - 16) - 8)), transformOrigin: rtl ? 'top left' : 'top right', maxHeight: `calc(100dvh - ${anchor.top + 12}px)` }}
           className="fixed z-[60] flex w-[min(26rem,calc(100vw-1rem))] flex-col overflow-hidden rounded-2xl border border-ink-700 bg-ink-900/95 shadow-2xl backdrop-blur-xl">
           <UpdatesPanel />
         </motion.div>
@@ -106,7 +131,21 @@ export function UpdatesHost() {
   );
 }
 
-function UpdatesPanel() {
+/** Narrower than Tailwind's `sm` (640px): a phone held upright. */
+function useNarrow(): boolean {
+  const [narrow, setNarrow] = useState(false);
+  useEffect(() => {
+    const mq = window.matchMedia?.('(max-width: 639px)');
+    if (!mq) return;
+    const read = () => setNarrow(mq.matches);
+    read();
+    mq.addEventListener?.('change', read);
+    return () => mq.removeEventListener?.('change', read);
+  }, []);
+  return narrow;
+}
+
+function UpdatesPanel({ onClose }: { onClose?: () => void }) {
   const qc = useQueryClient();
   const toast = useToast();
   const { data, isLoading, refetch } = useQuery({ queryKey: ['updates'], queryFn: () => api<{ content: UpdateItem[] }>('/api/updates') });
@@ -127,6 +166,7 @@ function UpdatesPanel() {
         <div className="ms-auto flex items-center gap-2">
           <CheckForNew />
           {items.length > 0 && <button type="button" onClick={() => void clear()} data-updates-clear title={tr('Empty this list. The chapters stay unread.')} className="btn-key"><IcCheck width={14} height={14} />{tr('Clear')}</button>}
+          {onClose && <button type="button" onClick={onClose} aria-label={tr('Close')} className="btn-key !px-2"><IcX width={14} height={14} /></button>}
         </div>
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain" data-lenis-prevent>
