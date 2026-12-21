@@ -12,7 +12,7 @@
 //          only such sites carry go unseen, and explicit ones do not slip through. Discover's multi-source cards also count a title
 //          carried by any ordinary source as safe (lib/searchAll.ts cardRating).
 import { q } from './db';
-import { EXPLICIT_TITLE_WORDS } from './ageRating';
+import { EXPLICIT_TITLE_WORDS, taggedContentRating } from './ageRating';
 import { ratingOf, type AdultLists, type Judged } from './searchAll';
 import { nameKey } from './onlineMatch';
 import { adultFilter, browsable, Params, sourceRatedAdult, SYSTEM_CTX, type ViewCtx } from './visibility';
@@ -31,6 +31,25 @@ export function adultGenreName(name: string, lists: Pick<AdultLists, 'genres'>):
 }
 /** Words in a title that mean 18+ (shared with library filing, lib/libraryKind.ts). */
 const EXPLICIT_WORDS = EXPLICIT_TITLE_WORDS;
+/**
+ * More words that hide a result, in its title or in one of its tags (2026-12-21, Tim: the 18+ rule is strict). Only for what is
+ * shown with Show 18+ off and what the unattended paths may take -- NOT library filing, where Tim keeps Ecchi out of 18+, so
+ * they are not in EXPLICIT_TITLE_WORDS. Whole words: "Another" is not NTR. Reintroduce by dropping it: "Omega Scans' Milf
+ * title and ToonTop's Uncensored one stay hidden" in adultResults.test.ts sees them shown.
+ */
+const JUDGE_WORDS = /\b(?:milf|ntr|netorare|ecchi)\b/i;
+const explicitText = (t: string) => EXPLICIT_WORDS.test(t) || JUDGE_WORDS.test(t);
+/**
+ * Tags that say what form a title takes, not what is in it (2026-12-21): a details page listing only these is no evidence a
+ * title from a site that flags itself NSFW is safe. Omega Scans lists "Milf Hunting in Another World" under Manhwa alone.
+ */
+const FORMAT_TAGS = new Set([
+  'manga', 'manhwa', 'manhua', 'webtoon', 'webtoons', 'comic', 'comics', 'full color', 'full colour', 'full colored', 'colored',
+  'long strip', 'long-strip', 'longstrip', 'web comic', 'webcomic', 'one shot', 'oneshot', 'one-shot', 'novel', 'light novel',
+  'korean', 'chinese', 'japanese', 'english', 'official colored', 'adaptation', 'safe', 'suggestive',
+]);
+/** Whether a genre list names at least one thing a title is ABOUT: the positive evidence a flagged source's title needs. */
+export const hasContentGenre = (genres: readonly string[]): boolean => genres.some((g) => g && !FORMAT_TAGS.has(g));
 
 type Item = { title?: string; genres?: string[]; contentRating?: string; genresChecked?: boolean };
 type Src = { id?: string; name?: string; isNsfw?: boolean } | null | undefined;
@@ -48,19 +67,24 @@ export function judgeResult(item: Item, src: Src, lists: AdultLists, opts: Judge
   // however safe its genres look" in adultResults.test.ts sees its results shown.
   if (src?.id && (lists.sources.includes(String(src.id).trim().toLowerCase()) || sourceRatedAdult(src))) return 'adult';
   const genres = (Array.isArray(item.genres) ? item.genres : []).filter((g): g is string => typeof g === 'string').map((g) => g.trim().toLowerCase());
-  if (genres.some((g) => EXPLICIT_GENRES.has(g))) return 'adult';
-  if (item.title && EXPLICIT_WORDS.test(item.title)) return 'adult';
+  if (genres.some((g) => EXPLICIT_GENRES.has(g) || explicitText(g))) return 'adult';
+  if (item.title && explicitText(item.title)) return 'adult';
   const j = ratingOf(item as any, src, lists);
   // The title's own rating outranks its site's blanket flag (2026-12-14): `flagged` means nothing but the extension's NSFW
   // declaration spoke, and ratingOf has already ruled out the admin's 18+ sources and genres. MangaDex rates every title,
   // and the MangaDex extension flags itself NSFW, so without this its safe titles were hidden with Show 18+ off.
-  if (j === 'flagged' && (item.contentRating === 'safe' || item.contentRating === 'suggestive')) return 'safe';
+  // A Safe or Suggestive tag among its genres is the same rating, as MangaDex-like extensions give it (taggedContentRating).
+  const rated = item.contentRating ?? taggedContentRating(item.genres);
+  if (j === 'flagged' && (rated === 'safe' || rated === 'suggestive')) return 'safe';
   // The title's own full genre list, read from its details (withCheckedGenres), outranks the site's flag too (2026-12-21): a
   // listing with no genres says nothing, but details that name no adult genre -- by the built-in list above and the admin's
   // (ratingOf) -- are the evidence the flag lacked. MangaDot and Atsumaru flag themselves NSFW and list no genres in a search,
   // so with Show 18+ off a search on either showed nothing at all. Reintroduce by dropping this: "a checked title with no
   // adult genre shows from a flagged source" in adultResults.test.ts finds it hidden.
-  if (j === 'flagged' && item.genresChecked && genres.length) return 'safe';
+  // Positive evidence only (2026-12-21, Tim): at least one genre that is about the content. Details naming only the form
+  // (Manga, Manhwa, Webtoon, Full Color, Long Strip) leave it unknown, so hidden, and counted as hidden. Reintroduce `genres.length`
+  // here: "a flagged title whose only genre is Manhwa stays hidden" in adultResults.test.ts finds it shown.
+  if (j === 'flagged' && item.genresChecked && hasContentGenre(genres)) return 'safe';
   // The source's own content-rating filter set to Safe outranks its flag as well (2026-12-21, Tim): browsing MangaDot with Content
   // Rating = Safe, or MangaDex with Safe alone, the site has already left its adult titles out, so a dozen detail lookups a page
   // were all that let any of it through. Everything above still holds: the admin's Adult only sources, an adult genre the title

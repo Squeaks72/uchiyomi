@@ -155,3 +155,28 @@ test('a Safe-only browse of a flagged source shows its unknown results', async (
   assert.deepEqual(await tameResults(items, src, { fetch: 12 }), []);
   assert.equal(asked, 1);
 });
+
+// 2026-12-21, Tim: the 18+ rule is strict. A flagged source's title is safe only with positive evidence, and explicit words in a
+// title or a tag hide it whatever the source. Both leaks found on timnode while hunting for "Another".
+test('Omega Scans\' Milf title and ToonTop\'s Uncensored one stay hidden', () => {
+  const admin = { genres: ['hentai', 'adult', 'smut', 'ecchi'], sources: [] };
+  assert.equal(judgeResult({ title: 'Milf Hunting in Another World', genres: ['Manhwa'], genresChecked: true }, flagged, admin), 'adult');
+  assert.equal(judgeResult({ title: 'Another World, Another Hole', genres: ['Drama', 'Isekai', 'Monster Girls', 'Uncensored'], genresChecked: true }, flagged, admin), 'adult');
+  assert.equal(judgeResult({ title: 'Some Title', genres: ['Romance', 'NTR'], genresChecked: true }, flagged, admin), 'adult', 'a tag word');
+  assert.equal(judgeResult({ title: 'Ecchi Days', genres: ['Comedy'] }, plain, admin), 'adult', 'a title word, any source');
+  // Whole words: these stay safe.
+  for (const t of ['Another', 'Anthem of the Entry', 'Similfy', 'Sentry Point']) {
+    assert.equal(judgeResult({ title: t, genres: ['Horror'], genresChecked: true }, flagged, admin), 'safe', t);
+  }
+});
+
+test('a flagged title whose only genre is Manhwa stays hidden; one content genre, a rating or the Safe filter shows it', () => {
+  const admin = { genres: ['hentai'], sources: [] };
+  for (const g of [['Manhwa'], ['Manga', 'Full Color'], ['Webtoon', 'Long Strip'], ['Manhua'], []]) {
+    assert.equal(judgeResult({ title: 'Plain Name', genres: g, genresChecked: true }, flagged, admin), 'flagged', JSON.stringify(g));
+  }
+  assert.equal(judgeResult({ title: 'Plain Name', genres: ['Manhwa', 'Action'], genresChecked: true }, flagged, admin), 'safe');
+  assert.equal(judgeResult({ title: 'Plain Name', genres: ['Manhwa', 'Safe'] }, flagged, admin), 'safe', 'a rating tag');
+  assert.equal(judgeResult({ title: 'Plain Name', contentRating: 'suggestive' }, flagged, admin), 'safe', 'a MangaDex rating');
+  assert.equal(judgeResult({ title: 'Plain Name', genres: ['Manhwa'] }, flagged, admin, { safeFilter: true }), 'safe', 'the source\'s Safe filter');
+});

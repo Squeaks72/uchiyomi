@@ -68,7 +68,7 @@ test('the 18+ filter hides named genres and sources, and nothing else', { skip }
     ...fakeSource(GENRE_SRC, 'Zzz Genre Source'),
     async search(term: string) {
       return [
-        { sourceId: `${GENRE_SRC}-1`, source: GENRE_SRC, title: `${term} tagged`, genres: ['Action', 'zzzaf ECCHI  '] },
+        { sourceId: `${GENRE_SRC}-1`, source: GENRE_SRC, title: `${term} tagged`, genres: ['Action', 'zzzaf SPICY  '] },
         { sourceId: `${GENRE_SRC}-2`, source: GENRE_SRC, title: `${term} clean`, genres: ['Action'] },
       ];
     },
@@ -92,9 +92,9 @@ test('the 18+ filter hides named genres and sources, and nothing else', { skip }
   // list under test must therefore leave every one of them listed. Mixed case and a stray space on
   // purpose: the filter folds case and trims in SQL, on both sides, and must still match what the scanner wrote.
   const genresOf: Record<string, string[]> = {
-    [TAGGED]: ['Action', 'ZzzAF Ecchi '],
-    [EXEMPT]: ['ZzzAF Ecchi'],
-    [RETAGGED]: ['ZzzAF Ecchi'],
+    [TAGGED]: ['Action', 'ZzzAF Spicy '],
+    [EXEMPT]: ['ZzzAF Spicy'],
+    [RETAGGED]: ['ZzzAF Spicy'],
     [QUOTED]: ["ZzzAF Boys' Love"],
     [PLAIN]: ['Action'],
   };
@@ -169,8 +169,8 @@ test('the 18+ filter hides named genres and sources, and nothing else', { skip }
     });
 
     await t.test('a named genre does NOT take a library series off the listing', async () => {
-      const row = await patch({ adultGenres: ['  ZZZAF Ecchi', "zzzaf boys' love"] });
-      assert.deepEqual(row.adult_genres, ['ZZZAF Ecchi', "zzzaf boys' love"], 'stored as typed, trimmed; case is folded where it is matched');
+      const row = await patch({ adultGenres: ['  ZZZAF Spicy', "zzzaf boys' love"] });
+      assert.deepEqual(row.adult_genres, ['ZZZAF Spicy', "zzzaf boys' love"], 'stored as typed, trimmed; case is folded where it is matched');
       // A series in the library is judged by its library alone. Reintroduce the genre clause in browsable():
       // TAGGED, EXEMPT and QUOTED vanish from the library while Show 18+ is off (Dandadan, 2026-10-22).
       assert.deepEqual(await listed(), [...SERIES].sort(), 'a genre hid a series that is filed in an unrated library');
@@ -239,8 +239,8 @@ test('the 18+ filter hides named genres and sources, and nothing else', { skip }
       // Straight into the column, as a restored backup or a hand edit would put it. browsable() cannot
       // bind, so this is the value that would reach SQL if the sanitiser were skipped anywhere.
       const hostile = [
-        "zzzaf ecchi') OR true OR lower('x", "')) OR 1=1 --", "zzzaf ecchi'; DROP TABLE lib_series; --",
-        '$1', 'e\\\' OR true --', 'zzzaf ecchi',
+        "zzzaf spicy') OR true OR lower('x", "')) OR 1=1 --", "zzzaf spicy'; DROP TABLE lib_series; --",
+        '$1', 'e\\\' OR true --', 'zzzaf spicy',
       ];
       await q('UPDATE server_settings SET adult_genres = $1::jsonb WHERE id = 1', [JSON.stringify(hostile)]);
       invalidateAdultFilter();
@@ -268,10 +268,11 @@ test('the 18+ filter hides named genres and sources, and nothing else', { skip }
     });
 
     await t.test('a genre is matched as the library matches it, in Discover search too (v0.55.4)', async () => {
+      // The genre is a made-up word: a real one such as Ecchi is now hidden by its name alone (lib/adultResults.ts JUDGE_WORDS).
       // Discover's 18+ filter reads the same list (lib/searchAll.ts ratingOf), folded the way browsable() folds it:
       // trimmed and case-blind on both sides. Reintroduce by matching genres as written: the tagged title stays under
       // Hide 18+ and is missing from 18+ only.
-      await patch({ adultGenres: ['  ZZZAF Ecchi'], adultSources: [] });
+      await patch({ adultGenres: ['  ZZZAF Spicy'], adultSources: [] });
       const search = async (qs: string) => {
         const r = await app.inject({ method: 'GET', url: `/api/sources/search-all?q=Zzzafgenre&wait=3000${qs}`, headers });
         assert.equal(r.statusCode, 200, r.body);
@@ -288,7 +289,7 @@ test('the 18+ filter hides named genres and sources, and nothing else', { skip }
 
     await t.test("with the server's 18+ hiding off (#406), nothing is hidden, and an age limit still holds", async () => {
       // Reintroduce by reading the query alone in hideAdult: the named source and the genre's series stay hidden.
-      await patch({ adultGenres: ['ZzzAF Ecchi'], adultSources: [NAMED_SRC], adultHiding: false });
+      await patch({ adultGenres: ['ZzzAF Spicy'], adultSources: [NAMED_SRC], adultHiding: false });
       const settings = await app.inject({ method: 'GET', url: '/api/admin/settings', headers });
       assert.equal(settings.json().adult_hiding, false, 'the switch is stored and read back');
       assert.deepEqual(await listed(), [...SERIES].sort(), 'a series with a genre on the list is listed without adult=1');
