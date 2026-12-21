@@ -44,6 +44,23 @@ TEST_DATABASE_URL=postgres://test:test@127.0.0.1:5432/uchiyomi_test npm test
 
 CI runs both suites (with a throwaway Postgres) on every pull request.
 
+For the whole bff suite with a database, use `node test/run-shards.mjs` (what CI runs) rather than `npm test`: it
+runs several files at once, each in its own process on a fresh database of its own (`<name>_w1`, `_w2`, ...
+created and dropped beside the one you name), so no file sees what another left behind. `TEST_SHARDS` sets how many
+run at once (default 3); extra arguments narrow it to the files whose names contain them. From any machine with
+Docker, the way the images run it (Node 24 on Alpine, so no bash):
+
+```bash
+docker run -d --name uchiyomi-testpg -p 127.0.0.1:55432:5432 --tmpfs /var/lib/postgresql/data \
+  -e POSTGRES_USER=test -e POSTGRES_PASSWORD=test -e POSTGRES_DB=uchiyomi_test \
+  postgres:16-alpine -c max_connections=300 -c fsync=off
+docker run --rm --network host -v "$PWD":/src node:24-alpine sh -c 'cd /src/bff && npm ci &&
+  TZ=UTC TEST_DATABASE_URL=postgres://test:test@127.0.0.1:55432/uchiyomi_test TEST_SHARDS=6 node test/run-shards.mjs'
+docker rm -f uchiyomi-testpg
+```
+
+Each worker holds up to ten connections, so keep `TEST_SHARDS` well under `max_connections / 10`.
+
 The development stack keeps its pinned Supabase PostgreSQL 15 image so existing `yomi_pgdata` volumes keep
 working. Fresh volumes initialize with the image's `supabase_admin` role, then `deploy/dev-db/zz-uchiyomi.sh`
 creates the separate `yomi` login/database. The hook never runs for an existing cluster. To check both fresh

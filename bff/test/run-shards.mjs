@@ -11,6 +11,10 @@
 //   TEST_SHARDS=3 (default) sets how many files run at once. Extra arguments narrow the files: a substring each.
 //   TEST_TIMEOUT_MS (5 min) fails one test that runs longer; TEST_FILE_TIMEOUT_MS (10 min) stops a whole file.
 //
+// Time (2026-12-21): a database file used to take ~30 s longer than its tests, because the pool's idle connections kept
+// the process alive until their 30 s idle timeout -- most of a one-at-a-time run's hours. lib/db.ts now sets
+// allowExitOnIdle, so a file ends when its work does. CONTRIBUTING.md has a Docker recipe for a local run.
+//
 // The output of a file is printed in one piece when it ends, so parallel files never interleave. The exit code is 1
 // when any file failed (or could not run), and the summary at the end names them.
 import { spawn } from 'node:child_process';

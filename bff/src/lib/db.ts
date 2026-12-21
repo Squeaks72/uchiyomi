@@ -9,6 +9,10 @@ export const pool = new Pool({
   max: 10,
   idleTimeoutMillis: 30_000,
   connectionTimeoutMillis: 10_000,
+  // Idle connections do not keep the process alive by themselves. The server is held open by its listener anyway; a
+  // script or a test file that has finished ends now, instead of waiting out the 30 s idle timeout above -- which was
+  // most of the bff suite's run time (309 database test files, ~30 s each of doing nothing).
+  allowExitOnIdle: true,
 });
 
 /**
