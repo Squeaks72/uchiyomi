@@ -105,7 +105,9 @@ test('each copy carries its own source’s title for the chapter', () => {
 
 test('a version opens in a new tab on a middle click, and the thumbnail URL follows the copy (2026-11-18)', () => {
   const src = readFileSync(join(__dirname, '..', 'app/series/page.tsx'), 'utf8');
-  assert.match(src, /onAuxClick=\{\(e\) => \{ if \(e\.button === 1 && !fetching\) \{ e\.preventDefault\(\); onReadNewTab\(c\); \} \}\}/);
+  // The copy rows are in components/ChapterRowParts.tsx (audit batch 3, 2026-12-21).
+  const parts = readFileSync(join(__dirname, '..', 'components/ChapterRowParts.tsx'), 'utf8');
+  assert.match(parts, /onAuxClick=\{\(e\) => \{ if \(e\.button === 1 && !fetching\) \{ e\.preventDefault\(\); onReadNewTab\(c\); \} \}\}/);
   assert.match(src, /img\.bookThumb\(book\.id, thumbKey\)/);
   assert.match(src, /thumbKey=\{`\$\{b\.sourceId \?\? ''\}~\$\{all\.find\(\(c\) => c\.reading\)\?\.sourceId \?\? ''\}`\}/);
   assert.doesNotMatch(src, /data-endorse-main/, 'the Endorse main source key is gone');

@@ -66,7 +66,9 @@ test('the sheet draws held rows with the accordion’s tags and words, never the
   assert.doesNotMatch(held, /server's pick|'on server'/);
   const page = readFileSync(join(__dirname, '..', 'app/series/page.tsx'), 'utf8');
   assert.match(page, /held=\{chapterSheet\.book \? sheetCopies\(copiesFor\(chapterSheet\.book\), versionsOf\.get\(chapterSheet\.number\)/);
-  const row = page.slice(page.indexOf('function CopyRow('), page.indexOf('function SelectBubble'));
+  // The copy rows are the fork's, in components/ChapterRowParts.tsx (audit batch 3, 2026-12-21).
+  const parts = readFileSync(join(__dirname, '..', 'components/ChapterRowParts.tsx'), 'utf8');
+  const row = parts.slice(parts.indexOf('function CopyRow('));
   assert.match(row, /<CopyTags copy=\{c\} \/>/);
   assert.match(row, /copyName\(c, tr\('This server'\)\)/);
   assert.match(row, /copyPages\(c\.pages\)/);
