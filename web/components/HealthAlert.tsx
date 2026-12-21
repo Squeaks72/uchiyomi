@@ -9,7 +9,7 @@ import { t as tr } from '@/lib/i18n';
 import { alertTone, bannerWanted, headlineText, isCritical, prunedSeen, readSeen, readStaleSeen, seenValue, staleWanted, writeSeen, writeStaleSeen, type HealthSummary } from '@/lib/healthAlert';
 import { relativeTime } from '@/lib/format';
 import { staleText } from '@/lib/healthTriage';
-import { IcAlert } from './icons';
+import { IcAlert, IcX } from './icons';
 
 // lib/healthAlert.ts says what this is for and why it never runs the checks itself (#101).
 
@@ -49,6 +49,18 @@ export function HealthBanner() {
   const [staleSeen, setStaleSeen] = useState<string | null | undefined>(undefined);
   const [checking, setChecking] = useState(false);
   useEffect(() => { setSeen(readSeen()); setStaleSeen(readStaleSeen()); }, []);
+  // Review #13 (2026-12-21): on a phone the banner took about a sixth of EVERY page (three wrapped lines and a key on a fourth),
+  // over the series page's cover and the reader's way in. On a phone it now shows on Home only, as one line; the red dot on
+  // More / Profile still says Health has something wherever you are. Desktop is as it was.
+  const [phone, setPhone] = useState(false);
+  useEffect(() => {
+    const mq = window.matchMedia?.('(max-width: 639px)');
+    if (!mq) return;
+    const read = () => setPhone(mq.matches);
+    read();
+    mq.addEventListener?.('change', read);
+    return () => mq.removeEventListener?.('change', read);
+  }, []);
   const wanted = seen !== undefined && !!data && bannerWanted(data, seen, path);
   // 2026-12-02: the report itself is old (the summary job stopped) -- said whether or not anything was found.
   const stale = staleSeen !== undefined && !!data && staleWanted(data, staleSeen ?? null, path);
@@ -59,6 +71,7 @@ export function HealthBanner() {
     if (next) { writeSeen(next); setSeen(next); }
   }, [data, seen, wanted]);
   if ((!wanted && !stale) || !data) return null;
+  if (phone && path !== '/') return null;
   const tone = wanted ? alertTone(data)! : 'warn';
   const dismiss = () => {
     if (wanted) { const v = seenValue(data); writeSeen(v); setSeen(v); }
@@ -71,6 +84,19 @@ export function HealthBanner() {
     await Promise.all([qc.invalidateQueries({ queryKey: ['health-summary'] }), qc.invalidateQueries({ queryKey: ['admin-health'] })]);
   };
   const keyClass = 'inline-flex min-h-6 items-center pointer-coarse:min-h-10 pointer-coarse:px-1.5';
+  if (phone) return (
+    <div role="status" data-health-banner data-health-banner-phone data-health-stale={stale ? '' : undefined}
+      className={`safe-top relative z-[1] flex items-center gap-2 px-3 text-xs ${tone === 'problem' ? 'bg-red-500/10 text-red-200' : 'bg-amber-400/10 text-amber-100'}`}>
+      <IcAlert width={14} height={14} className="shrink-0" />
+      <span dir="auto" className="min-w-0 flex-1 truncate">
+        {wanted ? (headlineText(data) ?? countLine(data.count)) : staleText(data.at)}
+      </span>
+      {stale && !wanted
+        ? <button type="button" onClick={() => void recheck()} disabled={checking} data-health-banner-recheck className={`${keyClass} shrink-0 font-semibold`}>{checking ? tr('Checking…') : tr('Re-check')}</button>
+        : <Link href={HEALTH_HREF} onClick={dismiss} className={`${keyClass} shrink-0 font-semibold`}>{tr('Look')}</Link>}
+      <button type="button" onClick={dismiss} aria-label={tr('Not now')} className={`${keyClass} shrink-0 text-fog-300`}><IcX width={14} height={14} /></button>
+    </div>
+  );
   return (
     <div role="status" data-health-banner data-health-stale={stale ? '' : undefined}
       // safe-top: on a phone the banner is the first thing on the page, under an installed app's status bar.
