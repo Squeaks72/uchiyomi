@@ -1522,7 +1522,10 @@ test('chapters refused only for room are waiting, not failing', { skip: DSN ? fa
   const S = 's_health_wait';
   const SRC = 'health-wait-src';
   await q('DELETE FROM lib_series WHERE id = $1', [S]);
-  await q('DELETE FROM chapter_failures WHERE series_id = $1', [S]);
+  // The card is judged as a whole (its status, "nothing else fails"), so it starts from no failures at all: in the
+  // one-database run (`npm test`) another file's leftover failing chapters made it amber and this test failed with
+  // health.ts right. The test database is a throwaway (run-shards gives every file a fresh one anyway).
+  await q('DELETE FROM chapter_failures');
   await q(`INSERT INTO lib_series (id, source, title, folder) VALUES ($1,'test','Wait Fixture',$1)`, [S]);
   await q(`INSERT INTO chapter_failures (series_id, number, source_id, status, reason, attempts, at, first_at)
            VALUES ($1, 1, $2, 'rate_limited', 'no images downloaded (blocked?) (page 1: 429)', 1, now(), now()),

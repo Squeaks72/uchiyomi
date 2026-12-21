@@ -6,14 +6,33 @@
 // mdGet): a 429 one language earns holds the others back until the moment MangaDex named; a pause too long to wait
 // is refused without a request, as our own timeout; starts are spaced across adapters, /at-home/server on a spacing
 // of its own; a 200 that says nothing is left pauses ahead of time; and the list import and the reading-direction
-// lookup come through the same door. Real time, kept short: the pauses here are one or two seconds.
-import test, { afterEach } from 'node:test';
+// lookup come through the same door.
+//
+// On a mocked clock (2026-12-21): these ran on real time, with upper bounds like "refused within 150 ms" and "the title
+// lookup did not wait 100 ms", and failed when the machine was busy (the full suite runs files side by side). Now
+// setTimeout and Date are node:test's mock timers, and `run` moves the clock one millisecond per turn of the event loop
+// while the work is pending: a sleep ends exactly when the clock reaches its moment, and a step that does not wait takes
+// the same few milliseconds however loaded the machine is.
+import test, { afterEach, beforeEach, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { makeMangadex, mangadexOriginalLanguages, _setMangadexPacing, _resetMangadexLimiter } from '../src/lib/sources/mangadex';
 import { titlesFromMangadexList } from '../src/lib/mangadexList';
 
 const realFetch = globalThis.fetch;
-afterEach(() => { globalThis.fetch = realFetch; _resetMangadexLimiter(); _setMangadexPacing(null); });
+beforeEach(() => { mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_798_000_000_000 }); });
+afterEach(() => { mock.timers.reset(); globalThis.fetch = realFetch; _resetMangadexLimiter(); _setMangadexPacing(null); });
+
+/** Settle `p`, moving the mocked clock 1 ms each time the event loop has nothing left to do before it. */
+async function run<T>(p: Promise<T>): Promise<T> {
+  let settled = false;
+  p.then(() => { settled = true; }, () => { settled = true; });
+  for (let i = 0; !settled; i++) {
+    if (i > 120_000) throw new Error('run: still pending after two minutes of mocked time');
+    await new Promise<void>((r) => setImmediate(r));
+    if (!settled) mock.timers.tick(1);
+  }
+  return p;
+}
 
 /** Answer every request with `answer(url)`, and write down when each one was SENT. */
 function serve(answer: (u: URL) => Response): Array<{ url: URL; at: number }> {
@@ -38,8 +57,8 @@ test("a 429 in one language holds every other language back until MangaDex's mom
   _setMangadexPacing({ apiGapMs: 0 });
   const until = soon();
   const log = serve((u) => (langOf(u) === 'es-la' ? tooMany({ 'x-ratelimit-retry-after': String(until) }) : ok()));
-  await assert.rejects(makeMangadex('es-419').search('x'), /mangadex 429/);
-  await makeMangadex('pt-BR').search('x');
+  await assert.rejects(run(makeMangadex('es-419').search('x')), /mangadex 429/);
+  await run(makeMangadex('pt-BR').search('x'));
   const pt = log.find((r) => langOf(r.url) === 'pt-br');
   assert.ok(pt, 'MangaDex (PT-BR) was never asked');
   assert.ok(pt!.at >= until * 1000, `PT-BR was asked before the pause ended (${until * 1000 - pt!.at} ms early)`);
@@ -50,10 +69,10 @@ test('a pause longer than the patience is refused at once, without a request, as
   // the thirty seconds, asks, and fails as a plain 429 -- "refused as our own timeout" fails.
   _setMangadexPacing({ apiGapMs: 0, maxWaitMs: 200 });
   const log = serve(() => tooMany({ 'retry-after': '30' }));
-  await assert.rejects(makeMangadex('fr').search('x'), /mangadex 429/);
+  await assert.rejects(run(makeMangadex('fr').search('x')), /mangadex 429/);
   const sent = log.length;
   const t0 = Date.now();
-  const err = await makeMangadex('de').popular!(1).then(() => null, (e: unknown) => e as { selfTimeout?: boolean; message?: string });
+  const err = await run(makeMangadex('de').popular!(1)).then(() => null, (e: unknown) => e as { selfTimeout?: boolean; message?: string });
   assert.ok(err?.selfTimeout, 'refused as our own timeout, so Discover records "slow", not a cooldown, for German');
   assert.match(String(err?.message), /rate limit/, 'the downloader reads it as rate_limited');
   assert.equal(log.length, sent, 'a request was sent during the pause');
@@ -64,7 +83,7 @@ test('starts are spaced across adapters: three languages asking at once are a ga
   // Reintroduce by not reserving the slot before the wait (`nextAt` set after the sleep): all three go together.
   _setMangadexPacing({ apiGapMs: 120 });
   const log = serve(() => ok());
-  await Promise.all(['es-419', 'pt-BR', 'fr'].map((c) => makeMangadex(c).search('x')));
+  await run(Promise.all(['es-419', 'pt-BR', 'fr'].map((c) => makeMangadex(c).search('x'))));
   const at = log.map((r) => r.at).sort((a, b) => a - b);
   assert.equal(at.length, 3);
   for (let i = 1; i < at.length; i++) assert.ok(at[i] - at[i - 1] >= 118, `two starts ${at[i] - at[i - 1]} ms apart`);
@@ -77,7 +96,7 @@ test('/at-home/server keeps a spacing of its own, and API requests do not queue 
     ? ok({ baseUrl: 'https://uploads.example', chapter: { hash: 'h', data: ['1.png'] } })
     : ok({ data: null })));
   const a = makeMangadex('es-419');
-  await Promise.all([a.getPageUrls('c-1'), a.getPageUrls('c-2'), a.getSeries('m-1')]);
+  await run(Promise.all([a.getPageUrls('c-1'), a.getPageUrls('c-2'), a.getSeries('m-1')]));
   const home = log.filter((r) => r.url.pathname.startsWith('/at-home')).map((r) => r.at).sort((x, y) => x - y);
   const api = log.find((r) => r.url.pathname.startsWith('/manga/'))!.at;
   assert.ok(home[1] - home[0] >= 148, `two /at-home lookups ${home[1] - home[0]} ms apart`);
@@ -94,8 +113,8 @@ test('a 200 that says nothing is left pauses ahead of time, instead of spending 
     first = false;
     return ok({ data: [] }, h);
   });
-  await makeMangadex('it').search('a');
-  await makeMangadex('ru').search('b');
+  await run(makeMangadex('it').search('a'));
+  await run(makeMangadex('ru').search('b'));
   assert.equal(log.length, 2);
   assert.ok(log[1].at >= until * 1000, `the next request went out ${until * 1000 - log[1].at} ms before the window reopened`);
 });
@@ -105,9 +124,9 @@ test('the list import and the reading-direction lookup wait for the same pause',
   // and "a request went out during the pause" fails.
   _setMangadexPacing({ apiGapMs: 0, maxWaitMs: 100 });
   const log = serve(() => tooMany({ 'retry-after': '60' }));
-  await assert.rejects(makeMangadex('ko').search('x'), /mangadex 429/);
+  await assert.rejects(run(makeMangadex('ko').search('x')), /mangadex 429/);
   const sent = log.length;
-  await assert.rejects(titlesFromMangadexList('https://mangadex.org/list/00000000-0000-4000-8000-000000000001/mine'), /slow down/);
-  await assert.rejects(mangadexOriginalLanguages(['00000000-0000-4000-8000-000000000002']), /rate limit/);
+  await assert.rejects(run(titlesFromMangadexList('https://mangadex.org/list/00000000-0000-4000-8000-000000000001/mine')), /slow down/);
+  await assert.rejects(run(mangadexOriginalLanguages(['00000000-0000-4000-8000-000000000002'])), /rate limit/);
   assert.equal(log.length, sent, 'a request went out during the pause');
 });

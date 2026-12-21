@@ -5,7 +5,7 @@
 // the person pastes; this server never sees a password), its lists are numbered per account, an entry is simply absent
 // until it is on a list, a series states only whether it has `completed`, a second write inside five seconds is refused
 // with a 412 -- and every call waits its turn at lib/mangaupdates.ts's one-a-second gate, which Discover shares.
-import test from 'node:test';
+import test, { mock } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -168,29 +168,50 @@ test('a write the service refuses with a 401 disables the connection (authFailed
 test('every call waits its turn at the one-a-second gate Discover shares (#244)', async () => {
   // A list import or a burst of pushes must not get this server's address throttled for everyone's Discover lookups.
   // Reintroduce by dropping the gate from muCall: the tracker's calls arrive together and the spacing check fails.
+  //
+  // On a mocked clock (2026-12-21): this used to read the real time each request reached the stand-in, which is the gate's
+  // moment PLUS that request's trip through the event loop; on a busy machine one call's trip ran 30+ ms longer than the
+  // next one's and "two calls came 47 ms apart" failed with the gate working. Now setTimeout and Date are node:test's
+  // mock timers, the moment is taken when fetch is called (muTurn hands the turn straight to fetch), and the clock moves
+  // 1 ms only when the event loop has nothing left to run -- so a turn starts exactly on its slot, however loaded the box.
   const { setMangaUpdatesGap, searchMangaUpdates } = await import('../src/lib/mangaupdates');
   const { ADAPTERS } = await mod();
   const at: number[] = [];
   reset((h) => {
-    at.push(Date.now());
     if (h.path === '/v1/lists') return { body: LISTS };
     if (h.path === '/v1/series/search') return { body: { results: [] } };
     if (h.path === '/v1/series/42') return { body: { completed: false } };
     if (h.path === '/v1/lists/series/42') return { status: 404 };
     return { body: {} };
   });
+  const realFetch = globalThis.fetch;
+  mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_798_000_000_000 });
+  globalThis.fetch = ((...args: Parameters<typeof fetch>) => { at.push(Date.now()); return realFetch(...args); }) as typeof fetch;
   setMangaUpdatesGap(80);
   try {
     // Two people's pushes and a Discover lookup, all at once.
-    await Promise.all([
+    const all = Promise.all([
       ADAPTERS.mangaupdates.seriesState('tok-gap-a', '42'),
       searchMangaUpdates('Walk Tale', () => false),
       ADAPTERS.mangaupdates.seriesState('tok-gap-b', '42'),
     ]);
-  } finally { setMangaUpdatesGap(0); }
+    let settled = false;
+    all.then(() => { settled = true; }, () => { settled = true; });
+    for (let i = 0; !settled; i++) {
+      if (i > 60_000) throw new Error('still pending after a minute of mocked time');
+      await new Promise<void>((r) => setImmediate(r));
+      if (!settled) mock.timers.tick(1);
+    }
+    await all;
+  } finally {
+    setMangaUpdatesGap(0);
+    globalThis.fetch = realFetch;
+    mock.timers.reset();
+  }
   assert.equal(at.length, 7, 'the calls were not all made');
+  assert.equal(hits.length, 7, 'the stand-in did not hear every call');
   const sorted = [...at].sort((a, b) => a - b);
-  for (let i = 1; i < sorted.length; i++) assert.ok(sorted[i] - sorted[i - 1] >= 60, `two calls came ${sorted[i] - sorted[i - 1]} ms apart`);
+  for (let i = 1; i < sorted.length; i++) assert.ok(sorted[i] - sorted[i - 1] >= 80, `two calls came ${sorted[i] - sorted[i - 1]} ms apart`);
 });
 
 test('a push writes from what seriesState read, and the list ids are asked once in a while', async () => {
