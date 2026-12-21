@@ -18,7 +18,8 @@ import type { SourceAdapter, SourceChapter, SourceSeries } from './sources/types
 import { bounded } from './autoFollow';
 import { budgetFor } from './sources/budget';
 import { altTitlesFor } from './altTitles';
-import { sourceAllowedFor, type ViewCtx } from './visibility';
+import { sourceAllowedFor, sourceRatedAdult, type ViewCtx } from './visibility';
+import { titleGateFor } from './sourceHunt';
 import { seriesOfMainSource, mainSourceCounts } from './findScope';
 import { healthAll } from './sourceHealth';
 import { languageFits, sourceLanguage } from './seriesLang';
@@ -80,7 +81,7 @@ export async function oneByOneQueue(sourceId: string, ctx: ViewCtx): Promise<{
     };
   });
   return {
-    source: { id: sourceId, name: src?.name ?? sourceId, lang: src?.lang ?? null, adult: !!src?.isNsfw },
+    source: { id: sourceId, name: src?.name ?? sourceId, lang: src?.lang ?? null, adult: sourceRatedAdult(src) },
     series,
     targets: await targetsFor(sourceId, ctx),
   };
@@ -113,9 +114,12 @@ async function targetsFor(sourceId: string, ctx: ViewCtx): Promise<OneByOneTarge
     [[sourceId, ...all.map((s) => s.id)], MIN_HAVE]).catch(() => [])).map((r) => [r.source_id, Number(r.n) ? Number(r.short) / Number(r.n) : 0]));
   const gallery = (shortShare.get(sourceId) ?? 0) >= 0.5;
   const galleryLike = (id: string) => gallery && (shortShare.get(id) ?? 0) >= 0.5;
-  const adult = !!from?.isNsfw;
+  // The kind is the admin's Adult only rating, not the extension's own NSFW flag (2026-12-21, Tim): MangaDex, Weeb Central
+  // and the other general sites that flag themselves are where a clean series is found, and their titles are judged one
+  // by one (oneByOneCandidates).
+  const adult = sourceRatedAdult(from);
   const ranked = all
-    .map((s) => ({ id: s.id, name: s.name, lang: s.lang ?? null, adult: !!s.isNsfw, uses: uses.get(s.id) ?? 0 }))
+    .map((s) => ({ id: s.id, name: s.name, lang: s.lang ?? null, adult: sourceRatedAdult(s), uses: uses.get(s.id) ?? 0 }))
     .sort((a, b) => Number(a.adult !== adult) - Number(b.adult !== adult)
       || Number(galleryLike(b.id)) - Number(galleryLike(a.id)) || b.uses - a.uses
       || a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true }));
@@ -192,7 +196,9 @@ export async function seriesFactsFor(seriesId: string): Promise<{
 export async function candidatesOnSource(
   src: SourceAdapter,
   ours: { title: string; altTitles: readonly string[]; author: string | null; numbers: readonly number[] },
-  o: { term?: string; lookup?: Lookup; left?: () => number } = {},
+  // Whether a looked-up title may be offered at all (lib/sourceHunt.ts sweepTitleGate, bound to this source): handed the
+  // result with its details' genres, so a title on a source that declares itself NSFW is judged by its own.
+  o: { term?: string; lookup?: Lookup; left?: () => number; titleOk?: (hit: SourceSeries) => Promise<boolean> } = {},
 ): Promise<{ answered: boolean; results: number; candidates: OneByOneCandidate[] }> {
   const lookup = o.lookup ?? directLookup;
   const left = o.left ?? (() => SEARCH_MS);
@@ -216,9 +222,14 @@ export async function candidatesOnSource(
   // Typed words show what the source said even when the titles differ; the series' own title shows only what matches.
   const pool = [...judged].sort((a, b) => rank(a.match) - rank(b.match)).filter((j) => o.term || j.match);
   const top = pool.slice(0, o.term ? LOOKUPS_TYPED : LOOKUPS);
-  const candidates = await Promise.all(top.map(async ({ r, match }): Promise<OneByOneCandidate> => {
+  const looked = await Promise.all(top.map(async ({ r, match }): Promise<OneByOneCandidate | null> => {
     const got = left() >= 1000 ? await lookup(src, r.sourceId).catch(() => null) : null;
     const series = got?.series ?? null;
+    if (o.titleOk) {
+      const genres = series?.genres?.length ? series.genres : r.genres;
+      const item = { ...r, ...(series ?? {}), sourceId: r.sourceId, genres, ...(series?.genres?.length ? { genresChecked: true } : {}) };
+      if (!(await o.titleOk(item as SourceSeries).catch(() => false))) return null;
+    }
     const nums = got ? [...new Set(got.chapters.map((c) => Number(c.number)).filter((n) => Number.isFinite(n)))] : null;
     const title = series?.title?.trim() || r.title;
     const author = (series?.author ?? r.author)?.trim() || undefined;
@@ -239,6 +250,7 @@ export async function candidatesOnSource(
       match: v.match, sure, ...(doubt ? { doubt } : {}),
     };
   }));
+  const candidates = looked.filter((c): c is OneByOneCandidate => !!c);
   return { answered: true, results: hits.length, candidates };
 }
 
@@ -254,7 +266,13 @@ export async function oneByOneCandidates(seriesId: string, sourceIds: readonly s
   if (!series) return null;
   const srcs = [...new Set(sourceIds)].map((id) => getSource(id))
     .filter((s): s is SourceAdapter => !!s && s.id !== series.sourceId && sourceAllowedFor(s, ctx.maxAgeRating));
-  const per = await Promise.all(srcs.map((src) => candidatesOnSource(src, series, { term: o.term?.trim() || undefined, lookup: o.lookup })
+  // A series that is not adult is offered a title on a source that declares itself NSFW only when the title's own genres
+  // or rating say it is safe (2026-12-21, Tim; lib/sourceHunt.ts sweepTitleGate), and nothing from an Adult only source.
+  // Reintroduce by dropping it: "one by one offers a clean series only the safe titles of a flagged source" in
+  // flaggedSweep.int.test.ts finds the adult one offered.
+  const titleOk = await titleGateFor(seriesId);
+  const per = await Promise.all(srcs.map((src) => candidatesOnSource(src, series, {
+    term: o.term?.trim() || undefined, lookup: o.lookup, titleOk: (hit) => titleOk(src.id, hit) })
     .catch(() => ({ answered: false, results: 0, candidates: [] as OneByOneCandidate[] }))));
   const order = new Map(srcs.map((s, i) => [s.id, i]));
   const candidates = per.flatMap((p) => p.candidates)

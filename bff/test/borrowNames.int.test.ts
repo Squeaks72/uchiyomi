@@ -88,6 +88,10 @@ before(async () => {
   registerAdapter(source('bn-hant', { lang: 'zh-Hant', names: (n) => `Chapter ${n}: 繁體 ${n}` }) as any);
   registerAdapter(source('bn-zh', { lang: 'zh', names: (n) => `Chapter ${n}: 简体 ${n}` }) as any);
   await q(`INSERT INTO libraries (id, name, path) VALUES ($1,'Borrow',$1) ON CONFLICT (id) DO NOTHING`, [LIB]);
+  // 2026-12-21: a source that only flags itself NSFW may be a clean series' donor now, its title judged (sourceHunt.ts
+  // sweepTitleGate); the boundary these tests pin is the admin's Adult only rating, which still bars bn-adult.
+  await q(`UPDATE server_settings SET adult_sources = '["bn-adult"]'::jsonb WHERE id = 1`);
+  { const v = await import('../src/lib/visibility'); v.invalidateAdultFilter(); await v.adultFilter(); }
 });
 
 beforeEach(async () => {
@@ -106,6 +110,7 @@ after(async () => {
   await q('DELETE FROM lib_series WHERE library_id = $1', [LIB]).catch(() => {});
   await q(`DELETE FROM source_health WHERE source_id LIKE 'bn-%'`).catch(() => {});
   await q('DELETE FROM libraries WHERE id = $1', [LIB]).catch(() => {});
+  await q(`UPDATE server_settings SET adult_sources = '[]'::jsonb WHERE id = 1`).catch(() => {});
 });
 
 test('off by default: nothing is searched and nothing is written', { skip }, async () => {

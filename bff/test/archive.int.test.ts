@@ -1563,41 +1563,50 @@ test('a series that rotates backs off only when every site does, and its estimat
 });
 
 test('never onto an adult source: not on a clean series, and not past the enqueuer\'s cap (v0.55.4)', { skip }, async () => {
-  // A rotated copy is held to what the chapter's alternates are (runChapter `allowed`): the sweep's adult rule and the
-  // enqueuer's cap. Reintroduce by dropping the sweep's rule (tickOnce sweepRule): the clean series' second chapter
-  // comes from the adult site.
-  const rand = () => 0.99;
-  const s = await rotating('rotclean', A, [NSFW], [1, 2, 3]);
-  assert.equal(await arch.enqueueArchive(s.id, adminId, adminCtx), 'queued');
-  assert.deepEqual(startedOn(await tick({ rand }), s.id), [`${A}:1`]);
-  await arch.archiveIdle();
-  now += MIN;
-  const t2 = await tick({ rand });
-  assert.deepEqual(startedOn(t2, s.id), [], 'a clean series rotated onto an adult source');
-  assert.equal(t2.waits[s.id]?.why, 'break');
-
-  // A capped member queued a series that followed only clean sites. Since then it follows an adult one and an admin has
-  // rated it 18+, so the sweep's rule allows the adult site: the enqueuer's cap is what keeps it out.
-  // Reintroduce by dropping capOk from the rotation's filter: the second chapter comes from the adult site.
-  await q(`DELETE FROM archive_pace WHERE source_id LIKE 'arch-%'`);
-  const memberId = (await q(`INSERT INTO users (username, display_name, password_hash, role, auth_kind, max_age_rating)
-                              VALUES ('arch-capped','arch-capped','x','user','password',16) RETURNING id`))[0].id;
-  const c = await series('rotcap', A, [1, 2, 3]);
-  assert.equal(await arch.enqueueArchive(c.id, memberId, await viewCtxFor(memberId, 'user')), 'queued');
-  listed.set(`rotcap-ref-${NSFW}`, [1, 2, 3]);
-  await q(`INSERT INTO series_sources (series_id, source_id, source_series_id) VALUES ($1, $2, $3)`, [c.id, NSFW, `rotcap-ref-${NSFW}`]);
-  assert.equal((await updateSeries(c.id, 0)).outcome, 'ok');
-  await q(`INSERT INTO series_overrides (series_id, age_rating) VALUES ($1, 18) ON CONFLICT (series_id) DO UPDATE SET age_rating = 18`, [c.id]);
+  // 2026-12-21: a source that only flags itself NSFW is reached for a clean series now, its titles judged one by one
+  // (flaggedSweep.int.test.ts). The boundary pinned here is the admin's Adult only rating, which still bars it.
+  await q(`UPDATE server_settings SET adult_sources = $1::jsonb WHERE id = 1`, [JSON.stringify([NSFW])]);
+  { const v = await import('../src/lib/visibility'); v.invalidateAdultFilter(); await v.adultFilter(); }
   try {
-    await arch.archiveAct('stop', s.id, { userId: adminId, admin: true, ctx: adminCtx });
-    assert.deepEqual(startedOn(await tick({ rand }), c.id), [`${A}:1`]);
+    // A rotated copy is held to what the chapter's alternates are (runChapter `allowed`): the sweep's adult rule and the
+    // enqueuer's cap. Reintroduce by dropping the sweep's rule (tickOnce sweepRule): the clean series' second chapter
+    // comes from the adult site.
+    const rand = () => 0.99;
+    const s = await rotating('rotclean', A, [NSFW], [1, 2, 3]);
+    assert.equal(await arch.enqueueArchive(s.id, adminId, adminCtx), 'queued');
+    assert.deepEqual(startedOn(await tick({ rand }), s.id), [`${A}:1`]);
     await arch.archiveIdle();
     now += MIN;
-    const t4 = await tick({ rand });
-    assert.deepEqual(startedOn(t4, c.id), [], "a capped enqueuer's archive rotated onto an adult source");
-    assert.equal(t4.waits[c.id]?.why, 'break');
+    const t2 = await tick({ rand });
+    assert.deepEqual(startedOn(t2, s.id), [], 'a clean series rotated onto an adult source');
+    assert.equal(t2.waits[s.id]?.why, 'break');
+
+    // A capped member queued a series that followed only clean sites. Since then it follows an adult one and an admin has
+    // rated it 18+, so the sweep's rule allows the adult site: the enqueuer's cap is what keeps it out.
+    // Reintroduce by dropping capOk from the rotation's filter: the second chapter comes from the adult site.
+    await q(`DELETE FROM archive_pace WHERE source_id LIKE 'arch-%'`);
+    const memberId = (await q(`INSERT INTO users (username, display_name, password_hash, role, auth_kind, max_age_rating)
+                                VALUES ('arch-capped','arch-capped','x','user','password',16) RETURNING id`))[0].id;
+    const c = await series('rotcap', A, [1, 2, 3]);
+    assert.equal(await arch.enqueueArchive(c.id, memberId, await viewCtxFor(memberId, 'user')), 'queued');
+    listed.set(`rotcap-ref-${NSFW}`, [1, 2, 3]);
+    await q(`INSERT INTO series_sources (series_id, source_id, source_series_id) VALUES ($1, $2, $3)`, [c.id, NSFW, `rotcap-ref-${NSFW}`]);
+    assert.equal((await updateSeries(c.id, 0)).outcome, 'ok');
+    await q(`INSERT INTO series_overrides (series_id, age_rating) VALUES ($1, 18) ON CONFLICT (series_id) DO UPDATE SET age_rating = 18`, [c.id]);
+    try {
+      await arch.archiveAct('stop', s.id, { userId: adminId, admin: true, ctx: adminCtx });
+      assert.deepEqual(startedOn(await tick({ rand }), c.id), [`${A}:1`]);
+      await arch.archiveIdle();
+      now += MIN;
+      const t4 = await tick({ rand });
+      assert.deepEqual(startedOn(t4, c.id), [], "a capped enqueuer's archive rotated onto an adult source");
+      assert.equal(t4.waits[c.id]?.why, 'break');
+    } finally {
+      await q('DELETE FROM series_overrides WHERE series_id = $1', [c.id]);
+    }
   } finally {
-    await q('DELETE FROM series_overrides WHERE series_id = $1', [c.id]);
+    await q(`UPDATE server_settings SET adult_sources = '[]'::jsonb WHERE id = 1`);
+    { const v = await import('../src/lib/visibility'); v.invalidateAdultFilter(); await v.adultFilter(); }
   }
 });
 

@@ -101,6 +101,9 @@ function fake(id: string) {
       return (c?.nums ?? []).map((n) => ({ sourceId: `${sid}#${n}`, number: n }));
     },
     async getPageUrls() { return []; },
+    // fs-adult flags itself NSFW and its titles' details name no adult genre: a clean series' run may take them (2026-12-21,
+    // lib/sourceHunt.ts sweepTitleGate). Without it each of its titles is unknown-from-a-flagged-site and refused.
+    ...(id === 'fs-adult' ? { async checkedGenres(ids: string[]) { return new Map(ids.map((x) => [x, ['Action']] as const)); } } : {}),
   };
 }
 

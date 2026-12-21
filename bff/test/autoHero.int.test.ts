@@ -195,6 +195,29 @@ test('an 18+ series has no automatic banner, even for an admin, by every rule', 
   assert.equal((await hero(art, adminCookie)).statusCode, 200, 'with every rule lifted it is served again');
 });
 
+test('a clean series on a source that flags itself NSFW gets a banner', { skip }, async () => {
+  // 2026-12-21, Tim: MangaDex, Weeb Central and most general sites flag themselves NSFW, and 98 clean series on timnode
+  // read from one; none had a banner. Only the admin's Adult only rating of the source bars it now.
+  // Reintroduce by reading the extension's flag in autoHero.ts adultSource: the first assertion is a 404.
+  const sources = await import('../src/lib/sources');
+  sources.registerAdapter({ id: 'ah-flagged-src', name: 'Flagged', isNsfw: true, async search() { return []; },
+    async getSeries() { return null; }, async listChapters() { return []; }, async getPageUrls() { return []; } } as any);
+  await q(`UPDATE lib_series SET source_id = 'ah-flagged-src' WHERE id = $1`, [art]);
+  try {
+    assert.equal((await hero(art, adminCookie)).statusCode, 200, 'a flagged source alone bars nothing');
+    assert.deepEqual((await autoHeroFor([art])).get(art), { seed: 0 });
+    await q(`UPDATE server_settings SET adult_sources = '["ah-flagged-src"]'::jsonb WHERE id = 1`);
+    (await import('../src/lib/visibility')).invalidateAdultFilter();
+    await (await import('../src/lib/visibility')).adultFilter();
+    assert.equal((await hero(art, adminCookie)).statusCode, 404, 'the same source rated Adult only bars it');
+  } finally {
+    await q(`UPDATE server_settings SET adult_sources = '[]'::jsonb WHERE id = 1`);
+    (await import('../src/lib/visibility')).invalidateAdultFilter();
+    await (await import('../src/lib/visibility')).adultFilter();
+    await q(`UPDATE lib_series SET source_id = NULL WHERE id = $1`, [art]);
+  }
+});
+
 test('a real banner wins: AniList\'s or an admin\'s', { skip }, async () => {
   // Reintroduce by dropping the series_art.banner test from heroEligible: the first assertion is a 200.
   await q(`UPDATE series_art SET banner = 'https://example.invalid/banner.jpg' WHERE series_id = $1`, [art]);

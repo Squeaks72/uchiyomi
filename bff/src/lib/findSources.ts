@@ -86,7 +86,7 @@ import { assess, MIN_HAVE } from './fill';
 import { postingOrderSeries } from './numbering';
 import { haveNumbers } from './libraryNumbers';
 import { altTitlesFor, learnAltTitles, parseAltTitles, recordAltTitles, SEARCH_NAMES } from './altTitles';
-import { searchByNames, takeHuntSlot, releaseHuntSlot, rememberJudgement } from './sourceHunt';
+import { searchByNames, takeHuntSlot, releaseHuntSlot, rememberJudgement, seriesIsAdult, sweepAllowedFor, sweepTitleGate, titleGateFor } from './sourceHunt';
 import { recordVerdict, forgetVerdict } from './scoutMemory';
 import { budgetFor } from './sources/budget';
 import { seriesByIds, seriesOfMainSource } from './findScope';
@@ -699,7 +699,15 @@ async function findFor(
   // manhwa extensions that flag themselves adult -- may be asked for a series that is not rated 18+. Reintroduce
   // the hunt's sweepAllowedFor: "an adult-flagged source is asked for a clean series" in findSources.int.test.ts
   // reads no_match.
-  const allowed = (id: string) => sourceAllowedFor(getSource(id), a.maxAgeRating);
+  // For a series that is not adult (2026-12-21, Tim), never a source the admin rated Adult only, and a title found on a
+  // source that only declares itself NSFW is a candidate only when it is judged safe by its own genres or rating
+  // (lib/sourceHunt.ts sweepTitleGate) -- before, the run took whatever such a source answered. Reintroduce by
+  // dropping either: "a Find run on a clean series skips the Adult only source and an adult-genred title" in
+  // flaggedSweep.int.test.ts finds one of them followed.
+  const adult = await seriesIsAdult(s.id).catch(() => false);
+  const sweep = await sweepAllowedFor(adult);
+  const titleOk = await sweepTitleGate(adult);
+  const allowed = (id: string) => sourceAllowedFor(getSource(id), a.maxAgeRating) && sweep(id);
   // The series' language (v0.52.0, #123): its own first in the order, and a source in another language never searched
   // nor proposed -- a series whose every other source is in another language is `no_source`. Reintroduce by dropping
   // `fits`: "a Find other sources run never searches a source in another language" in languageGuard.int.test.ts
@@ -769,7 +777,8 @@ async function findFor(
       if (left() < MIN_TRY_MS) { cut = true; return; }
       asked = true;
       const found = await searchByNames(src, row.title, names, left, undefined, undefined,
-        findLog.on ? (term, results, hit) => trace(`${quoted(row.title)} · ${src.name}: ${heardLine(term, results, hit)}`) : undefined);
+        findLog.on ? (term, results, hit) => trace(`${quoted(row.title)} · ${src.name}: ${heardLine(term, results, hit)}`) : undefined,
+        (hit) => titleOk(id, hit));
       if (found.answered) answered++;
       // v0.80.0: what it said is kept for the scout and the hunt (lib/scoutMemory.ts), as theirs is.
       if (found.answered && !found.hit) void recordVerdict(s.id, id, 'no_hit', { ourCount: numbers.length });
@@ -900,6 +909,7 @@ async function findShort(
   // No author stored: its main source may say on its page (a gallery site gives none at the add), if it still answers.
   const author = own?.author?.trim() || await authorFromMain(own?.source_id ?? null, own?.source_series_id ?? null).catch(() => null);
   const ours = { title, altTitles: await altTitlesFor(s.id, SEARCH_NAMES), author, numbers };
+  const titleOk = await titleGateFor(s.id);
   const deadline = Date.now() + wallMs;
   const left = () => deadline - Date.now();
   let asked = false, answered = false, cut = false;
@@ -912,7 +922,7 @@ async function findShort(
     let found: Awaited<ReturnType<typeof candidatesOnSource>>;
     try {
       asked = true;
-      found = await candidatesOnSource(src, ours, { left });
+      found = await candidatesOnSource(src, ours, { left, titleOk: (hit) => titleOk(id, hit) });
     } finally { releaseHuntSlot(); }
     if (found.answered) answered = true;
     const sure = found.candidates.find((c) => c.sure);

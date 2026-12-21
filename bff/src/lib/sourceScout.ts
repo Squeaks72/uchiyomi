@@ -30,12 +30,12 @@
 // (lib/followLimit.ts, where a follower that cannot carry the series is not counted); the hunt's shared search slots;
 // and the admin switch "Use other sources on their own" (server_settings.auto_follow_on_failure).
 import { q, one } from './db';
-import { getSource, listSources, SW_PREFIX } from './sources';
+import { getSource, listSources, SW_PREFIX, type SourceSeries } from './sources';
 import { healthAll } from './sourceHealth';
 import { scanOrder, scanRank, type Orderable } from './scanOrder';
 import { judgeCandidate, bounded, MIN_TRY_MS, type Judgement, type PrimaryFacts } from './autoFollow';
 import { followerLimit } from './followLimit';
-import { searchByNames, takeHuntSlot, releaseHuntSlot, seriesIsAdult, sweepAllowedFor, followHunted, rememberJudgement } from './sourceHunt';
+import { searchByNames, takeHuntSlot, releaseHuntSlot, seriesIsAdult, sweepAllowedFor, sweepTitleGate, followHunted, rememberJudgement } from './sourceHunt';
 import { standingsOf, carries, type Standing } from './sourceStanding';
 import { rateKeyOf } from './pace';
 import { chooseReleases, type ReleasePrefs } from './releases';
@@ -329,7 +329,10 @@ export async function runScout(seriesId: string, ask: ScoutAsk = {}): Promise<Sc
   const ourCount = need.listed.length;
 
   // Who may be asked.
-  const allowed = await sweepAllowedFor(await seriesIsAdult(seriesId));
+  const adult = await seriesIsAdult(seriesId);
+  const allowed = await sweepAllowedFor(adult);
+  // What a source that declares itself NSFW answers for a clean series is taken only when judged safe (sweepTitleGate).
+  const titleOk = await sweepTitleGate(adult);
   const fits = await followGuard(seriesId, { mixed: false });
   const lang = await seriesLanguage(seriesId);
   const memory = await verdictsFor(seriesId);
@@ -407,7 +410,8 @@ export async function runScout(seriesId: string, ask: ScoutAsk = {}): Promise<Sc
       await takeHuntSlot();
       let found: Awaited<ReturnType<typeof searchByNames>>;
       try {
-        found = await searchByNames(counted, s.title, [...names, ...more.filter((m) => !names.includes(m))], () => deadline - Date.now(), SEARCH_MS, admit);
+        found = await searchByNames(counted, s.title, [...names, ...more.filter((m) => !names.includes(m))], () => deadline - Date.now(), SEARCH_MS, admit,
+          undefined, (hit) => titleOk(id, hit));
       } finally {
         releaseHuntSlot();
       }
@@ -431,6 +435,9 @@ export async function runScout(seriesId: string, ask: ScoutAsk = {}): Promise<Sc
     if (j.why === 'unavailable') return 'deferred';
     await rememberJudgement(seriesId, j, ourCount);
     if (j.why !== 'ok') return known ? 'stale' : 'no';
+    // A known id was judged this series before, maybe by an admin's Find run, which asks every source: on a source that
+    // declares itself NSFW it is still a title to judge for a clean series (sweepTitleGate) before it is followed.
+    if (known && !(await titleOk(id, { sourceId: ref, title: j.theirTitle ?? '' } as SourceSeries))) return 'no';
     const brings = bringsOf(j, prefs, need);
     // It is this series, and lists nothing it is waiting for: remembered as `ok`, and judged first next time.
     if (!brings.length) return 'no';

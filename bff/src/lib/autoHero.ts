@@ -43,13 +43,12 @@ import { join } from 'node:path';
 import sharp from 'sharp';
 import { q } from './db';
 import { cbzPages, cbzEntry, LIBRARY_ROOT } from './library';
-import { getSource } from './sources';
 import { runtime } from './runtime';
 import { stampRun } from './jobClock';
 import { checkRunning } from './sourceWatchdog';
 import { getOrFetch, type FetchedImage } from './imageCache';
 import { firstRunFloor } from './desktop';
-import { ADULT_RATING, adultGenreSql, adultLibrarySql, visibleToAll } from './visibility';
+import { ADULT_RATING, adultGenreSql, adultLibrarySql, sourceRatedAdult, visibleToAll } from './visibility';
 import { FIRST_PAGE } from './seriesArt';
 import { AUTO_DETAILS } from './autoDetailsSql';
 
@@ -546,8 +545,11 @@ async function drawHero(picks: Sourced[], deadline: number): Promise<HeroImages>
  * own genres where that genre counts in its library (lib/visibility.ts adultGenreSql, the rule browsable() applies), an admin's or the ones the
  * server filled in for it (v0.73.0, lib/autoDetails.ts), its source rated Adult only by the admin -- unlike `visible()`, where an admin's lower rating lets one series out of an 18+
  * library: a banner is shown to everyone who can open the series, unasked, and an explicit panel must never become
- * one. "Always show" (adult_exempt) is a shelf switch and lifts nothing here either. An extension that declares
- * itself adult is checked in code (adultSource), since only the source registry knows.
+ * one. "Always show" (adult_exempt) is a shelf switch and lifts nothing here either. An extension that only DECLARES
+ * itself NSFW bars nothing (2026-12-21, Tim): MangaDex, Weeb Central and most general sites flag themselves for hosting
+ * some adult titles, and 98 of timnode's clean series read from one, so none of them had a banner. The series' own
+ * rating, its library's and its genres above decide; a source the admin rated Adult only still bars it (the last
+ * clause, and adultSource below for the in-memory copy).
  *
  * And no banner of its own: an admin's override, or AniList's -- which only counts as absent once it has been looked
  * up (a series_art row), because that lookup happens when the backdrop is first asked for. A series an admin set to
@@ -578,8 +580,12 @@ export function heroEligible(alias: string): string {
                      AND hs3.adult_sources ? lower(COALESCE(${s}.source_id, '')))`;
 }
 
-/** An extension that declares itself adult: its series never get a banner made from their pages. */
-const adultSource = (id: string | null) => !!id && !!getSource(id)?.isNsfw;
+/**
+ * A source the admin rated Adult only: its series never get a banner made from their pages. Not the extension's own NSFW
+ * flag (2026-12-21, Tim). Reintroduce the flag: "a clean series on a source that flags itself NSFW gets a banner" in
+ * autoHero.int.test.ts finds none offered.
+ */
+const adultSource = (id: string | null) => !!id && sourceRatedAdult({ id });
 
 /** How long a series whose pages made no banner is left alone before it is tried again. */
 export const FAIL_RETRY_MS = 7 * 24 * 3600_000;

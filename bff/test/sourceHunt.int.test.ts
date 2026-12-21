@@ -87,32 +87,41 @@ after(async () => {
 });
 
 test('the adult rule filters before search, then an adult series may find and follow that source', { skip }, async () => {
-  await seed(MAIN);
-  const cleanRule = await sweepAllowedFor(await seriesIsAdult(MAIN));
-  assert.equal(cleanRule(ADULT), false);
-  const firstBudget = { left: 5 };
-  const none = await huntSource(MAIN, 11, { allowed: cleanRule, budget: firstBudget });
-  assert.equal(none.why, 'no_candidate');
-  assert.equal(searches.get(ADULT) ?? 0, 0, 'the adult provider was filtered before any request');
+  // 2026-12-21: a source that only flags itself NSFW is reached for a clean series now, its titles judged one by one
+  // (flaggedSweep.int.test.ts). The boundary pinned here is the admin's Adult only rating, which still bars it.
+  await q(`UPDATE server_settings SET adult_sources = $1::jsonb WHERE id = 1`, [JSON.stringify([ADULT])]);
+  { const v = await import('../src/lib/visibility'); v.invalidateAdultFilter(); await v.adultFilter(); }
+  try {
+    await seed(MAIN);
+    const cleanRule = await sweepAllowedFor(await seriesIsAdult(MAIN));
+    assert.equal(cleanRule(ADULT), false);
+    const firstBudget = { left: 5 };
+    const none = await huntSource(MAIN, 11, { allowed: cleanRule, budget: firstBudget });
+    assert.equal(none.why, 'no_candidate');
+    assert.equal(searches.get(ADULT) ?? 0, 0, 'the adult provider was filtered before any request');
 
-  await q('UPDATE lib_series SET age_rating = 18, source_hunt_at = NULL WHERE id = $1', [MAIN]);
-  searches.clear();
-  const adultRule = await sweepAllowedFor(await seriesIsAdult(MAIN));
-  assert.equal(adultRule(ADULT), true);
-  const found = await huntSource(MAIN, 11, { allowed: adultRule, budget: { left: 5 } });
-  assert.equal(found.why, 'followed');
-  assert.equal(found.chapter?.source, ADULT);
-  assert.equal(found.chapter?.number, 11);
-  const row = (await q('SELECT source_id, added_by FROM series_sources WHERE series_id = $1', [MAIN]))[0];
-  assert.equal(row?.source_id, ADULT);
-  assert.equal(row?.added_by, null, 'a server-initiated follow is marked automatic');
-  const audit = (await q(`SELECT detail FROM audit_log WHERE event = 'series.follow_source' AND detail->>'id' = $1 ORDER BY at DESC LIMIT 1`, [MAIN]))[0];
-  assert.equal(audit?.detail?.reason, 'failed_chapter');
-  assert.ok((await q('SELECT source_hunt_at FROM lib_series WHERE id = $1', [MAIN]))[0]?.source_hunt_at, 'the once-a-day stamp was written');
+    await q('UPDATE lib_series SET age_rating = 18, source_hunt_at = NULL WHERE id = $1', [MAIN]);
+    searches.clear();
+    const adultRule = await sweepAllowedFor(await seriesIsAdult(MAIN));
+    assert.equal(adultRule(ADULT), true);
+    const found = await huntSource(MAIN, 11, { allowed: adultRule, budget: { left: 5 } });
+    assert.equal(found.why, 'followed');
+    assert.equal(found.chapter?.source, ADULT);
+    assert.equal(found.chapter?.number, 11);
+    const row = (await q('SELECT source_id, added_by FROM series_sources WHERE series_id = $1', [MAIN]))[0];
+    assert.equal(row?.source_id, ADULT);
+    assert.equal(row?.added_by, null, 'a server-initiated follow is marked automatic');
+    const audit = (await q(`SELECT detail FROM audit_log WHERE event = 'series.follow_source' AND detail->>'id' = $1 ORDER BY at DESC LIMIT 1`, [MAIN]))[0];
+    assert.equal(audit?.detail?.reason, 'failed_chapter');
+    assert.ok((await q('SELECT source_hunt_at FROM lib_series WHERE id = $1', [MAIN]))[0]?.source_hunt_at, 'the once-a-day stamp was written');
 
-  const before = searches.get(ADULT) ?? 0;
-  assert.equal((await huntSource(MAIN, 11, { allowed: adultRule, budget: { left: 5 } })).why, 'cooldown');
-  assert.equal(searches.get(ADULT) ?? 0, before, 'a second failure inside 24h does no search');
+    const before = searches.get(ADULT) ?? 0;
+    assert.equal((await huntSource(MAIN, 11, { allowed: adultRule, budget: { left: 5 } })).why, 'cooldown');
+    assert.equal(searches.get(ADULT) ?? 0, before, 'a second failure inside 24h does no search');
+  } finally {
+    await q(`UPDATE server_settings SET adult_sources = '[]'::jsonb WHERE id = 1`);
+    { const v = await import('../src/lib/visibility'); v.invalidateAdultFilter(); await v.adultFilter(); }
+  }
 });
 
 test('judgeCandidate carries the fetched chapters into its verdict', { skip }, async () => {

@@ -10,7 +10,7 @@ import { MIN_HAVE } from './fill';
 import { chapterName } from './library';
 import { HEALED_NAME, MANUAL_NAME_PREFIX, isGenericName } from './naming';
 import { isRange } from './chapterRanges';
-import { HUNT_MAX_SOURCES, seriesIsAdult, sweepAllowedFor } from './sourceHunt';
+import { HUNT_MAX_SOURCES, seriesIsAdult, sweepAllowedFor, sweepTitleGate } from './sourceHunt';
 import { visibleToAll } from './visibility';
 import { altTitlesFor } from './altTitles';
 // Whether a donor's text is in the language we want: lib/lang.ts's rule since v0.52.0, which is the one this file
@@ -76,7 +76,11 @@ async function donorSetup(seriesId: string, s: { title: string; source_id: strin
   const lang = await seriesLanguage(seriesId);
   const want = lang.lang;
   const exact = { exact: lang.sameBaseSibling };
-  const allowed = await sweepAllowedFor(await seriesIsAdult(seriesId).catch(() => false));
+  const adult = await seriesIsAdult(seriesId).catch(() => false);
+  const allowed = await sweepAllowedFor(adult);
+  // A donor on a source that declares itself NSFW, for a clean series, only when its title is judged safe by its own
+  // genres or rating (2026-12-21, lib/sourceHunt.ts sweepTitleGate), as the hunt takes one.
+  const titleOk = await sweepTitleGate(adult);
   const health = new Map((await healthAll().catch(() => [])).map((h) => [h.source_id, h] as const));
   const prefs = await effectivePrefsFor(await readSeriesPrefs(seriesId).catch(() => null), 0);
   // The other names the series goes by (v0.49.1, lib/altTitles.ts): a donor that files the work under one of them
@@ -92,7 +96,7 @@ async function donorSetup(seriesId: string, s: { title: string; source_id: strin
     if (h?.blocked_until && new Date(h.blocked_until).getTime() > now) return null;
     return src;
   };
-  return { want, exact, primary, prefs, health, usable };
+  return { want, exact, primary, prefs, health, usable, titleOk };
 }
 
 /**
@@ -138,7 +142,7 @@ export async function borrowNamesFor(seriesId: string, opts: { now?: number; for
   // Coverage against a handful of numbers proves nothing, whatever the donor says (the hunt's MIN_HAVE).
   if (numbers.length < MIN_HAVE) return { named: 0, why: 'too_few' };
 
-  const { want, exact, primary, prefs, health, usable } = await donorSetup(seriesId, s, numbers, now);
+  const { want, exact, primary, prefs, health, usable, titleOk } = await donorSetup(seriesId, s, numbers, now);
 
   let donor: Judgement | null = null;
   // The donor remembered from last time first, re-judged: a source the admin has since disabled, or one whose
@@ -163,7 +167,7 @@ export async function borrowNamesFor(seriesId: string, opts: { now?: number; for
       if (!src) continue;
       // Bounded, caught, and never reported: a source that does not answer a names search is not unhealthy.
       const hit = await bounded(src.search(s.title), Math.min(budgetFor(src, NAMES_SEARCH_MS), left))
-        .then((results) => pickBest(results, s.title)).catch(() => null);
+        .then(async (results) => { const h = pickBest(results, s.title); return h && await titleOk(id, h) ? h : null; }).catch(() => null);
       if (!hit?.sourceId) continue;
       const j = await bounded(judgeCandidate(primary, { source: id, sourceId: hit.sourceId }, { prefs, health }), Math.max(MIN_TRY_MS, deadline - Date.now()))
         .catch(() => null);
@@ -271,7 +275,7 @@ export async function findNameDonors(seriesId: string, opts: { max?: number; now
   const listedRows = await q<{ number: number }>('SELECT number::float8 AS number FROM series_listing WHERE series_id = $1', [seriesId]).catch(() => []);
   const numbers = [...new Set([...books.map((b) => Number(b.number)), ...listedRows.map((r) => Number(r.number))])].filter((n) => Number.isFinite(n));
   if (numbers.length < MIN_HAVE) return { offers: [], asked: [], why: 'too_few' };
-  const { want, exact, primary, prefs, health, usable } = await donorSetup(seriesId, s, numbers, now);
+  const { want, exact, primary, prefs, health, usable, titleOk } = await donorSetup(seriesId, s, numbers, now);
 
   const offers: NameOffer[] = [];
   const asked: Array<{ id: string; name: string }> = [];
@@ -306,7 +310,7 @@ export async function findNameDonors(seriesId: string, opts: { max?: number; now
     const src = getSource(id);
     if (!src || offers.some((o) => o.source === id)) continue;
     asked.push({ id, name: src.name });
-    const hit = await bounded(src.search(s.title), Math.min(budgetFor(src, NAMES_SEARCH_MS), left)).then((results) => pickBest(results, s.title)).catch(() => null);
+    const hit = await bounded(src.search(s.title), Math.min(budgetFor(src, NAMES_SEARCH_MS), left)).then(async (results) => { const h = pickBest(results, s.title); return h && await titleOk(id, h) ? h : null; }).catch(() => null);
     if (!hit?.sourceId) { if (only) rejected.push({ id, name: src.name, why: 'not_found' }); continue; }
     const j = await bounded(judgeCandidate(primary, { source: id, sourceId: hit.sourceId }, { prefs, health }), Math.max(MIN_TRY_MS, deadline - Date.now())).catch(() => null);
     if (j?.why === 'ok') take(j);

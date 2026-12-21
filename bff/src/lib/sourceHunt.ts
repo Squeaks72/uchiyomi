@@ -40,7 +40,8 @@ import { chooseReleases, type ReleasePrefs } from './releases';
 import { effectivePrefsFor, readSeriesPrefs } from './scanlatorPrefs';
 import { MIN_HAVE } from './fill';
 import { logAudit } from './audit';
-import { ADULT_RATING, adultFilter } from './visibility';
+import { ADULT_RATING, adultFilter, sourceRatedAdult } from './visibility';
+import { foundTitleSafe } from './adultResults';
 import { altTitlesFor, exactHit, SEARCH_NAMES } from './altTitles';
 import { followGuard, seriesLanguage } from './seriesLang';
 import { aliasParts, partRulesApply, type HeldPart } from './partAlias';
@@ -107,6 +108,9 @@ export async function searchByNames(
   // What each name brought back -- null when the source did not answer -- and the hit taken from it: Find other
   // sources' log at LOG_LEVEL=debug (#316).
   heard?: (term: string, results: readonly SourceSeries[] | null, hit: SourceSeries | null) => void,
+  // Whether a hit may be taken at all (sweepTitleGate, bound to the source): one refused is no hit under that name,
+  // and the next name is tried.
+  accept?: (hit: SourceSeries) => Promise<boolean>,
 ): Promise<{ hit: SourceSeries | null; answered: boolean; paused: boolean; tied: SourceSeries | null }> {
   let answered = false;
   const firsts: SourceSeries[] = [];
@@ -120,12 +124,14 @@ export async function searchByNames(
     // A throw on one name is a throw on the next: the site, the solver or the extension is down for all of them.
     if (!results) { heard?.(term, null, null); break; }
     answered = true;
-    const hit = i === 0 ? pickBest(results, term) : exactHit(results, term);
+    let hit = i === 0 ? pickBest(results, term) : exactHit(results, term);
+    if (hit?.sourceId && accept && !(await accept(hit).catch(() => false))) hit = null;
     heard?.(term, results, hit?.sourceId ? hit : null);
     if (hit?.sourceId) return { hit, answered, paused: false, tied: null };
     if (results[0]?.sourceId) firsts.push(results[0]);
   }
-  return { hit: null, answered, paused: false, tied: tiedFirst(firsts) };
+  const tied = tiedFirst(firsts);
+  return { hit: null, answered, paused: false, tied: tied && (!accept || await accept(tied).catch(() => false)) ? tied : null };
 }
 
 /** The result that came first under two or more names, or null (#316, searchByNames' `tied`). */
@@ -170,16 +176,53 @@ export async function seriesIsAdult(seriesId: string): Promise<boolean> {
 }
 
 /**
- * The sweep's rule for which sources it may reach on a series' behalf: any source for an adult series,
- * and for every other only sources that are not adult -- neither declared so by their extension nor named so
- * by the admin (Admin -> Settings -> 18+ filter). The admin's list used to be ignored here, so a source named
- * adult could still be followed onto a clean series by the failure hunt or the nightly repair. A viewer-driven
- * path passes the viewer's own cap (visibility.sourceAllowedFor) instead; this is for paths with no viewer.
+ * The sweep's rule for which sources it may reach on a series' behalf: any source for an adult series, and for every
+ * other any source the admin has not rated Adult only (Admin -> Settings -> 18+ filter). The admin's list used to be
+ * ignored here, so a source named adult could still be followed onto a clean series by the failure hunt or the nightly
+ * repair. A viewer-driven path passes the viewer's own cap (visibility.sourceAllowedFor) instead; this is for paths with
+ * no viewer.
+ *
+ * A source that only DECLARES itself NSFW is reached too (2026-12-21, Tim). Most general aggregators flag themselves for
+ * hosting some adult titles -- MangaDex, Weeb Central, MangaDot, Atsumaru, Toonily -- and barring them left 157 clean
+ * series on timnode without a single one of them to hunt or scout on, while 98 of those series already had one as their
+ * main source. What is FOUND there for a clean series is judged title by title instead (sweepTitleGate): a candidate is
+ * taken only when its own genres or rating say it is safe. Reintroduce the blanket bar by testing `isNsfw` here: "a
+ * flagged source is searched for a clean series, and its safe title followed" in flaggedSweep.int.test.ts finds nothing.
  */
 export async function sweepAllowedFor(adult: boolean): Promise<(sourceId: string) => boolean> {
   if (adult) return () => true;
   const named = new Set((await adultFilter().catch(() => ({ sources: [] as string[] }))).sources);
-  return (id) => !getSource(id)?.isNsfw && !named.has(String(id).toLowerCase());
+  return (id) => !named.has(String(id).toLowerCase()) && !sourceRatedAdult({ id });
+}
+
+/** Whether a title one source answered may be taken for a series: by the source's id and the search result. */
+export type TitleGate = (sourceId: string, hit: SourceSeries) => Promise<boolean>;
+
+/**
+ * The per-title half of sweepAllowedFor (2026-12-21, Tim): for a series that is not adult, a title found on a source
+ * that declares itself NSFW is taken only when lib/adultResults.ts foundTitleSafe judges it safe by its own genres or
+ * rating -- read from its details when the search listed none -- and nothing from a source the admin rated Adult only.
+ * Titles from other sources, and every title for an adult series, pass as they always did. Asked where a search's hit becomes a candidate (searchByNames' `accept`, the
+ * one-by-one step and Replace's short-series step), so following, promoting or proposing it never skips it.
+ * Reintroduce by passing everything: "an adult-genred title on a flagged source is not followed onto a clean series"
+ * in flaggedSweep.int.test.ts finds it followed.
+ */
+export async function sweepTitleGate(adult: boolean): Promise<TitleGate> {
+  if (adult) return async () => true;
+  const lists = await adultFilter().catch(() => null);
+  return async (sourceId, hit) => {
+    // Never a title from a source the admin rated Adult only, whatever the caller's source rule let through.
+    if (sourceRatedAdult({ id: sourceId }) || lists?.sources.includes(String(sourceId).toLowerCase())) return false;
+    const src = getSource(sourceId);
+    if (!src?.isNsfw) return true;
+    if (!lists) return false;
+    return foundTitleSafe(hit, src, lists);
+  };
+}
+
+/** The gate for one series, by its own rating (seriesIsAdult). */
+export async function titleGateFor(seriesId: string): Promise<TitleGate> {
+  return sweepTitleGate(await seriesIsAdult(seriesId).catch(() => false));
 }
 
 async function huntOn(): Promise<boolean> {
@@ -343,6 +386,9 @@ export async function huntCandidates(
   // too, and matched exactly (searchByNames). Reintroduce by searching the title alone: "the hunt searches under
   // the other names" in altTitles.int.test.ts finds no candidate.
   const names = await altTitlesFor(seriesId, SEARCH_NAMES);
+  // A title found on a source that declares itself NSFW, for a series that is not adult, is a candidate only when it is
+  // judged safe by its own genres or rating (sweepTitleGate).
+  const titleOk = await titleGateFor(seriesId);
   await Promise.all(candidates.map(async (id, i) => {
     await takeHuntSlot();
     try {
@@ -351,7 +397,7 @@ export async function huntCandidates(
       if (!(await admitted())) { stopped = true; return; }
       // A search that throws or outruns its budget is a source that did not answer -- not a health event:
       // a hunt must never be what puts a source into a cooldown, so nothing here reports.
-      const searched = await searchByNames(src, s.title, names, remaining, HUNT_SEARCH_MS, opts.admit);
+      const searched = await searchByNames(src, s.title, names, remaining, HUNT_SEARCH_MS, opts.admit, undefined, (hit) => titleOk(id, hit));
       if (searched.paused) { stopped = true; return; }
       const { hit } = searched;
       if (hit?.sourceId) hits[i] = { source: id, sourceId: hit.sourceId };

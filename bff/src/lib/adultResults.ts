@@ -144,3 +144,28 @@ export async function tameResults<T extends Item & { url?: string; path?: string
     return j === 'safe' || (j === undefined && !src?.isNsfw);
   });
 }
+
+/** How long the one detail lookup behind foundTitleSafe may take. */
+export const FOUND_CHECK_MS = 6000;
+/**
+ * Whether one title found on a source that declares itself NSFW is safe by its OWN evidence (2026-12-21, Tim): its
+ * MangaDex rating where it links to MangaDex, else its genres -- the result's, or its details' read through the engine
+ * (withCheckedGenres, one fetch). judgeResult decides, so the admin's Adult only sources, an adult genre and an explicit
+ * title word all refuse it, and a title whose genres cannot be read stays refused. Unlike resultJudge, the library's own
+ * titles are NOT folded in: the unattended paths ask this on behalf of a library series of the same name, which would
+ * vouch for every candidate. Never throws: a failed read is a refusal.
+ */
+export async function foundTitleSafe<T extends Item & { sourceId?: string; url?: string; path?: string }>(
+  item: T, src: Src & { checkedGenres?: SourceAdapter['checkedGenres'] }, lists?: AdultLists,
+): Promise<boolean> {
+  try {
+    const l = lists ?? await adultFilter();
+    const judge = (i: Item, s: Src) => judgeResult(i, s, l);
+    if (judge(item, src) === 'safe') return true;
+    const [rated] = await withMangadexRatings([item], src).catch(() => [item]);
+    const [checked] = await withCheckedGenres([rated], src, { fetch: 1, budgetMs: FOUND_CHECK_MS }, judge);
+    return judge(checked, src) === 'safe';
+  } catch {
+    return false;
+  }
+}
