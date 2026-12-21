@@ -622,8 +622,17 @@ export default async function catalogRoutes(app: FastifyInstance) {
       // The user context enables the read-status filter and the real unread sort. Both have to be answered
       // in SQL: enrichSeries runs after LIMIT/OFFSET, so filtering there would return short pages and a
       // totalElements that disagrees with them.
-      const res = await komga.searchSeries(vc(req), body, page, size, sort);
-      return { ...res, content: await enrichSeries(req, res.content) };
+      const ctx = vc(req);
+      const res = await komga.searchSeries(ctx, body, page, size, sort);
+      // Review #17 (2026-12-21): how many more the same search finds with Show 18+ on -- the Library said "157 series" and
+      // Admin "457 series" with nothing saying why. Series in the library are hidden by their library's rating alone
+      // (browsable()), so the count is the same search with that one switch off. First page only: one cheap count query.
+      let hiddenAdult = 0;
+      if (ctx.hideAdultLibraries && !page) {
+        const all = await komga.searchSeries({ ...ctx, hideAdultLibraries: false }, body, 0, 1, sort).catch(() => null);
+        hiddenAdult = Math.max(0, ((all as any)?.totalElements ?? 0) - ((res as any).totalElements ?? 0));
+      }
+      return { ...res, content: await enrichSeries(req, res.content), ...(hiddenAdult ? { hiddenAdult } : {}) };
     } catch (e) {
       // A filter the query cannot express used to silently widen to the whole library. Say so instead.
       if (e instanceof UnsupportedFilter) return reply.code(400).send({ error: 'unsupported_filter', predicate: e.predicate });
@@ -758,7 +767,9 @@ export default async function catalogRoutes(app: FastifyInstance) {
    * subscriptions together (lib/follow.ts), so a series subscribed to before Follow existed is not left out. A series
    * seen for the first time is baselined at its current count, so its back catalogue is not "new".
    */
-  const followedFresh = async (req: FastifyRequest, uid: string): Promise<{ series: any; newCount: number }[]> => {
+  /** Review #17: how old a series' newest chapter may be and still be news in Updates. */
+  const UPDATES_DAYS = 30;
+  const followedFresh = async (req: FastifyRequest, uid: string): Promise<{ series: any; newCount: number; latestAt?: string | null }[]> => {
     const ids = await followedIds(uid);
     // Followed ids come from other tables, so they inherit nothing: filter them before resolving.
     const shown = await browsableIds(ids, vc(req));
@@ -777,25 +788,30 @@ export default async function catalogRoutes(app: FastifyInstance) {
       const newCount = fresh.get(s.id) ?? 0;
       if (newCount > 0) out.push({ series: s, newCount });
     }
-    return out;
+    if (!out.length) return out;
+    // When each series' newest chapter became news: the source's release date or the file's mtime, but never earlier than the
+    // chapter's arrival in the library (`created_at`). Review #17 (2026-12-21): Lucia read "+4 new chapters · 5/20/2026" --
+    // the source stamps its date, and the chapters were fetched on 12-18 -- so it looked seven months stale. A series whose
+    // newest chapter is older than UPDATES_DAYS by that date is not news, and leaves Updates and the bell's count; its
+    // chapters stay unread in the series and in Keep reading.
+    const latest = await q<{ series_id: string; latest: string }>(
+      `SELECT series_id, max(GREATEST(COALESCE(published_at, to_timestamp(mtime / 1000.0)), created_at)) AS latest
+       FROM lib_books WHERE series_id = ANY($1) AND NOT ${noticeBook('lib_books.id')} GROUP BY series_id`,
+      [out.map((o) => o.series.id)],
+    );
+    const byId = new Map(latest.map((r) => [r.series_id, r.latest]));
+    const cutoff = Date.now() - UPDATES_DAYS * 86_400_000;
+    return out
+      .map((o) => ({ ...o, latestAt: byId.get(o.series.id) || null }))
+      .filter((o) => !o.latestAt || Date.parse(o.latestAt) >= cutoff);
   };
 
-  // Updates feed: followed series that gained chapters since you last opened them (or pressed Clear).
+  // Updates feed: followed series that gained chapters since you last opened them (or pressed Clear), within UPDATES_DAYS.
   app.get('/api/updates', async (req) => {
     const uid = userIdOf(req);
     const fresh = await followedFresh(req, uid);
     const enriched = await enrichSeries(req, fresh.map((o) => o.series));
-    const out: { series: any; newCount: number }[] = fresh.map((o, i) => ({ series: enriched[i], newCount: o.newCount }));
-    // newest chapter date per series: source release date when stamped, else the file's mtime
-    if (out.length) {
-      const latest = await q<{ series_id: string; latest: string }>(
-        `SELECT series_id, max(COALESCE(published_at, to_timestamp(mtime / 1000.0))) AS latest
-         FROM lib_books WHERE series_id = ANY($1) AND NOT ${noticeBook('lib_books.id')} GROUP BY series_id`,
-        [out.map((o) => o.series.id)],
-      );
-      const byId = new Map(latest.map((r) => [r.series_id, r.latest]));
-      for (const o of out as any[]) o.latestAt = byId.get(o.series.id) || null;
-    }
+    const out = fresh.map((o, i) => ({ series: enriched[i], newCount: o.newCount, latestAt: o.latestAt ?? null }));
     out.sort((a: any, b: any) => (Date.parse(b.latestAt || 0) || 0) - (Date.parse(a.latestAt || 0) || 0) || b.newCount - a.newCount);
     return { content: out };
   });

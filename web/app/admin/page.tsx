@@ -212,7 +212,9 @@ function AdminHero({ mode, onBack }: { mode: 'full' | 'band'; onBack: () => void
   // Intl.PluralRules and a rules table; "1 members" does need fixing, and every language here can express
   // both forms as two strings.
   const facts = [
-    stats ? (stats.seriesTotal === 1 ? tr('1 series') : tr('{n} series', { n: numberText(stats.seriesTotal) })) : null,
+    // Review #17: every series on the server, whatever Show 18+ is set to -- the Library's count leaves out what the switch hides,
+    // and the two numbers (457 here, 157 there) read as a contradiction with nothing saying which is which.
+    stats ? (stats.seriesTotal === 1 ? tr('1 series, 18+ included') : tr('{n} series, 18+ included', { n: numberText(stats.seriesTotal) })) : null,
     // v0.61.2 (#204): every chapter across them, as the series list counts them; grouped, because it runs to tens of
     // thousands. A server older than the field sends none, and the fact is simply left out.
     typeof stats?.booksTotal === 'number'

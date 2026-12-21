@@ -18,7 +18,8 @@ test('the Overview line counts the chapters beside the series, grouped (#204)', 
   const src = code(readFileSync(join(ROOT, 'app/admin/page.tsx'), 'utf8'));
   const facts = src.slice(src.indexOf('const facts = ['), src.indexOf('].filter(Boolean) as string[];'));
   assert.ok(facts.length > 0, 'the facts list is not where this test looks');
-  assert.match(facts, /tr\('\{n\} series', \{ n: numberText\(stats\.seriesTotal\) \}\)/, 'the series count is not grouped');
+  // Review #17 (2026-12-21): "18+ included", so it is not read against the Library's count with Show 18+ off.
+  assert.match(facts, /tr\('\{n\} series, 18\+ included', \{ n: numberText\(stats\.seriesTotal\) \}\)/, 'the series count is not grouped');
   // Reintroduce by dropping the chapters fact: neither match below holds.
   assert.match(facts, /typeof stats\?\.booksTotal === 'number'/, 'the chapters are shown without checking the server sent them');
   assert.match(facts, /tr\('\{n\} chapters', \{ n: numberText\(stats\.booksTotal\) \}\)/, 'the chapters are not counted, or not grouped');

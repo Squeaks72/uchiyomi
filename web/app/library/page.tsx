@@ -566,6 +566,8 @@ function LibraryInner() {
   const items = data?.pages.flatMap((p) => p.content) ?? [];
   const currentMoveLibrary = currentSelectionLibrary(picked, items);
   const total = data?.pages[0]?.totalElements;
+  /** Review #17: how many more series Show 18+ would add to this same view (the server counts it on the first page). */
+  const hiddenAdult = (data?.pages[0] as (Page<Series> & { hiddenAdult?: number }) | undefined)?.hiddenAdult ?? 0;
 
   const series = view === 'series';
   return (
@@ -641,7 +643,10 @@ function LibraryInner() {
         <p className={`${mayDownload ? 'mt-2' : 'mt-0.5'} text-xs text-fog-500 ${refreshing ? 'opacity-60' : ''}`} data-library-count>
           {total != null && (q || author
             ? (total === 1 ? tr('1 series matches') : tr('{n} series match', { n: total }))
-            : (total === 1 ? tr('1 series') : tr('{n} series', { n: total })))}
+            : hiddenAdult > 0
+              ? tr('{n} shown', { n: total })
+              : (total === 1 ? tr('1 series') : tr('{n} series', { n: total })))}
+          {total != null && hiddenAdult > 0 && <span data-library-hidden-adult>{' · '}{tr('{n} hidden by 18+', { n: hiddenAdult })}</span>}
           {activeCount > 0 && <span className="text-accent">{total != null ? ' · ' : ''}{tr('filtered')}</span>}
         </p>
         <LibraryToolbar
