@@ -494,6 +494,9 @@ function ButtonsWrap({ compact, menuOpen, children }: { compact: boolean; menuOp
 /** Shift+click in select mode picks a range; without this the browser also paints a text selection across it. */
 const keepSelection = (e: { shiftKey: boolean; preventDefault: () => void }) => { if (e.shiftKey) e.preventDefault(); };
 
+/** Narrower than Tailwind's `sm` (640px), asked at the moment: the row's ⋯ menu carries the keys a phone's row leaves out (review #9). */
+const phoneNow = (): boolean => typeof window !== 'undefined' && !!window.matchMedia?.('(max-width: 639px)').matches;
+
 function ChapterRow({ book, downloaded, sourceNames, primarySource, versions, group, thumbKey, expanded, onToggleCopies, below, onReader, onToggleDownload, onMark, onEdit, onVersions, onCopyPath, onHide, onRemove, onRefetch, onDelete, onBlock, onIgnoreVersion, onUnignoreVersion, onIgnoredPress, fresh, selectable, selected, onToggle, compact, lit, talk, onTalk, starred, onStar }: {
   book: Book;
   /**
@@ -582,6 +585,12 @@ function ChapterRow({ book, downloaded, sourceNames, primarySource, versions, gr
   // The ⋯ button's menu, which right-click, a press-and-hold and Shift+F10 on the row now open as well (#100,
   // components/ContextMenu.tsx). It was a hand-rolled popover that clipped at the screen's edge.
   const menu = useContextMenu(() => [
+    // Review #9 (2026-12-21): on a phone the versions key and the save key live here, not on the row -- with them the row's keys
+    // took half its width and cut the title to "Ch. 22 · (1r0…". Asked when the menu opens, so a rotated phone gets the right one.
+    ...(phoneNow() && !selectable && onToggleCopies && versions && versions >= 2
+      ? [{ label: expanded ? tr('Hide versions') : tr('{n} versions', { n: versions }), hook: 'row-versions', onSelect: onToggleCopies }] : []),
+    ...(phoneNow() && !isDesktop() && !downloaded && !pruned
+      ? [{ label: tr('Save offline'), hook: 'row-save', onSelect: () => { void onToggleDownload().catch(() => {}); } }] : []),
     // A part-read chapter offers both (#215, klave7): finish it, or put it back to unread, its page with it.
     ...(state !== 'read' ? [{ label: tr('Mark read'), onSelect: () => onMark('read') }] : []),
     ...(state !== 'unread' ? [{ label: tr('Mark unread'), onSelect: () => onMark('unread') }] : []),
@@ -681,7 +690,7 @@ function ChapterRow({ book, downloaded, sourceNames, primarySource, versions, gr
           // As tall as the row (self-stretch), bordered like the row's other keys: a key, plainly, and an easy one to hit.
           aria-label={tr('{n} versions', { n: versions })}
           // On a phone the key is a stack and the count ("⧉ 3"), not the words: the words took the title's room (2026-11-20).
-          className={`flex min-h-9 shrink-0 items-center gap-1.5 self-stretch rounded-lg border px-3 text-xs font-medium transition-colors hover:bg-white/[0.06] max-lg:gap-1 max-lg:px-2 ${expanded ? 'border-accent/50 bg-accent/[0.07] text-accent' : 'border-ink-700 text-fog-300 hover:text-fog-100'}`}>
+          className={`flex min-h-9 shrink-0 items-center gap-1.5 self-stretch rounded-lg border px-3 text-xs font-medium transition-colors hover:bg-white/[0.06] max-sm:hidden max-lg:gap-1 max-lg:px-2 ${expanded ? 'border-accent/50 bg-accent/[0.07] text-accent' : 'border-ink-700 text-fog-300 hover:text-fog-100'}`}>
           <span className="max-lg:hidden">{tr('{n} versions', { n: versions })}</span>
           <span aria-hidden className="flex items-center gap-1 tabular-nums lg:hidden">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round"><rect x="8" y="8" width="12" height="12" rx="2" /><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2" /></svg>
@@ -710,7 +719,7 @@ function ChapterRow({ book, downloaded, sourceNames, primarySource, versions, gr
         // `pruned` already excludes a chapter saved on this device, so removing that copy still works --
         // which matters, because it is the only copy left.
         disabled={pruned}
-        className={`grid h-9 w-9 place-items-center pointer-coarse:h-10 pointer-coarse:w-10 rounded-lg border disabled:opacity-30 ${downloaded ? 'border-accent/40 text-accent' : 'border-ink-700 text-fog-500'}`}
+        className={`grid h-9 w-9 place-items-center pointer-coarse:h-10 pointer-coarse:w-10 rounded-lg border disabled:opacity-30 ${downloaded ? 'border-accent/40 text-accent' : 'border-ink-700 text-fog-500 max-sm:hidden'}`}
         // "Save offline", not "Download": the ☁ on a ghost row brings a chapter onto the server, this arrow
         // copies one to this device, and one word for both promised the wrong thing on one of them.
         aria-label={downloaded ? tr('Saved on this device') : tr('Save offline')}
@@ -1824,6 +1833,12 @@ function SeriesInner() {
   // "Fetch names" (admin): the dialog (components/ChapterNamesDialog.tsx) -- which sources carry this series, a preview of the names
   // each would give, and a tick per chapter. `false` is closed, `null` is the whole series, a list is the chapters selected.
   const [namesFor, setNamesFor] = useState<number[] | null | false>(false);
+  // Review #9: the chapter bar's ⋯ on a phone -- the list actions the bar leaves out there (sm:hidden keys above).
+  const listMenu = useContextMenu(() => [
+    { label: tr('Mark all read'), onSelect: () => { void markAllRead(); } },
+    ...((hideRead || readCount.read > 0) ? [{ label: hideRead ? tr('Show read') : tr('Hide read'), onSelect: () => { const next = !hideRead; setHideRead(next); setHideReadOn(next); } }] : []),
+    ...(isAdmin ? [{ label: tr('Fetch names'), divider: true, onSelect: () => setNamesFor(null) }] : []),
+  ], { label: tr('More list actions') });
   // "Mark all unread" (More, v0.60.0): the request a series card's menu makes (components/SeriesMenu.tsx), so the two say
   // the same. The route deletes this reader's progress on every chapter of the series, and the marks on its grey rows
   // with it -- unread means those too -- and tells no tracker: a tracker left ahead is the safe direction.
@@ -2744,13 +2759,15 @@ function SeriesInner() {
         {/* Keys, not chips (UI refresh, noPills.test.ts): these act on the list rather than filter it -- even Filter
             opens a sheet -- and they sat in a row of capsules right under the squared four keys. */}
         <div data-chapter-toolbar className="flex flex-wrap items-center gap-1.5">
-          <button onClick={markAllRead} className="btn-key">{tr('Mark all read')}</button>
+          {/* Review #9 (2026-12-21): on a phone Mark all read, Fetch names, Hide read and the group list move into the bar's ⋯
+              (the group is also in Filter): eight keys on three rows pushed the first chapter past the second screen. */}
+          <button onClick={markAllRead} className="btn-key max-sm:hidden">{tr('Mark all read')}</button>
           <button onClick={flipOrder} className="btn-key">{asc ? tr('Oldest') : tr('Newest')}</button>
-          {isAdmin && <button onClick={() => setNamesFor(null)} data-fetch-names className="btn-key">{tr('Fetch names')}</button>}
+          {isAdmin && <button onClick={() => setNamesFor(null)} data-fetch-names className="btn-key max-sm:hidden">{tr('Fetch names')}</button>}
           {/* Hide what is finished: this device's choice, kept (lib/hideRead.ts). Only offered once something is read. */}
           {(hideRead || readCount.read > 0) && (
             <button onClick={() => { const next = !hideRead; setHideRead(next); setHideReadOn(next); }} aria-pressed={hideRead} data-hide-read
-              className={`btn-key whitespace-nowrap ${hideRead ? 'btn-key-accent' : ''}`}>
+              className={`btn-key whitespace-nowrap ${hideRead ? 'btn-key-accent' : 'max-sm:hidden'}`}>
               {hideRead ? tr('Show read') : tr('Hide read')}
             </button>
           )}
@@ -2769,7 +2786,7 @@ function SeriesInner() {
               endorsed copy or one kept beside it. The Filter sheet still holds the same choice. */}
           {groupNames.length > 1 && (
             <select value={group} onChange={(e) => setGroup(e.target.value)} aria-label={tr('Group')} data-group-filter
-              className={`field w-auto max-w-[12rem] py-1.5 text-xs ${group !== ALL_GROUPS ? 'border-accent/60 text-accent' : ''}`}>
+              className={`field w-auto max-w-[12rem] py-1.5 text-xs ${group !== ALL_GROUPS ? 'border-accent/60 text-accent' : 'max-sm:hidden'}`}>
               <option value={ALL_GROUPS}>{tr('All groups')}</option>
               {[...groupNames].sort((a, b) => a.localeCompare(b)).map((g) => <option key={g} value={g}>{g}</option>)}
             </select>
@@ -2789,6 +2806,11 @@ function SeriesInner() {
           <button onClick={() => { setSelecting((v) => !v); clearPicks(); }} className={`btn-key whitespace-nowrap ${selecting ? 'btn-key-accent' : ''}`}>
             {selecting ? tr('Done') : tr('Select')}
           </button>
+          <button type="button" onClick={(e) => listMenu.openFrom(e.currentTarget)} aria-label={tr('More list actions')} aria-haspopup="menu" aria-expanded={listMenu.open}
+            data-chapter-toolbar-more className="btn-key !px-2.5 sm:hidden">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden><circle cx="5" cy="12" r="1.8" /><circle cx="12" cy="12" r="1.8" /><circle cx="19" cy="12" r="1.8" /></svg>
+          </button>
+          {listMenu.element}
           {/* #214: the rows in columns, or one list the page's width so a long title is read whole. From lg up, where the
               columns are; the Library's own Layout control, so the two read as one habit (lib/chapterView.ts). */}
           <div className="ms-auto hidden lg:block" data-chapter-view={view}>
@@ -2988,7 +3010,7 @@ function SeriesInner() {
       {/* A phone's hero is the cover itself (UI refresh, phone): a 2:3 cover the screen's width is the shape of a phone held
           upright, so it fills the hero edge to edge with real art. The banner is 4.75:1, and a phone showed a slice of its
           middle in a 288-px strip, with the cover and a four-line title squeezed beside it. */}
-      <div data-series-hero className="bleed-lg under-topbar relative h-[min(150vw,82svh)] overflow-hidden max-lg:-mt-[58px] lg:h-[min(56vh,34rem)]">
+      <div data-series-hero className="bleed-lg under-topbar relative h-[min(150vw,82svh)] overflow-hidden max-sm:h-[min(108vw,56svh)] max-lg:-mt-[58px] lg:h-[min(56vh,34rem)]">
         {series && <motion.div className="absolute inset-0" style={{ opacity: reduced ? 1 : artDim }}>{wide ? <HeroArt series={series} version={series.artVersion} banner className="absolute inset-0" /> : <PhoneHeroCover id={id} version={series.artVersion} still={reduced} />}</motion.div>}
         {/* A phone's art is shown, so a short scrim under the bar and a fade at the foot for the title: the desktop's wash
             darkened all of it. */}
