@@ -9,7 +9,8 @@ import { useToast } from '@/components/Toast';
 import { useAuth } from '@/lib/auth';
 import { EmptyState } from '@/components/EmptyState';
 import { ART } from '@/lib/art';
-import { IcChevronLeft, IcChevronRight, IcHeart, IcHome, IcPlus, IcTrash } from '@/components/icons';
+import { IcChevronLeft, IcChevronRight, IcHeart, IcHome, IcImport, IcPlus, IcTrash } from '@/components/icons';
+import { ImportListModal } from '@/components/ListShare';
 import { useRtl } from '@/components/ui';
 import { t as tr } from '@/lib/i18n';
 import { ACCENTS, homeIdsOf, isMine, type ListRow } from '@/lib/lists';
@@ -30,6 +31,9 @@ export default function CollectionsPage() {
   const { user, setSettings } = useAuth();
   const [homeSaving, setHomeSaving] = useState(false);
   const [creating, setCreating] = useState(false);
+  // Import a list file or a .cbl reading list. The dialog (components/ListShare.tsx) lost its way in when the 2026-10-13
+  // squash dropped the Lists page's key; restored 2026-12-21 with .cbl reading orders.
+  const [importing, setImporting] = useState(false);
   // What Delete asks first (ConfirmDialog, UI refresh: it was window.confirm).
   const [deleting, setDeleting] = useState<CollectionRow | null>(null);
   const [name, setName] = useState('');
@@ -133,7 +137,7 @@ export default function CollectionsPage() {
           <div className="-mt-6 px-4 relative">
             <p className="font-display text-lg font-semibold text-fog-50 [text-shadow:0_1px_10px_rgba(0,0,0,0.6)]">{c.name}</p>
             <span className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1">
-              <span className="text-xs text-fog-500">{Number(c.item_count) === 1 ? tr('1 series') : tr('{n} series', { n: Number(c.item_count) })}</span>
+              <span className="text-xs text-fog-500">{Number(c.item_count) === 1 ? tr('1 series') : tr('{n} series', { n: Number(c.item_count) })}{c.order_count ? ` · ${tr('{n} in reading order', { n: c.order_count })}` : ''}</span>
               <ListTags list={c} />
             </span>
             {c.owner && <ListOwnerLine owner={c.owner} className="mt-1.5" />}
@@ -179,7 +183,10 @@ export default function CollectionsPage() {
           <h1 className="font-display text-2xl font-bold lg:text-3xl">{tr('Lists')}</h1>
           <p className="mt-0.5 text-xs text-fog-500">{tr('Choose up to 3 lists for Home. Empty lists stay selected and appear when they have series.')}</p>
         </div>
-        <button onClick={() => setCreating(true)} className="btn-accent ms-auto shrink-0 px-3.5 py-2 text-sm">
+        <button type="button" onClick={() => setImporting(true)} className="btn-key ms-auto shrink-0" data-lists-import>
+          <IcImport width={14} height={14} aria-hidden />{tr('Import')}
+        </button>
+        <button onClick={() => setCreating(true)} className="btn-accent shrink-0 px-3.5 py-2 text-sm">
           <IcPlus width={16} height={16} aria-hidden />{tr('New list')}
         </button>
       </header>
@@ -223,6 +230,7 @@ export default function CollectionsPage() {
         </>
       )}
 
+      {importing && <ImportListModal onClose={() => setImporting(false)} onDone={(id) => router.push(`/collection/?id=${encodeURIComponent(id)}`)} />}
       {creating && (
         // The shared Modal (UI refresh): it was a hand-rolled overlay. It is on the notices' layer stack itself.
         <Modal title={tr('New list')} onClose={() => setCreating(false)}>

@@ -27,6 +27,8 @@ export interface ListRow {
   query?: SmartQuery;
   /** Its first series this reader may see, at most four, in its own order: its card's covers. Absent from an older server. */
   preview?: string[];
+  /** Fork (2026-12-21): how many chapters or issues its reading order has; absent when none. */
+  order_count?: number;
 }
 
 /** The list's own, or -- from an older server, which only ever sent the reader's own -- every one. */

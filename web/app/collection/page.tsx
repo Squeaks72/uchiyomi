@@ -20,6 +20,7 @@ import { useExportList } from '@/components/ListShare';
 import { useContextMenu } from '@/components/ContextMenu';
 import { useSeriesActions } from '@/components/SeriesActions';
 import { selectedText } from '@/lib/counted';
+import { ReadingOrder, useReadingOrder } from '@/components/ReadingOrder';
 
 /** The note with any http(s) address made a link; everything else stays plain text. */
 function Linked({ text }: { text: string }) {
@@ -126,6 +127,8 @@ function CollectionInner() {
   const mine = !!data && isMine(data);
   const smart = data?.kind === 'smart';
   const canEditItems = mine && !smart && !data?.builtin;
+  const { data: order } = useReadingOrder(id, !!data && !data.builtin && !smart);
+  const hasOrder = (order?.total ?? 0) > 0;
   const chosen = listSortOf(user?.settings, id);
   // While editing, the list's own order whatever the chosen sort: it is the order the arrows move.
   const sort: ListSort = editing ? 'manual' : chosen;
@@ -261,16 +264,20 @@ function CollectionInner() {
         )}
       </header>
 
+      {/* Fork (2026-12-21): a hand-picked list may also be a reading order -- chapters or issues across series, in order. */}
+      {data && !data.builtin && !smart && <ReadingOrder listId={id} listName={data.name} canEdit={canEditItems} />}
+
       {isLoading ? (
         <div role="status" aria-busy="true" className="grid grid-cols-3 gap-3 px-4 pt-3 sm:grid-cols-4 lg:grid-cols-6 lg:px-0 2xl:grid-cols-8">
           <span className="sr-only">{tr('Loading…')}</span>
           {Array.from({ length: 8 }).map((_, i) => <div key={i} className="skeleton aspect-[2/3] rounded-2xl" />)}
         </div>
-      ) : items.length === 0 && !wants.length ? (
+      ) : items.length === 0 && !wants.length ? (hasOrder ? null :
         <p className="px-4 pt-10 text-center text-sm text-fog-500 lg:px-0">
           {smart ? tr('Nothing in your library matches this list right now.') : tr('Empty so far — open any series and use “Add to list”.')}
         </p>
-      ) : (
+      ) : (<>
+        {hasOrder && <h2 className="px-4 pt-6 text-xs font-semibold uppercase tracking-wider text-fog-500 lg:px-0">{tr('Series in this list')}</h2>}
         // The Library's own tile (#164): the same unread count, NEW mark, favourite and offline marks, from the same
         // per-reader numbers, and the same right-click menu.
         <div className="grid grid-cols-3 gap-x-3 gap-y-5 px-4 pt-3 sm:grid-cols-4 lg:grid-cols-6 lg:px-0 2xl:grid-cols-8">
@@ -308,7 +315,7 @@ function CollectionInner() {
               onStartSelect={() => { setSelecting(true); setPicked(new Set([s.id])); }} />
           ))}
         </div>
-      )}
+      </>)}
 
       {wants.length > 0 && (
         <section className="px-4 pt-8 lg:px-0" data-list-wants>

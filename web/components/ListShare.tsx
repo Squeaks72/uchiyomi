@@ -28,6 +28,14 @@ export function useExportList() {
   };
 }
 
+/** A .cbl's name and issue count, read here only to describe it before the import; the server reads it properly. */
+export function cblInfo(text: string): { name: string; count: number } | null {
+  if (!/<\s*ReadingList[\s>]/i.test(text)) return null;
+  const head = text.split(/<\s*Books[\s>]/i)[0];
+  const name = (/<\s*Name\s*>([\s\S]*?)<\s*\/\s*Name\s*>/i.exec(head)?.[1] ?? '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').trim();
+  return { name: name || 'Reading list', count: (text.match(/<\s*Book\s/gi) ?? []).length };
+}
+
 interface ListFile { format: string; name: string; items: Array<{ sources?: unknown[] | null }> }
 interface ToAdd { title: string; sources: Array<{ source: string; sourceId: string }> }
 interface Imported { id: string; name: string; added: number; saved: number; toAdd: ToAdd[]; missing: Array<{ source: string; name: string | null; pkgName: string | null; titles: number }> }
@@ -40,6 +48,8 @@ export function ImportListModal({ onClose, onDone }: { onClose: () => void; onDo
   const { data } = useCollections();
   const lists = data?.content ?? [];
   const [file, setFile] = useState<ListFile | null>(null);
+  // Fork (2026-12-21): a ComicRack reading list (.cbl) -- an issue-by-issue reading order, as Kavita and Komga import.
+  const [cbl, setCbl] = useState<{ xml: string; name: string; count: number } | null>(null);
   const [target, setTarget] = useState('');
   const [busy, setBusy] = useState(false);
   const [bad, setBad] = useState(false);
@@ -48,10 +58,13 @@ export function ImportListModal({ onClose, onDone }: { onClose: () => void; onDo
   const withSources = file?.items.filter((i) => i.sources?.length).length ?? 0;
 
   const read = async (f: File | undefined) => {
-    setBad(false); setFile(null);
+    setBad(false); setFile(null); setCbl(null);
     if (!f) return;
     try {
-      const j = JSON.parse(await f.text());
+      const text = await f.text();
+      const c = cblInfo(text);
+      if (c) { setCbl({ xml: text, ...c }); return; }
+      const j = JSON.parse(text);
       if (j?.format !== 'uchiyomi-list' || !Array.isArray(j.items)) throw new Error('format');
       setFile(j);
     } catch { setBad(true); }
@@ -86,7 +99,21 @@ export function ImportListModal({ onClose, onDone }: { onClose: () => void; onDo
     onDone?.(r.id);
     onClose();
   };
+  const runCbl = async () => {
+    if (!cbl) return;
+    setBusy(true);
+    try {
+      const r = await api<{ id: string; name: string; total: number; held: number }>('/api/collections/import-cbl', { json: { xml: cbl.xml, ...(target ? { collectionId: target } : {}) } });
+      toast(tr('Imported “{name}”: {held} of {total} issues are in your library', { name: `⁨${r.name}⁩`, held: r.held, total: r.total }), 'success');
+      qc.invalidateQueries({ queryKey: ['collections'] });
+      qc.invalidateQueries({ queryKey: ['collection'] });
+      qc.invalidateQueries({ queryKey: ['collection-order'] });
+      onDone?.(r.id);
+      onClose();
+    } catch { toast(tr('Could not import that file'), 'error'); setBusy(false); }
+  };
   const run = async () => {
+    if (cbl) return runCbl();
     if (!file) return;
     setBusy(true);
     try {
@@ -145,9 +172,21 @@ export function ImportListModal({ onClose, onDone }: { onClose: () => void; onDo
         </div>
       ) : (<>
       <p className="mb-3 text-xs text-fog-500">{tr('Choose a list file someone exported from Uchiyomi. Titles you already have are added to the list; the rest are saved on it to add later.')}</p>
-      <input ref={input} type="file" accept=".json,application/json" aria-label={tr('List file')} onChange={(e) => void read(e.target.files?.[0])}
+      <p className="mb-3 text-xs text-fog-500">{tr('Or a reading list (.cbl) from Kavita, Komga or ComicRack: its issues become a reading order, matched to your library as it gains them.')}</p>
+      <input ref={input} type="file" accept=".json,application/json,.cbl,application/xml,text/xml" aria-label={tr('List file')} onChange={(e) => void read(e.target.files?.[0])}
         className="block w-full text-xs text-fog-300 file:me-3 file:rounded-lg file:border file:border-ink-700 file:bg-ink-800 file:px-3 file:py-2 file:text-fog-100" />
       {bad && <p role="alert" className="mt-2 text-xs text-rose-300">{tr('That is not an exported Uchiyomi list.')}</p>}
+      {cbl && (
+        <div className="mt-3" data-import-cbl>
+          <p className="mb-2 text-sm text-fog-100">{cbl.count === 1 ? tr('“{name}” · 1 issue', { name: `⁨${cbl.name}⁩` }) : tr('“{name}” · {n} issues', { name: `⁨${cbl.name}⁩`, n: cbl.count })}</p>
+          <label htmlFor="import-cbl-target" className="mb-1 block text-xs font-semibold uppercase tracking-wider text-fog-500">{tr('Import into')}</label>
+          <select id="import-cbl-target" value={target} onChange={(e) => setTarget(e.target.value)}
+            className="w-full rounded-lg border border-ink-700 bg-ink-900/60 px-3 py-2 text-sm text-fog-100">
+            <option value="">{tr('A new list named “{name}”', { name: cbl.name })}</option>
+            {lists.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+          </select>
+        </div>
+      )}
       {file && (
         <div className="mt-3">
           <p className="mb-2 text-sm text-fog-100">{file.items.length === 1 ? tr('“{name}” · 1 title', { name: `⁨${file.name}⁩` }) : tr('“{name}” · {n} titles', { name: `⁨${file.name}⁩`, n: file.items.length })}</p>
@@ -166,7 +205,7 @@ export function ImportListModal({ onClose, onDone }: { onClose: () => void; onDo
         </div>
       )}
       {progress && <p role="status" className="mt-3 text-xs text-fog-300">{tr('Adding {done} of {total}…', progress)}</p>}
-      <button type="button" onClick={run} disabled={!file || busy} className="btn-accent mt-4 w-full py-2.5 text-sm disabled:opacity-50">{tr('Import')}</button>
+      <button type="button" onClick={run} disabled={(!file && !cbl) || busy} className="btn-accent mt-4 w-full py-2.5 text-sm disabled:opacity-50">{tr('Import')}</button>
       </>)}
     </Modal>
   );
