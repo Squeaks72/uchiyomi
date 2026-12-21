@@ -2612,6 +2612,9 @@ export async function findBestMatch(term: string): Promise<{ source: string; sou
   return r && !r.ambiguous ? { source: r.source, sourceId: r.sourceId, title: r.title } : null;
 }
 
+/** How long one round of a search across every source may spend looking up NSFW-flagged results' genres (review #12). */
+const SEARCH_CHECK_BUDGET_MS = 1500;
+
 export default async function sourceRoutes(app: FastifyInstance) {
   app.addHook('preHandler', authenticate);
 
@@ -3863,9 +3866,13 @@ export default async function sourceRoutes(app: FastifyInstance) {
     let per = ans.per;
     if (rating === 'safe') {
       const fetch = ask.length === 1 ? CHECK_FETCH : 3;
+      // Across every source, a short look (review #12, 2026-12-21): the full budget added up to 4 s to EVERY round of a
+      // search, so a round took 4-7 s. A result not checked in time stays hidden, and shows in a later round once the
+      // engine holds its details (it keeps what it fetched), so a shorter look only moves it later, never shows it early.
+      const budgetMs = ask.length === 1 ? CHECK_BUDGET_MS : SEARCH_CHECK_BUDGET_MS;
       per = new Map(await Promise.all([...ans.per].map(async ([id, cell]) => {
         const src = byId.get(id);
-        return [id, src?.isNsfw && cell.items.length ? { ...cell, items: await withCheckedGenres(cell.items, src, { fetch, budgetMs: CHECK_BUDGET_MS }, judge) } : cell] as const;
+        return [id, src?.isNsfw && cell.items.length ? { ...cell, items: await withCheckedGenres(cell.items, src, { fetch, budgetMs }, judge) } : cell] as const;
       })));
     }
 
