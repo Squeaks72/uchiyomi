@@ -77,7 +77,7 @@ before(async () => {
     if (rejectedBearer && req.headers.authorization === rejectedBearer) { res.writeHead(401); res.end(); return; }
     if (refused-- > 0) { res.writeHead(refusalStatus); res.end(); return; }
     if (req.headers.authorization !== `Bearer ${token}` && req.headers.cookie !== `JSESSIONID=${session}` && !req.headers.authorization?.startsWith('Basic ')) { res.writeHead(401); res.end(); return; }
-    res.writeHead(200, { 'content-type': 'image/png' }); res.end(path.endsWith('/page/0') ? Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), Buffer.alloc(400, 7)]) : 'private-image');
+    res.writeHead(200, { 'content-type': 'image/png' }); res.end(path.endsWith('/page/0') ? Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), Buffer.alloc(400, 7)]) : path.endsWith('/thumbnail') ? Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), Buffer.from('private-image')]) : 'private-image');
   });
   server.on('upgrade', (req, socket) => {
     socketAuth = req.headers.authorization; socketPath = req.url!;
@@ -251,7 +251,8 @@ test('an engine authentication failure cannot trigger the adapter website retry,
 test('the cover proxy and engine image fetches share UI session; WebView sends Bearer in its header', async () => {
   const { fetchCoverImage } = await import('../src/routes/images');
   const { suwayomiFetch } = await import('../src/lib/sources/suwayomi/client');
-  assert.equal((await fetchCoverImage(`${base}/api/v1/manga/1/thumbnail`)).toString(), 'private-image');
+  // A PNG by its first bytes: covers are checked to be images before sharp sees them (lib/imageSniff.ts).
+  assert.equal((await fetchCoverImage(`${base}/api/v1/manga/1/thumbnail`)).subarray(8).toString(), 'private-image');
   assert.equal((await suwayomiFetch(`${base}/api/v1/extension/icon/pkg`)).status, 200);
   assert.equal((await suwayomiFetch(`${base}/api/v1/source/1/icon`)).status, 200);
   const { openEngineBrowser, engineBrowserUrl } = await import('../src/lib/sources/suwayomi/engineBrowser');

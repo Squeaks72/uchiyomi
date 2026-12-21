@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import sharp from 'sharp';
+import { assertRaster, rasterFormatOf, svgLane } from '../lib/imageSniff';
 import { IMG_COOKIE, API_TOKEN_PREFIX, resolveApiToken, resolveOpdsBasic, accountActive } from '../lib/auth';
 import { clientZone } from '../lib/clientAddr';
 import { verifyLocalSessionJwt } from '../lib/profileTokens';
@@ -195,7 +196,8 @@ export async function fetchCoverImage(u: string, source?: string, opts: { caller
     const r = await suwayomiFetch(engineTarget, { redirect: 'error', signal: AbortSignal.timeout(20000) })
       .catch(() => { throw Object.assign(new Error('cover'), { statusCode: 502 }); });
     if (!r.ok) throw Object.assign(new Error('cover'), { statusCode: 502 });
-    return readCapped(r, MAX_COVER_BYTES).catch(() => { throw Object.assign(new Error('cover'), { statusCode: 502 }); });
+    // An image by its bytes (lib/imageSniff.ts): the engine keeps whatever the site answered, a Cloudflare page included.
+    return assertRaster(await readCapped(r, MAX_COVER_BYTES).catch(() => { throw Object.assign(new Error('cover'), { statusCode: 502 }); }));
   }
 
   // Before anything else, and before any network call: everything below assumes a real http(s) URL.
@@ -297,7 +299,7 @@ export async function fetchCoverImage(u: string, source?: string, opts: { caller
   if (!r.ok) throw Object.assign(new Error('cover'), { statusCode: 502 });
   // Counted as it decodes and refused past the cap (lib/safeFetch.ts): the caller names this URL, and a 49 KB gzip
   // response decoded into a 48 MiB buffer before anything looked at it.
-  return readCapped(r, MAX_COVER_BYTES).catch(() => { throw Object.assign(new Error('cover'), { statusCode: 502 }); });
+  return assertRaster(await readCapped(r, MAX_COVER_BYTES).catch(() => { throw Object.assign(new Error('cover'), { statusCode: 502 }); }));
 }
 
 /** A Cloudflare refusal: what clearance cookies could get past (v0.59.0). */
@@ -355,10 +357,10 @@ const firstPageInput = async (id: string, ctx: ViewCtx): Promise<Buffer> => {
 
 // Hero frames match the two client viewports (lg desktop strip / phone portrait) so the browser barely crops.
 const ambientComposite = (input: Buffer) =>
-  sharp(input).resize(1600, 1024, { fit: 'cover' }).blur(22).modulate({ brightness: 0.82, saturation: 1.18 }).webp({ quality: 80 }).toBuffer();
+  sharp(assertRaster(input)).resize(1600, 1024, { fit: 'cover' }).blur(22).modulate({ brightness: 0.82, saturation: 1.18 }).webp({ quality: 80 }).toBuffer();
 const heroSharp = async (input: Buffer, ar: HeroAr) => {
   const f = HERO_FRAMES[ar];
-  const meta = await sharp(input).metadata();
+  const meta = await sharp(assertRaster(input)).metadata();
   if (heroFit(meta.width ?? 0, meta.height ?? 0, ar) === 'crop') {
     // shapes are close — a mild saliency crop fills the frame without wrecking the art
     return sharp(input).resize(f.w, f.h, { fit: 'cover', position: 'attention' }).modulate({ brightness: 0.95 }).webp({ quality: 82 }).toBuffer();
@@ -380,7 +382,7 @@ const heroSharp = async (input: Buffer, ar: HeroAr) => {
  * the light brightness step the hero frames take. The page's own gradient keeps the title readable over it.
  */
 const bannerSharp = (input: Buffer) =>
-  sharp(input).resize({ width: HERO_FRAMES.wide.w, withoutEnlargement: true }).modulate({ brightness: 0.95 }).webp({ quality: 82 }).toBuffer();
+  sharp(assertRaster(input)).resize({ width: HERO_FRAMES.wide.w, withoutEnlargement: true }).modulate({ brightness: 0.95 }).webp({ quality: 82 }).toBuffer();
 
 /**
  * Resolve a backdrop's cache variant + producer for (series, style, frame) — shared by the route and warmer. `style` is
@@ -793,6 +795,7 @@ async function sizeAt(input: Buffer, w: number): Promise<{ width: number; height
  * Reintroduce by encoding the whole strip: "a long strip's thumbnail is its top" in tallStrip.int.test.ts sees a 500.
  */
 export async function thumbWebp(input: Buffer, w: number, quality: number): Promise<Buffer> {
+  assertRaster(input);
   const size = await sizeAt(input, w);
   let img = sharp(input).resize({ width: w, withoutEnlargement: true });
   if (size && size.height > WEBP_MAX_SIDE) img = img.extract({ left: 0, top: 0, width: size.width, height: size.width * 4 });
@@ -806,6 +809,7 @@ export async function thumbWebp(input: Buffer, w: number, quality: number): Prom
  * tallStrip.int.test.ts sees a 500.
  */
 export async function pageAtWidth(input: Buffer, w: number, quality: number): Promise<{ buffer: Buffer; contentType: string }> {
+  assertRaster(input);
   const size = await sizeAt(input, w);
   const img = sharp(input).resize({ width: w, withoutEnlargement: true });
   if (!size || size.height <= WEBP_MAX_SIDE) return { buffer: await img.webp({ quality }).toBuffer(), contentType: 'image/webp' };
@@ -830,6 +834,7 @@ export const READ_QUALITY = 85;
  */
 export async function pageForScreen(input: Buffer, type: string, w: number): Promise<{ buffer: Buffer; contentType: string }> {
   const keep = { buffer: input, contentType: type };
+  if (!rasterFormatOf(input)) return keep;
   const m = await sharp(input).metadata().catch(() => null);
   if (!m?.width || !m.height || m.width <= w || (m.pages ?? 1) > 1) return keep;
   const out = await pageAtWidth(input, w, READ_QUALITY).catch(() => null);
@@ -1387,7 +1392,7 @@ async function letterTile(name: string): Promise<Buffer> {
     <text x="32" y="33" fill="#e8e8ee" font-family="system-ui,sans-serif" font-size="34" font-weight="700"
           text-anchor="middle" dominant-baseline="central">${ch}</text>
   </svg>`;
-  return sharp(Buffer.from(svg)).webp({ quality: 80 }).toBuffer();
+  return svgLane(() => sharp(Buffer.from(svg)).webp({ quality: 80 }).toBuffer());
 }
 
 /**
@@ -1406,5 +1411,5 @@ async function coverPlaceholder(width: number): Promise<Buffer> {
       <rect x="3" y="3" width="18" height="18" rx="3"/><path d="m4 16 4-4 4 4 3-3 5 5"/>
     </g>
   </svg>`;
-  return sharp(Buffer.from(svg)).webp({ quality: 80 }).toBuffer();
+  return svgLane(() => sharp(Buffer.from(svg)).webp({ quality: 80 }).toBuffer());
 }

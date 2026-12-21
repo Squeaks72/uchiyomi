@@ -15,6 +15,8 @@ import { createServer, type Server } from 'node:http';
 process.env.DATABASE_URL = process.env.DATABASE_URL || process.env.TEST_DATABASE_URL || 'postgres://x:x@127.0.0.1:1/x';
 process.env.JWT_SECRET = process.env.JWT_SECRET || 'test-secret-at-least-16-chars';
 
+// A PNG by its first bytes: a cover is checked to be an image before sharp sees it (lib/imageSniff.ts).
+const OK_COVER = Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), Buffer.from('ok-cover')]);
 let engine: Server;
 let engineUrl = '';
 let hits: string[] = [];
@@ -29,7 +31,7 @@ before(async () => {
     // and nothing else on the origin (coverProxy.test.ts); a `/redirect` here would be refused before any fetch.
     if (req.url === REDIRECTING) { res.writeHead(302, { location: `${engineUrl}/private` }); res.end(); return; }
     if (req.url === '/private') { res.writeHead(200, { 'content-type': 'image/png' }); res.end('SHOULD NEVER BE SERVED'); return; }
-    res.writeHead(200, { 'content-type': 'image/png' }); res.end('ok-cover');
+    res.writeHead(200, { 'content-type': 'image/png' }); res.end(OK_COVER);
   });
   await new Promise<void>((r) => engine.listen(0, '127.0.0.1', r));
   const port = (engine.address() as { port: number }).port;
@@ -43,7 +45,7 @@ after(async () => { await new Promise<void>((r) => engine.close(() => r())); });
 test('a direct 200 from the engine origin is fetched', async () => {
   hits = [];
   const buf = await fetchCoverImage(`${engineUrl}${COVER}`);
-  assert.equal(buf.toString(), 'ok-cover');
+  assert.deepEqual(buf, OK_COVER);
   assert.deepEqual(hits, [COVER]);
 });
 

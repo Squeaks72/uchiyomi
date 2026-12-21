@@ -1,4 +1,5 @@
 import sharp from 'sharp';
+import { assertRaster } from './imageSniff';
 
 const hx = (n: number) => Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, '0');
 
@@ -9,6 +10,7 @@ const hx = (n: number) => Math.max(0, Math.min(255, Math.round(n))).toString(16)
  * saturated color (frequency weighted by saturation). Falls back to `dominant`.
  */
 export async function dominantHex(input: Buffer): Promise<string> {
+  assertRaster(input); // never an HTML or SVG body into librsvg (lib/imageSniff.ts)
   try {
     const { data } = await sharp(input).resize(28, 28, { fit: 'cover' }).removeAlpha().raw().toBuffer({ resolveWithObject: true });
     const buckets = new Map<string, { r: number; g: number; b: number; n: number; s: number }>();

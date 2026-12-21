@@ -1,5 +1,6 @@
 import path from 'node:path';
 import sharp from 'sharp';
+import { svgLane } from '../imageSniff';
 
 /**
  * Translated pages, step 3: the translated copy of a page. Each translated bubble is painted over in the bubble's own
@@ -277,6 +278,7 @@ export async function renderPage(bytes: Buffer, regions: Region[], lang: string,
   }
   const img = sharp(bytes).composite(comps);
   const fmt = meta.format === 'png' ? 'png' : meta.format === 'webp' ? 'webp' : 'jpeg';
-  const buffer = await (fmt === 'png' ? img.png() : fmt === 'webp' ? img.webp({ quality: 88 }) : img.jpeg({ quality: 88, mozjpeg: true })).toBuffer();
+  // The boxes are SVG: drawn one at a time (lib/imageSniff.ts svgLane), never beside another librsvg parse.
+  const buffer = await svgLane(() => (fmt === 'png' ? img.png() : fmt === 'webp' ? img.webp({ quality: 88 }) : img.jpeg({ quality: 88, mozjpeg: true })).toBuffer());
   return { buffer, contentType: `image/${fmt}` };
 }
