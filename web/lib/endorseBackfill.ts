@@ -51,6 +51,7 @@ export function backfillNowLine(s: BackfillStatus): string {
   if (s.window.open) {
     if (s.why === 'cap') return `${tr('Tonight’s share is done')} · ${tonight}`;
     if (s.why === 'waiting') return `${tr('Every series left is waiting for its source')} · ${tonight}`;
+    if (s.why === 'resting') return `${tr('Sources resting between batches')} · ${tonight}`;
     return tonight;
   }
   return tr('Runs at night, {from} to {to}, at most {cap} chapters a night and {per} per source', {
@@ -76,6 +77,7 @@ export function backfillWhyText(why: string): string {
     case 'source_off': return tr('its main source is switched off');
     case 'source_not_loaded': return tr('its main source is not loaded');
     case 'failed': return tr('some chapters would not download; tried again tomorrow');
+    case 'source_backoff': return tr('its main source had trouble; the backfill leaves it alone for a while');
     case 'busy': return tr('a download for it was running');
     default: return why;
   }

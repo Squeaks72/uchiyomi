@@ -2548,6 +2548,11 @@ CREATE TABLE IF NOT EXISTS endorse_backfill_night (
   moved     int NOT NULL DEFAULT 0,
   PRIMARY KEY (night, source_id)
 );
+-- Its pacing per source and night (2026-12-22): when the source may be asked again (a rest between batches, or a back-off after a
+-- failure), how many back-offs it earned tonight, and the last failure in the backfill's own words. A new night starts afresh.
+ALTER TABLE endorse_backfill_night ADD COLUMN IF NOT EXISTS rest_until timestamptz;
+ALTER TABLE endorse_backfill_night ADD COLUMN IF NOT EXISTS backoff    int NOT NULL DEFAULT 0;
+ALTER TABLE endorse_backfill_night ADD COLUMN IF NOT EXISTS last_fail  text;
 -- Members reach the sources only when an admin allows it (2026-11-18): "may download" becomes opt-in. Once, existing members without an
 -- explicit choice are set to not allowed, and new members default to it. An admin turns it on per member as before.
 ALTER TABLE server_settings ADD COLUMN IF NOT EXISTS members_download_optin boolean NOT NULL DEFAULT false;

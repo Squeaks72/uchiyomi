@@ -21,13 +21,15 @@ if (DSN) {
   process.env.MIN_FREE_GB = '0';
   process.env.UCHIYOMI_PING_URL = '';
   process.env.ENDORSE_BACKFILL_HOURS = '23-7';
+  // The rest between a source's batches is the pacing tests' own (below); the others run their batches back to back.
+  process.env.ENDORSE_BACKFILL_REST_MIN = '0';
 }
 const skip = DSN ? false : 'set TEST_DATABASE_URL to run';
 if (!DSN) process.env.DATABASE_URL ||= 'postgres://unused:unused@127.0.0.1:1/unused';
 
 const LIB = 'lib_ebf';
-const A = 'ebf-a', B = 'ebf-b', OTHER = 'ebf-other';
-const S = { one: 's_ebf_one', two: 's_ebf_two', cool: 's_ebf_cool', fresh: 's_ebf_fresh' };
+const A = 'ebf-a', B = 'ebf-b', OTHER = 'ebf-other', C = 'ebf-c', D = 'ebf-d', E = 'ebf-e';
+const S = { one: 's_ebf_one', two: 's_ebf_two', cool: 's_ebf_cool', fresh: 's_ebf_fresh', pc: 's_ebf_pc', pd: 's_ebf_pd', pe: 's_ebf_pe' };
 const ALL = Object.values(S);
 
 function fake(id: string) {
@@ -85,7 +87,7 @@ before(async () => {
   ({ q } = (await import('../src/lib/db')) as any);
   await migrate();
   const { registerAdapter } = await import('../src/lib/sources');
-  for (const id of [A, B, OTHER]) registerAdapter(fake(id) as any);
+  for (const id of [A, B, OTHER, C, D, E]) registerAdapter(fake(id) as any);
   bf = await import('../src/lib/endorseBackfill');
   await q('DELETE FROM lib_series WHERE id = ANY($1)', [ALL]);
   await q('DELETE FROM endorse_backfill_state');
@@ -121,7 +123,7 @@ after(async () => {
   await q(`DELETE FROM repair_journal WHERE series_ids && $1::text[]`, [ALL]).catch(() => {});
   await q(`DELETE FROM repair_runs WHERE kind = 'hand:switch' AND target->>'seriesId' = ANY($1)`, [ALL]).catch(() => {});
   await q('DELETE FROM lib_series WHERE id = ANY($1)', [ALL]).catch(() => {});
-  await q('DELETE FROM source_health WHERE source_id = $1', [B]).catch(() => {});
+  await q('DELETE FROM source_health WHERE source_id = ANY($1)', [[B, E]]).catch(() => {});
 });
 
 test('the night window, the night a moment belongs to and when the next one opens', () => {
@@ -258,4 +260,101 @@ test('Undo puts the imported files back and takes the series out of the backfill
   assert.equal((await q('SELECT state FROM endorse_backfill WHERE series_id = $1', [S.two]))[0].state, 'undone');
   const st = await bf.backfillStatus();
   assert.equal(st.undone, 1);
+});
+
+/** Queue one of the pacing tests' series by hand (the seed ran once, before they existed). */
+async function queue(id: string, source: string, planned: number) {
+  const { randomUUID } = await import('node:crypto');
+  await q(`INSERT INTO endorse_backfill (series_id, source_id, planned, run_id) VALUES ($1, $2, $3, $4::uuid)`, [id, source, planned, randomUUID()]);
+}
+const range = (n: number) => Array.from({ length: n }, (_, i) => i + 1);
+
+test('a back-off lasts 30 minutes, then two hours, then the rest of the night', () => {
+  const w = { from: 23, to: 7 };
+  const t = at(23, 21);
+  assert.equal(bf.backoffUntil(1, t, w).getTime() - t.getTime(), 30 * 60_000);
+  assert.equal(bf.backoffUntil(2, t, w).getTime() - t.getTime(), 2 * 3600_000);
+  assert.equal(bf.backoffUntil(3, t, w).getTime(), new Date(2026, 11, 22, 7, 0).getTime());
+  assert.equal(bf.backoffUntil(3, at(3, 22), w).getTime(), new Date(2026, 11, 22, 7, 0).getTime(), 'after midnight: this morning');
+});
+
+test('paced: three chapters a batch, a rest between a source\'s batches, two sources side by side', { skip }, async () => {
+  process.env.ENDORSE_BACKFILL_REST_MIN = '6';
+  try {
+    await q(`UPDATE endorse_backfill SET state = 'done' WHERE state = 'queued'`);
+    await seed(S.pc, C, 7, range(7));
+    await seed(S.pd, D, 2, range(2));
+    await queue(S.pc, C, 7);
+    await queue(S.pd, D, 2);
+    const start = at(23, 24).getTime();
+    let now = start;
+    bf.setBackfillClock(() => new Date(now));
+    const calls: Array<[string, number, number]> = [];
+    bf.setBatchRunner((async (sid: string, steps: any[]) => { calls.push([sid, steps.length, (now - start) / 60_000]); return fakeRunner(sid, steps); }) as any);
+    const moved = await bf.backfillTick(undefined, { freeBytes: async () => 1e15, sleep: async (ms) => { now += ms; } });
+    assert.equal(moved, 9);
+    // d has fewer chapters left, so it goes first; both start at once. c then waits its rest before each batch.
+    assert.deepEqual(calls, [[S.pd, 2, 0], [S.pc, 3, 0], [S.pc, 3, 6], [S.pc, 1, 12]]);
+    const rows = await q('SELECT series_id, moved, state FROM endorse_backfill WHERE series_id = ANY($1) ORDER BY series_id', [[S.pc, S.pd]]);
+    assert.deepEqual(rows.map((r: any) => [r.series_id, r.moved, r.state]), [[S.pc, 7, 'done'], [S.pd, 2, 'done']]);
+  } finally {
+    process.env.ENDORSE_BACKFILL_REST_MIN = '0';
+    bf.setBatchRunner(fakeRunner as any);
+  }
+});
+
+test('a backfill failure stays the backfill\'s: no cooldown for the updater, the source backed off for the backfill, its chapters waiting for that and not a day', { skip }, async () => {
+  process.env.ENDORSE_BACKFILL_REST_MIN = '6';
+  const { reportFail } = await import('../src/lib/sourceHealth');
+  try {
+    await q(`UPDATE endorse_backfill SET state = 'done' WHERE state = 'queued'`);
+    await q('DELETE FROM source_health WHERE source_id = $1', [E]);
+    await seed(S.pe, E, 4, range(4));
+    await queue(S.pe, E, 4);
+    const start = at(23, 25).getTime();
+    let now = start;
+    bf.setBackfillClock(() => new Date(now));
+    const calls: Array<[number, number]> = [];
+    bf.setBatchRunner((async (sid: string, steps: any[]) => {
+      calls.push([steps.length, (now - start) / 60_000]);
+      if (calls.length > 1) return fakeRunner(sid, steps);
+      // The first batch: the site serves the first chapter, then half of the second -- what Zinmanga did on the first night.
+      await reportFail(E, 'blocked', '40/48 pages downloaded (HTTP 424)');
+      return fakeRunner(sid, steps.slice(0, 1));
+    }) as any);
+    let seen: any = null;
+    const moved = await bf.backfillTick(undefined, {
+      freeBytes: async () => 1e15,
+      sleep: async (ms) => {
+        if (!seen) {
+          seen = {
+            health: (await q('SELECT blocked_until, status FROM source_health WHERE source_id = $1', [E]))[0] ?? null,
+            night: (await q(`SELECT backoff, rest_until, last_fail FROM endorse_backfill_night WHERE night = '2026-12-25' AND source_id = $1`, [E]))[0],
+            row: (await q('SELECT moved, last_why, retry_after, failed FROM endorse_backfill WHERE series_id = $1', [S.pe]))[0],
+          };
+        }
+        now += ms;
+      },
+    });
+    assert.equal(seen.health, null, 'nothing in source_health: the updater and the reader are not turned away');
+    assert.equal(seen.night.backoff, 1);
+    assert.equal(new Date(seen.night.rest_until).getTime(), start + 30 * 60_000);
+    assert.match(seen.night.last_fail, /blocked: 40\/48 pages downloaded \(HTTP 424\)/);
+    assert.equal(seen.row.moved, 1);
+    assert.equal(seen.row.last_why, 'source_backoff');
+    assert.equal(seen.row.retry_after, null, 'the source\'s back-off holds it, not a retry time of its own');
+    const failed = Object.values(seen.row.failed) as any[];
+    assert.equal(failed.length, 2);
+    assert.ok(failed.every((f) => f.n === 1 && f.after === start + 30 * 60_000), 'the chapters it did not land wait out the back-off, not a day');
+    // After the back-off: one chapter a batch for the rest of the night, with the rest between them.
+    assert.deepEqual(calls, [[3, 0], [1, 30], [1, 36], [1, 42]]);
+    assert.equal(moved, 4);
+    assert.equal((await q('SELECT state FROM endorse_backfill WHERE series_id = $1', [S.pe]))[0].state, 'done');
+    // Outside the backfill the same failure still cools the source, as it always did.
+    await reportFail(E, 'blocked', '40/48 pages downloaded (HTTP 424)');
+    assert.ok((await q('SELECT blocked_until FROM source_health WHERE source_id = $1', [E]))[0].blocked_until);
+  } finally {
+    process.env.ENDORSE_BACKFILL_REST_MIN = '0';
+    bf.setBatchRunner(fakeRunner as any);
+  }
 });

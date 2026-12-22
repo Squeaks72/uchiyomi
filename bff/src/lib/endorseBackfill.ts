@@ -22,6 +22,24 @@
 //   turns (the one that moved least tonight goes next). Nothing below a free-space floor (ENDORSE_BACKFILL_MIN_FREE_GB, 50).
 //   ENDORSE_BACKFILL=off stops it.
 //
+// PACE (2026-12-22, after the first night)
+//   The first night moved its 600 chapters in 70 minutes, ten chapters a batch, each chapter's pages four at a time with no gap,
+//   and Zinmanga.net and Manhwa18.cc answered with half-served chapters ("40/48 pages downloaded (HTTP 424)"), which put them in
+//   the shared 30-minute cooldown the updater and the reader obey. The caps were never what bit; the bursts were. So:
+//   - pages: one at a time, a fresh 0.5-1.5 s pause between them (PAGE_GAP_MS, lib/pace.ts withSlowPace) -- a 40-page chapter is
+//     about a minute, the pace of someone reading quickly, not a bulk download;
+//   - chapters: BATCH (3) per batch, then the source rests SOURCE_REST (6 min) before its next; about 18 chapters an hour on
+//     one source at most, so the per-source cap is spread over the whole night instead of taken in one go;
+//   - sources: up to LANES (4) batches side by side, each on another source and another image server (lib/pace.ts rateKeyOf),
+//     the source that moved least tonight first. Four lanes of one page at a time is the same four requests in flight as one
+//     chapter used to be, spread over four sites instead of hammering one;
+//   - a failure: a batch whose source failed (a refusal, a half-served chapter, the site down) backs that source off for the
+//     backfill alone -- BACKOFF (30 min, then 2 h, then the rest of the night) -- and its next batch is one chapter. The
+//     chapters it did not land wait out the back-off, not a day. The failure never reaches source_health
+//     (lib/sourceHealth.ts withOwnFailures): it is the backfill's burst, and the updater and the reader are not turned away
+//     for it. The pace a 429 earns (lib/pace.ts) still applies to everyone: the site asked for room.
+//   The rests and back-offs are kept per night and source in endorse_backfill_night, so a restart (the 04:00 update) keeps them.
+//
 // RESUMABLE
 //   Everything that matters is in the database: the queue (endorse_backfill), what each night moved per source
 //   (endorse_backfill_night, so the caps hold across a restart), and the chapters still to move are worked out again from the
@@ -37,6 +55,8 @@ import { randomUUID } from 'node:crypto';
 import { q, one } from './db';
 import { runtime } from './runtime';
 import { busyWith, heavyTurn } from './quietGate';
+import { rateKeyOf, withSlowPace } from './pace';
+import { withOwnFailures } from './sourceHealth';
 import { DL_ROOT } from './library';
 import { getSource } from './sources';
 import { visibleToAll } from './visibility';
@@ -61,10 +81,22 @@ export const nightMax = (): number => envInt('ENDORSE_BACKFILL_NIGHT_MAX', 600, 
 export const sourceMax = (): number => envInt('ENDORSE_BACKFILL_SOURCE_MAX', 200, 1);
 const minFreeBytes = (): number => envInt('ENDORSE_BACKFILL_MIN_FREE_GB', 50) * 1024 ** 3;
 export const backfillOff = (): boolean => /^(off|0|false|no)$/i.test(process.env.ENDORSE_BACKFILL ?? '');
-/** Chapters per refetch job: short enough that a heavy turn is minutes, not an hour. */
-export const BATCH = 10;
+/** Chapters per refetch job on one source: three chapters at the page pace below are a few minutes of one site's time. */
+export const BATCH = 3;
+/** A source's batch after a back-off tonight: one chapter, to see whether it answers again before asking for more. */
+export const PROBE_BATCH = 1;
+/** Batches side by side, each on its own source and image server (ENDORSE_BACKFILL_LANES, default 4). */
+export const lanes = (): number => Math.min(8, envInt('ENDORSE_BACKFILL_LANES', 4, 1));
+/** How long a source rests after a batch before its next one (ENDORSE_BACKFILL_REST_MIN, default 6 minutes). */
+export const sourceRestMs = (): number => envInt('ENDORSE_BACKFILL_REST_MIN', 6) * 60_000;
+/** A failed batch's source is left alone this long by the backfill, by how many back-offs it earned tonight; after the last, the night. */
+export const BACKOFF_MS = [30 * 60_000, 2 * 3600_000];
+/** The page pace inside a batch: one page at a time, a fresh draw from this range between them (lib/pace.ts withSlowPace). */
+export const PAGE_GAP_MS: [number, number] = [500, 1500];
 /** A series whose main source is not usable is looked at again after this long. */
 export const SKIP_RETRY_MS = 3 * 3600_000;
+/** A source in a cooldown is looked at again when the cooldown ends, a minute after, but not sooner than this. */
+const COOL_RETRY_MIN_MS = 15 * 60_000;
 /** A chapter that failed is tried again after a day; after FAIL_MAX tries it is left as it is. */
 const FAIL_RETRY_MS = 24 * 3600_000;
 export const FAIL_MAX = 3;
@@ -81,6 +113,15 @@ export function nightOf(d: Date, w = windowHours()): string {
   if (w.from > w.to && d.getHours() < w.to) x.setDate(x.getDate() - 1);
   const p = (n: number) => String(n).padStart(2, '0');
   return `${x.getFullYear()}-${p(x.getMonth() + 1)}-${p(x.getDate())}`;
+}
+
+/** When the window `d` is in closes (the next `to` hour). */
+export function windowEnd(d: Date, w = windowHours()): Date {
+  const x = new Date(d);
+  x.setMinutes(0, 0, 0);
+  if (x.getHours() >= w.to) x.setDate(x.getDate() + 1);
+  x.setHours(w.to);
+  return x;
 }
 
 /** When the next window opens, from `d` (d itself when inside one). */
@@ -149,8 +190,10 @@ export async function seedBackfill(): Promise<{ seeded: boolean; series: number;
 
 export interface BackfillRow {
   series_id: string; source_id: string; planned: number; moved: number; kept: number; state: string; run_id: string;
-  retry_after: Date | null; last_why: string | null; failed: Record<string, { n: number; at: number }>; started_at: Date | null;
+  retry_after: Date | null; last_why: string | null; failed: Record<string, FailedTry>; started_at: Date | null;
 }
+/** A chapter's failed tries: how many, the last (epoch ms), and when it may be tried again if not a day later (a back-off). */
+export interface FailedTry { n: number; at: number; after?: number }
 
 /** What tonight moved so far, per source. */
 async function tonight(night: string): Promise<Map<string, number>> {
@@ -158,39 +201,97 @@ async function tonight(night: string): Promise<Map<string, number>> {
     .map((r) => [r.source_id, Number(r.moved)]));
 }
 
+/** Tonight's pacing per source: when it may be asked again, and how many back-offs it earned. */
+async function paceTonight(night: string): Promise<Map<string, { restUntil: number; backoff: number }>> {
+  return new Map((await q<{ source_id: string; rest_until: Date | null; backoff: number }>(
+    'SELECT source_id, rest_until, backoff FROM endorse_backfill_night WHERE night = $1::date', [night]))
+    .map((r) => [r.source_id, { restUntil: r.rest_until ? new Date(r.rest_until).getTime() : 0, backoff: Number(r.backoff) || 0 }]));
+}
+
+/** One batch of a round: the series, and how many of its chapters it may take. */
+export interface Pick { row: BackfillRow; budget: number }
+
 /**
- * The next series to work, or why none. Sources take turns: among the queued series whose main source is usable and under its
- * per-source cap tonight, the source that moved least tonight goes first, and within it the series with the fewest chapters left
- * (each one finished is a whole series done, and an Undo to offer). Series on a source that is not usable are passed over for
- * SKIP_RETRY_MS, saying why.
+ * The next round: up to `lanes()` batches, each on another source and image server, or why none. Sources take turns: among the
+ * queued series whose main source is usable, under its per-source cap tonight and not resting, the source that moved least
+ * tonight goes first, and within it the series with the fewest chapters left (each one finished is a whole series done, and an
+ * Undo to offer). Series on a source that is not usable are passed over, saying why: until its cooldown ends when it is cooling,
+ * else for SKIP_RETRY_MS. `resting`: every source that could go is resting; `until` says when the first may go again.
  */
-export async function pickNext(night: string): Promise<{ row: BackfillRow; budget: number } | { none: 'cap' | 'empty' | 'waiting' }> {
+export async function pickRound(night: string): Promise<{ picks: Pick[] } | { none: 'cap' | 'empty' | 'waiting' | 'resting'; until?: Date }> {
   const moved = await tonight(night);
   const total = [...moved.values()].reduce((a, n) => a + n, 0);
   if (total >= nightMax()) return { none: 'cap' };
+  const now = clock().getTime();
   const rows = await q<BackfillRow>(
     `SELECT series_id, source_id, planned, moved, kept, state, run_id::text AS run_id, retry_after, last_why, failed, started_at
        FROM endorse_backfill WHERE state = 'queued' AND (retry_after IS NULL OR retry_after <= $1)
-      ORDER BY planned - moved, series_id`, [clock()]);
+      ORDER BY planned - moved, series_id`, [new Date(now)]);
   if (!rows.length) {
     const left = await one<{ n: number }>(`SELECT count(*)::int AS n FROM endorse_backfill WHERE state = 'queued'`);
     return { none: left?.n ? 'waiting' : 'empty' };
   }
-  const { standingsOf } = await import('./sourceStanding.js');
-  const standing = await standingsOf([...new Set(rows.map((r) => r.source_id))]);
+  const { standingRows, standingOf } = await import('./sourceStanding.js');
+  const ids = [...new Set(rows.map((r) => r.source_id))];
+  const healthRows = await standingRows(ids);
   const usable: BackfillRow[] = [];
   for (const r of rows) {
-    const st = standing.get(r.source_id) ?? 'usable';
+    const h = healthRows.get(r.source_id);
+    const st = standingOf(r.source_id, h);
     if (st === 'usable') { usable.push(r); continue; }
+    // A cooldown says when it ends: the series is looked at again then, not hours later (the first night parked Zinmanga's series
+    // three hours for a 30-minute cooldown). Measured on the real clock, as the cooldown is.
+    const left = h?.blocked_until ? new Date(h.blocked_until).getTime() - Date.now() : 0;
+    const wait = st === 'cooling' ? Math.min(SKIP_RETRY_MS, Math.max(COOL_RETRY_MIN_MS, left + 60_000)) : SKIP_RETRY_MS;
     await q(`UPDATE endorse_backfill SET retry_after = $2, last_why = $3 WHERE series_id = $1`,
-      [r.series_id, new Date(clock().getTime() + SKIP_RETRY_MS), `source_${st}`]);
+      [r.series_id, new Date(now + wait), `source_${st}`]);
   }
   const under = usable.filter((r) => (moved.get(r.source_id) ?? 0) < sourceMax());
   if (!under.length) return { none: usable.length ? 'cap' : 'waiting' };
-  under.sort((a, b) => (moved.get(a.source_id) ?? 0) - (moved.get(b.source_id) ?? 0));
-  const row = under[0];
-  const budget = Math.min(BATCH, nightMax() - total, sourceMax() - (moved.get(row.source_id) ?? 0));
-  return { row, budget };
+  const pace = await paceTonight(night);
+  const ready = under.filter((r) => (pace.get(r.source_id)?.restUntil ?? 0) <= now);
+  if (!ready.length) {
+    const until = Math.min(...under.map((r) => pace.get(r.source_id)?.restUntil ?? now));
+    return { none: 'resting', until: new Date(until) };
+  }
+  // One series per source, the sources by what they moved tonight (stable: the rows' own order breaks a tie).
+  const first = new Map<string, BackfillRow>();
+  for (const r of ready) if (!first.has(r.source_id)) first.set(r.source_id, r);
+  const order = [...first.values()].sort((a, b) => (moved.get(a.source_id) ?? 0) - (moved.get(b.source_id) ?? 0));
+  const picks: Pick[] = [];
+  const keys = new Set<string>();
+  let room = nightMax() - total;
+  for (const row of order) {
+    if (picks.length >= lanes() || room <= 0) break;
+    const key = rateKeyOf(row.source_id);
+    if (keys.has(key)) continue;
+    keys.add(key);
+    const batch = (pace.get(row.source_id)?.backoff ?? 0) > 0 ? PROBE_BATCH : BATCH;
+    const budget = Math.min(batch, room, sourceMax() - (moved.get(row.source_id) ?? 0));
+    room -= budget;
+    picks.push({ row, budget });
+  }
+  return { picks };
+}
+
+/** The first batch of the next round, or why none (the single-lane view of pickRound). */
+export async function pickNext(night: string): Promise<Pick | { none: 'cap' | 'empty' | 'waiting' | 'resting'; until?: Date }> {
+  const r = await pickRound(night);
+  return 'none' in r ? r : r.picks[0];
+}
+
+/** Write a source's pacing tonight: when it may be asked again, and (on a failure) one more back-off and what failed. */
+async function notePace(night: string, sourceId: string, restUntil: Date, fail?: string): Promise<void> {
+  await q(`INSERT INTO endorse_backfill_night (night, source_id, moved, rest_until, backoff, last_fail) VALUES ($1::date, $2, 0, $3, $4, $5)
+           ON CONFLICT (night, source_id) DO UPDATE SET rest_until = GREATEST(endorse_backfill_night.rest_until, EXCLUDED.rest_until),
+             backoff = endorse_backfill_night.backoff + EXCLUDED.backoff, last_fail = COALESCE(EXCLUDED.last_fail, endorse_backfill_night.last_fail)`,
+    [night, sourceId, restUntil, fail ? 1 : 0, fail ? fail.slice(0, 300) : null]);
+}
+
+/** How long the backfill leaves a source alone after its `level`-th failed batch tonight (1-based): BACKOFF_MS, then the night. */
+export function backoffUntil(level: number, at: Date, w = windowHours()): Date {
+  const ms = BACKOFF_MS[level - 1];
+  return ms !== undefined ? new Date(at.getTime() + ms) : windowEnd(at, w);
 }
 
 /** A batch's chapters: what it lands, and what failed. Injected in tests; the real one is runEndorse and waiting for its job. */
@@ -239,7 +340,10 @@ export interface EndorseUndo { seriesId: string; title?: string; source: string;
  * One batch of one series: plan, run, count, journal. Answers how many chapters moved. The series is marked done when nothing is
  * left to move (what stays is counted as kept).
  */
-export async function workSeries(row: BackfillRow, budget: number, log?: Log): Promise<{ moved: number; done: boolean; why?: string }> {
+export async function workSeries(
+  row: BackfillRow, budget: number, log?: Log,
+  o: { faulted?: () => Promise<Date | null> } = {},
+): Promise<Worked> {
   const s = await one<{ source_id: string | null; title: string; deleted_at: Date | null; merged_into: string | null }>(
     'SELECT source_id, title, deleted_at, merged_into FROM lib_series WHERE id = $1', [row.series_id]);
   const finish = async (why: string | null, kept: number) => {
@@ -256,11 +360,14 @@ export async function workSeries(row: BackfillRow, budget: number, log?: Log): P
   // Imports and other sources' downloads alike: every step onto the main (a hand endorsement plans its own source, never this).
   const imports = review.steps.filter((t) => t.source === row.source_id);
   const given = imports.filter((t) => (failed[t.bookId]?.n ?? 0) >= FAIL_MAX).length;
-  const ready = imports.filter((t) => (failed[t.bookId]?.n ?? 0) < FAIL_MAX && (failed[t.bookId]?.at ?? 0) < now - FAIL_RETRY_MS);
+  // A chapter that failed is tried again a day later -- or, when its batch failed because the source did (a back-off), once the
+  // back-off is over (`after`).
+  const dueAt = (f: FailedTry | undefined) => (f ? f.after ?? f.at + FAIL_RETRY_MS : 0);
+  const ready = imports.filter((t) => (failed[t.bookId]?.n ?? 0) < FAIL_MAX && dueAt(failed[t.bookId]) <= now);
   if (!ready.length) {
     const waiting = imports.length - given;
     if (waiting > 0) {
-      const next = Math.min(...imports.filter((t) => (failed[t.bookId]?.n ?? 0) < FAIL_MAX).map((t) => failed[t.bookId]!.at)) + FAIL_RETRY_MS;
+      const next = Math.min(...imports.filter((t) => (failed[t.bookId]?.n ?? 0) < FAIL_MAX).map((t) => dueAt(failed[t.bookId])));
       await q(`UPDATE endorse_backfill SET retry_after = $2, last_why = 'failed' WHERE series_id = $1`, [row.series_id, new Date(next)]);
       return { moved: 0, done: false, why: 'failed' };
     }
@@ -288,13 +395,18 @@ export async function workSeries(row: BackfillRow, budget: number, log?: Log): P
   const stamped = new Set((await q<{ id: string }>('SELECT id FROM lib_books WHERE id = ANY($1::text[]) AND source_id = $2',
     [take.map((t) => t.bookId), row.source_id])).map((r) => r.id));
   const landed = take.filter((t) => stamped.has(t.bookId)).map((t) => t.bookId);
-  const nextFailed = { ...failed };
+  // The source failed in this batch: the backfill backs it off (backfillTick), and what did not land waits for that, not a day.
+  const backoff = landed.length < take.length && o.faulted ? await o.faulted() : null;
+  const nextFailed: Record<string, FailedTry> = { ...failed };
   for (const t of take) {
     if (stamped.has(t.bookId)) { delete nextFailed[t.bookId]; continue; }
-    nextFailed[t.bookId] = { n: (failed[t.bookId]?.n ?? 0) + 1, at: now };
+    nextFailed[t.bookId] = { n: (failed[t.bookId]?.n ?? 0) + 1, at: now, ...(backoff ? { after: backoff.getTime() } : {}) };
   }
+  // No retry_after for a back-off: the source's own rest (endorse_backfill_night.rest_until) holds every series on it, and the
+  // status reads the time from there.
+  const why = backoff ? 'source_backoff' : landed.length ? null : 'failed';
   await q(`UPDATE endorse_backfill SET moved = moved + $2, failed = $3::jsonb, last_why = $4, retry_after = NULL WHERE series_id = $1`,
-    [row.series_id, landed.length, JSON.stringify(nextFailed), landed.length ? null : 'failed']);
+    [row.series_id, landed.length, JSON.stringify(nextFailed), why]);
   if (landed.length) {
     await q(`INSERT INTO endorse_backfill_night (night, source_id, moved) VALUES ($1::date, $2, $3)
              ON CONFLICT (night, source_id) DO UPDATE SET moved = endorse_backfill_night.moved + EXCLUDED.moved`,
@@ -308,11 +420,14 @@ export async function workSeries(row: BackfillRow, budget: number, log?: Log): P
     });
     await settleRun(row, s.title);
     log?.info(`endorse backfill: ${s.title}: ${landed.length} of ${take.length} chapter${take.length === 1 ? '' : 's'} moved onto ${sourceName}`);
-  } else {
+  } else if (!backoff) {
     log?.warn(`endorse backfill: ${s.title}: none of ${take.length} chapter${take.length === 1 ? '' : 's'} could be moved; tried again tomorrow`);
   }
-  return { moved: landed.length, done: false };
+  return { moved: landed.length, done: false, asked: true };
 }
+
+/** What one batch did: how many chapters moved, whether the series is finished, why not, and whether the source was asked at all. */
+export interface Worked { moved: number; done: boolean; why?: string; asked?: boolean }
 
 /** Keep (or refresh) the series' hand run, so Recent repairs lists it with its Undo. */
 async function settleRun(row: BackfillRow, title: string): Promise<void> {
@@ -328,10 +443,44 @@ let now_: { state: 'idle' | 'running' | 'paused'; why?: string; seriesId?: strin
 let ticking = false;
 
 /**
- * One look: inside the window and with the server quiet, batches one after another until tonight's cap, the window's end or a
- * busy server. Answers how many chapters moved.
+ * One batch of a round, on its own source: inside the slow page pace and with its failures kept to itself. After it the source
+ * rests SOURCE_REST, or -- when the source failed in it -- is backed off (BACKOFF_MS, then the rest of the night).
  */
-export async function backfillTick(log?: Log, o: { freeBytes?: () => Promise<number | null> } = {}): Promise<number> {
+async function runLane(p: Pick, night: string, log?: Log): Promise<number> {
+  const src = p.row.source_id;
+  let fail: string | null = null;
+  let level: number | null = null;
+  const faulted = async (): Promise<Date | null> => {
+    if (!fail) return null;
+    level ??= ((await paceTonight(night)).get(src)?.backoff ?? 0) + 1;
+    return backoffUntil(level, clock());
+  };
+  const r = await withOwnFailures(
+    (id, status, error) => { if (id === src) fail = `${status}: ${error}`; },
+    () => withSlowPace({ pageGapMs: PAGE_GAP_MS }, () => workSeries(p.row, p.budget, log, { faulted })),
+  ).catch((e): Worked => { log?.warn(`endorse backfill: ${(e as Error)?.message || e}`); return { moved: 0, done: false }; });
+  // Nothing asked of the source (a series found finished, gone, switched, busy, or with only chapters waiting): no rest to take.
+  if (!r.asked && !fail) return r.moved;
+  const until = await faulted();
+  if (until) {
+    const sourceName = getSource(src)?.name ?? src;
+    log?.warn(`endorse backfill: ${sourceName}: ${fail}; left alone until ${until.toISOString()} (the backfill's own back-off, not the source's cooldown)`);
+    await notePace(night, src, until, fail!);
+  } else {
+    await notePace(night, src, new Date(clock().getTime() + sourceRestMs()));
+  }
+  return r.moved;
+}
+
+/** Waiting between rounds while every source rests: real time, unless a test hands its own. */
+const realSleep = (ms: number) => new Promise<void>((res) => { setTimeout(res, ms).unref?.(); });
+
+/**
+ * One look: inside the window and with the server quiet, rounds one after another until tonight's cap, the window's end or a
+ * busy server; while every source rests, it waits (at most five minutes at a time) and looks again. Answers how many chapters
+ * moved. A round is one heavy turn (lib/quietGate.ts): the other heavy jobs take theirs between rounds.
+ */
+export async function backfillTick(log?: Log, o: { freeBytes?: () => Promise<number | null>; sleep?: (ms: number) => Promise<void> } = {}): Promise<number> {
   if (ticking || backfillOff()) return 0;
   ticking = true;
   let total = 0;
@@ -345,11 +494,20 @@ export async function backfillTick(log?: Log, o: { freeBytes?: () => Promise<num
       if (busy) { now_ = { state: 'paused', why: busy }; break; }
       const free = await (o.freeBytes ?? (async () => (await import('./downloader.js')).freeBytes()))().catch(() => null);
       if (free !== null && free < minFreeBytes()) { now_ = { state: 'paused', why: 'disk' }; log?.warn('endorse backfill: paused, the download folder is nearly full'); break; }
-      const pick = await pickNext(nightOf(at));
-      if ('none' in pick) { now_ = { state: 'idle', why: pick.none }; break; }
-      now_ = { state: 'running', seriesId: pick.row.series_id };
-      const r = await heavyTurn(() => workSeries(pick.row, pick.budget, log));
-      total += r.moved;
+      const night = nightOf(at);
+      const pick = await pickRound(night);
+      if ('none' in pick) {
+        now_ = { state: 'idle', why: pick.none };
+        if (pick.none === 'resting' && pick.until) {
+          const wait = Math.min(5 * 60_000, Math.max(1_000, pick.until.getTime() - at.getTime()));
+          await (o.sleep ?? realSleep)(wait);
+          continue;
+        }
+        break;
+      }
+      now_ = { state: 'running', seriesId: pick.picks[0].row.series_id };
+      const moved = await heavyTurn(() => Promise.all(pick.picks.map((p) => runLane(p, night, log))));
+      total += moved.reduce((a, n) => a + n, 0);
     }
   } catch (e) {
     log?.warn(`endorse backfill: ${(e as Error)?.message || e}`);
@@ -399,8 +557,11 @@ export async function backfillStatus(): Promise<BackfillStatus> {
     `SELECT to_char(night, 'YYYY-MM-DD') AS night, sum(moved)::int AS moved FROM endorse_backfill_night WHERE night < $1::date
       GROUP BY night ORDER BY night DESC LIMIT 1`, [night]).catch(() => null);
   const waiting = await q<{ series_id: string; title: string; source_id: string; last_why: string; retry_after: Date | null }>(
-    `SELECT b.series_id, s.title, b.source_id, b.last_why, b.retry_after FROM endorse_backfill b JOIN lib_series s ON s.id = b.series_id
-      WHERE b.state = 'queued' AND b.last_why IS NOT NULL ORDER BY s.title LIMIT 50`).catch(() => []);
+    `SELECT b.series_id, s.title, b.source_id, b.last_why,
+            COALESCE(b.retry_after, CASE WHEN b.last_why = 'source_backoff' AND n.rest_until > $1 THEN n.rest_until END) AS retry_after
+       FROM endorse_backfill b JOIN lib_series s ON s.id = b.series_id
+       LEFT JOIN endorse_backfill_night n ON n.night = $2::date AND n.source_id = b.source_id
+      WHERE b.state = 'queued' AND b.last_why IS NOT NULL ORDER BY s.title LIMIT 50`, [at, night]).catch(() => []);
   // Nights left at the caps: the busiest source's backlog at its cap, or the whole backlog at the nightly cap, whichever is longer.
   const left = await q<{ source_id: string; n: number }>(
     `SELECT source_id, sum(GREATEST(planned - moved, 0))::int AS n FROM endorse_backfill WHERE state = 'queued' GROUP BY source_id`).catch(() => []);

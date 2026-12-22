@@ -1,6 +1,7 @@
 // Per-source health: detect when a provider blocks us (Cloudflare 403, rate-limit 429, downtime) and track
 // a cooldown so the UI can warn + the updater can back off. Failures elsewhere are silently swallowed, so we
 // report here from the one place that matters most — the chapter downloader.
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { q, one } from './db';
 import { visibleToAll } from './visibility';
 import { RATE_LIMIT_WORDS, type EvidenceBy, type FailKind, type Stage, type Stages } from './sourceEvidence';
@@ -60,7 +61,27 @@ export async function reportOk(sourceId: string): Promise<void> {
   ).catch(() => {});
 }
 
+/**
+ * A background job's own failures, kept to itself (2026-12-22): inside withOwnFailures, reportFail hands the failure to the job
+ * and writes nothing to source_health -- no status, no consecutive, no blocked_until. The older series' backfill
+ * (lib/endorseBackfill.ts) runs its batches in one: on its first night a 40-of-48-pages chapter it fetched put Zinmanga.net and
+ * Manhwa18.cc in the shared 30-minute cooldown, so the updater and the reader were turned away for what was the backfill's
+ * burst. The backfill backs the source off itself instead. Everything else still writes: the stage evidence (noteStage, what
+ * Health reads), reportOk (a success clears a cooldown as always) and the in-memory pace a 429 earns (lib/pace.ts
+ * noteRateLimited, minutes, which every download on the key should honour). Like withSlowPace it travels in an
+ * AsyncLocalStorage, so a detached download job started inside it (routes/sources.ts startDownloadJob) is inside it too, and a
+ * person's own download a second later is not.
+ * Reintroduce by dropping the store check in reportFail: "a backfill failure stays the backfill's" in
+ * endorseBackfill.int.test.ts finds a blocked_until.
+ */
+const ownFailures = new AsyncLocalStorage<(sourceId: string, status: SourceStatus, error: string) => void>();
+export function withOwnFailures<T>(onFail: (sourceId: string, status: SourceStatus, error: string) => void, fn: () => T): T {
+  return ownFailures.run(onFail, fn);
+}
+
 export async function reportFail(sourceId: string, status: SourceStatus, error: string): Promise<void> {
+  const own = ownFailures.getStore();
+  if (own) { try { own(sourceId, status, error); } catch { /* the job's own count only */ } return; }
   const base = status === 'rate_limited' ? 15 : status === 'blocked' ? 30 : 5; // minutes of base cooldown
   await q(
     `INSERT INTO source_health (source_id, status, consecutive, last_error, last_fail_at, blocked_until, updated_at)
