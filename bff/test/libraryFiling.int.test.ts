@@ -88,9 +88,31 @@ test('the re-file decision', async () => {
 
 // ---------------------------------------------------------------------------------------------------------------------------
 
+test('off an Adult only main: the hand switch files the series as all ages only when nothing else says 18+ (2026-12-22, JoJo)', async () => {
+  const { offAdultSourceKind } = await import('../src/lib/libraryFiling');
+  const ADULT = ['sw:simply'];
+  const f = (o: any) => ({ id: 's', title: "JoJo's Bizarre Adventure - Part 1: Phantom Blood", libraryId: 'l', libraryKind: 'manga_adult', libraryAge: 18,
+    pinned: true, type: 'manga', typeFrom: 'source', typeOverride: null, ageRating: null, ageOverride: null, genres: [], sourceId: 'mangadex', ...o });
+  assert.equal(offAdultSourceKind(f({}), 'sw:simply', ADULT_LIST, ADULT), 'manga', 'JoJo: off Simply Hentai onto MangaDex, pinned or not');
+  assert.equal(offAdultSourceKind(f({ libraryKind: 'webtoon_adult', type: 'manhwa', typeFrom: 'genre' }), 'sw:simply', ADULT_LIST, ADULT), 'webtoon');
+  assert.equal(offAdultSourceKind(f({ libraryKind: 'webtoon_adult', type: null }), 'sw:simply', ADULT_LIST, ADULT), 'webtoon', 'no trusted type: the twin of its library');
+  assert.equal(offAdultSourceKind(f({}), 'sw:flagged', ADULT_LIST, ADULT), null, 'the old main was not Adult only: its 18+ filing was not the source’s doing');
+  assert.equal(offAdultSourceKind(f({}), null, ADULT_LIST, ADULT), null, 'no old main');
+  assert.equal(offAdultSourceKind(f({ sourceId: 'SW:SIMPLY' }), 'sw:simply', ADULT_LIST, ADULT), null, 'the new main is Adult only too');
+  assert.equal(offAdultSourceKind(f({ genres: ['Hentai'] }), 'sw:simply', ADULT_LIST, ADULT), null, 'its own genres say 18+');
+  assert.equal(offAdultSourceKind(f({ autoGenres: ['Smut'] }), 'sw:simply', ADULT_LIST, ADULT), null, 'genres from elsewhere say 18+');
+  assert.equal(offAdultSourceKind(f({ title: 'Metamorphosis Uncensored' }), 'sw:simply', ADULT_LIST, ADULT), null, 'an explicit title word');
+  assert.equal(offAdultSourceKind(f({ ageRating: 18 }), 'sw:simply', ADULT_LIST, ADULT), null, 'an 18 age rating');
+  assert.equal(offAdultSourceKind(f({ ageOverride: 18 }), 'sw:simply', ADULT_LIST, ADULT), null, "the admin's Content rating 18+");
+  assert.equal(offAdultSourceKind(f({ sourceName: 'HentaiFox (EN)' }), 'sw:simply', ADULT_LIST, ADULT), null, 'a hentai site by its name');
+  assert.equal(offAdultSourceKind(f({ libraryKind: 'genre' }), 'sw:simply', ADULT_LIST, ADULT), null, 'a genre library is chosen on purpose');
+  assert.equal(offAdultSourceKind(f({ libraryKind: 'manga', libraryAge: null }), 'sw:simply', ADULT_LIST, ADULT), null, 'already all ages');
+});
+
 const SRC = 'filing-src';
 const HSRC = 'filing-hentai';
 const PSRC = 'filing-plain';
+const DSRC = 'filing-dex';
 const LIBS = { manga: 'tlib_manga', webtoon: 'tlib_webtoon', adult: 'tlib_adult' };
 let q: any; let one: any;
 
@@ -132,6 +154,14 @@ before(async () => {
     id: PSRC, name: 'Plain Aggregator',
     async search() { return []; },
     async getSeries(sid: string) { return { sourceId: sid, source: PSRC, title: 'Metamorphosis Uncensored', genres: ['Drama'] }; },
+    async listChapters() { return [{ number: 1, title: 'Chapter 1', sourceId: 'c1', pages: 1 }]; },
+    async getPageUrls() { return ['https://example.invalid/p1.png']; },
+    async latest() { return []; },
+  } as any);
+  registerAdapter({
+    id: DSRC, name: 'Dex-like (EN)',
+    async search() { return []; },
+    async getSeries(sid: string) { return { sourceId: sid, source: DSRC, title: sid, genres: ['Action'] }; },
     async listChapters() { return [{ number: 1, title: 'Chapter 1', sourceId: 'c1', pages: 1 }]; },
     async getPageUrls() { return ['https://example.invalid/p1.png']; },
     async latest() { return []; },
@@ -227,4 +257,40 @@ test('the re-file moves unpinned series to their kind, leaves pinned ones, and a
     rf_lucia: LIBS.webtoon, rf_pinned: LIBS.manga, rf_shape: LIBS.manga, rf_senpai: LIBS.manga, rf_berserk: LIBS.manga, rf_hidden: LIBS.adult,
     rf_simply: LIBS.adult, rf_dex: LIBS.manga, rf_anilist: LIBS.adult,
   });
+});
+
+test('a hand switch off an Adult only main files the series as all ages; a machine switch, an 18+ series and Undo do not', { skip }, async () => {
+  const { switchMainSource } = await import('../src/lib/mainSource');
+  const { undoEntry } = await import('../src/lib/repairJournal');
+  const { SYSTEM_CTX, invalidateAdultFilter } = await import('../src/lib/visibility');
+  await q(`UPDATE server_settings SET adult_sources = $1::jsonb WHERE id = 1`, [JSON.stringify([HSRC])]);
+  invalidateAdultFilter();
+  try {
+    const mk = async (id: string, genres: string[] = []) => {
+      await q(`INSERT INTO lib_series (id, source, title, folder, books_count, library_id, scanned_at, library_pinned, genres, source_id, source_series_id, series_type, series_type_from)
+               VALUES ($1, 'test', $1, $2, 0, $3, now(), true, $4, $5, 'g', 'manga', 'source')`, [id, `hentai/${id}`, LIBS.adult, genres, HSRC]);
+      await q(`INSERT INTO series_sources (series_id, source_id, source_series_id, title) VALUES ($1, $2, $1, $1)`, [id, DSRC]);
+    };
+    await mk('oa_jojo'); await mk('oa_replace'); await mk('oa_doujin', ['Hentai']);
+    const lib = async (id: string) => (await one(`SELECT library_id FROM lib_series WHERE id = $1`, [id])).library_id;
+
+    const jojo = await switchMainSource('oa_jojo', DSRC, { old: 'drop', ctx: SYSTEM_CTX, userId: null, via: 'manual' });
+    assert.equal('ok' in jojo && jojo.ok, true, JSON.stringify(jojo));
+    assert.equal(await lib('oa_jojo'), LIBS.manga, 'JoJo leaves hentai for manga');
+    const audit = await one(`SELECT detail FROM audit_log WHERE event = 'series.refile' AND detail->'moves'->0->>'id' = 'oa_jojo' ORDER BY at DESC LIMIT 1`);
+    assert.deepEqual([audit.detail.moves[0].why, audit.detail.moves[0].from, audit.detail.moves[0].oldMain], ['source', LIBS.adult, HSRC]);
+
+    await switchMainSource('oa_replace', DSRC, { old: 'drop', ctx: SYSTEM_CTX, userId: null, via: 'replace' });
+    assert.equal(await lib('oa_replace'), LIBS.adult, "a Replace run's title match never takes a series out of 18+");
+    await switchMainSource('oa_doujin', DSRC, { old: 'drop', ctx: SYSTEM_CTX, userId: null, via: 'manual' });
+    assert.equal(await lib('oa_doujin'), LIBS.adult, 'its own genres still say 18+');
+
+    // Undo of the hand switch (lib/handUndo.ts journals Make main): back on Simply Hentai, back in hentai at once.
+    const out = await undoEntry({ kind: 'switch', undo: { seriesId: 'oa_jojo', from: HSRC, fromRef: 'g', to: DSRC, toRef: 'oa_jojo' } } as any, null);
+    assert.equal('ok' in out && out.ok, true, JSON.stringify(out));
+    assert.equal(await lib('oa_jojo'), LIBS.adult, 'Undo files it as 18+ again');
+  } finally {
+    await q(`UPDATE server_settings SET adult_sources = '[]'::jsonb WHERE id = 1`);
+    invalidateAdultFilter();
+  }
 });

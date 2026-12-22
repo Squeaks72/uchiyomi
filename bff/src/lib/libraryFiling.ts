@@ -51,6 +51,60 @@ export function refileKind(f: FilingFacts, adultGenres: readonly string[], adult
   return { kind: want, why: 'type' };
 }
 
+/**
+ * Which all-ages kind a series leaves its 18+ library for, after a person made a source that is not Adult only its main
+ * source in place of one that is -- or null to leave it (2026-12-22, JoJo Part 1). Pure; exported for its test.
+ *
+ * Why: a series added from an Adult only source (Simply Hentai) is filed in the 18+ library by that source alone, and the
+ * filing is often pinned (the 2026-09 import pinned every folder). When the owner later finds it is a mainstream title and
+ * switches it to MangaDex, nothing else says it is 18+ any more, yet rule 1 above only ever moves INTO an 18+ library and
+ * rule 2 never takes a series out of one on a type alone -- so JoJo stayed in hentai, behind Show 18+, with the hentai
+ * cover tag. This is the way out, and only this narrow one:
+ *   - the OLD main was Adult only (server_settings.adult_sources) and the new one is not;
+ *   - the series is in a manga_adult / webtoon_adult library (a genre library is chosen on purpose);
+ *   - nothing else makes it 18+ -- not the admin's Content rating, not an 18 age rating, explicit genres (its own or from
+ *     elsewhere), an explicit title word or the new source's name (adultOf, the rule that would file it straight back).
+ * Whether the new source's own listing of the title is clean is the caller's question (refileOffAdultSource).
+ */
+export function offAdultSourceKind(f: FilingFacts, from: string | null, adultGenres: readonly string[], adultSources: readonly string[]): LibraryKind | null {
+  const adultOnly = (id: string | null) => !!id && adultSources.includes(id.toLowerCase());
+  if (!adultOnly(from) || adultOnly(f.sourceId)) return null;
+  if (!isAdultKind(f.libraryKind)) return null;
+  if (adultOf(f, adultGenres, adultSources)) return null;
+  return kindForType(trustedType(f), false) ?? (f.libraryKind === 'webtoon_adult' ? 'webtoon' : 'manga');
+}
+
+/**
+ * After a hand switch of the main source (lib/mainSource.ts, via 'manual': Make main, a manual attach as main, detaching the
+ * main): move the series out of its 18+ library when offAdultSourceKind says so AND the new source's listing of the title is
+ * one a clean series may take (sourceHunt.ts sweepTitleGate: never an Adult only source, and from an NSFW-flagged one only
+ * with positive evidence that the title is safe). The catalogue row only, as "Move to" does: the folder stays. Undo is
+ * Admin -> Library "Move to" back; the audit line (series.refile, why 'source') names where it came from.
+ */
+export async function refileOffAdultSource(seriesId: string, from: string | null, theirs: { ref: string; title?: string | null }): Promise<Refiled | null> {
+  const [f] = await q<FilingFacts>(`${FACTS_SQL} AND s.id = $1`, [seriesId]);
+  if (!f) return null;
+  const lists = await adultFilter().catch(() => null);
+  if (!lists) return null;
+  const kind = offAdultSourceKind(f, from, lists.genres, lists.sources);
+  if (!kind || !f.sourceId) return null;
+  // Imported lazily: lib/sourceHunt.ts reads seriesIsAdult from this file.
+  const { sweepTitleGate } = await import('./sourceHunt.js');
+  const gate = await sweepTitleGate(false);
+  if (!(await gate(f.sourceId, { sourceId: theirs.ref, source: f.sourceId, title: theirs.title || f.title }).catch(() => false))) return null;
+  const to = await firstLibraryOfKind(kind);
+  if (!to || to === f.libraryId) return null;
+  const ok = await tx(async (qq) => {
+    await lockLibrarySaves(qq);
+    return (await qq(`UPDATE lib_series SET library_id = $2 WHERE id = $1 AND library_id = $3 AND merged_into IS NULL RETURNING id`, [f.id, to, f.libraryId])).length > 0;
+  }).catch(() => false);
+  if (!ok) return null;
+  const entry: Refiled = { id: f.id, title: f.title, from: f.libraryId, to, why: 'source' };
+  libraryChanged();
+  await logAudit('series.refile', { detail: { n: 1, moves: [{ ...entry, oldMain: from, main: f.sourceId }] } }).catch(() => {});
+  return entry;
+}
+
 /** 18+ by the admin's Content rating when set, else by the rule in lib/libraryKind.ts. */
 function adultOf(f: FilingFacts, adultGenres: readonly string[], adultSources: readonly string[]): boolean {
   if (f.ageOverride != null) return f.ageOverride >= 18;
@@ -74,7 +128,7 @@ const FACTS_SQL = `
          LEFT JOIN series_auto_details m ON m.series_id = s.id LEFT JOIN suwayomi_sources ss ON s.source_id = 'sw:' || ss.source_id
    WHERE s.merged_into IS NULL AND s.deleted_at IS NULL AND NOT s.is_private AND NOT l.managed_private`;
 
-export interface Refiled { id: string; title: string; from: string; to: string; why: 'adult' | 'type' | 'rating' }
+export interface Refiled { id: string; title: string; from: string; to: string; why: 'adult' | 'type' | 'rating' | 'source' }
 
 /** Re-file every shared series (or these), as above. `dryRun` reports what would move and moves nothing. */
 export async function refileSeries(o: { ids?: string[]; dryRun?: boolean } = {}): Promise<{ moved: Refiled[]; stuck: Refiled[] }> {

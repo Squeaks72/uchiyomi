@@ -304,6 +304,9 @@ async function undoSwitch(u: SwitchUndo, userId: string | null): Promise<UndoOut
   const r = await switchMainSource(u.seriesId, u.from, { old: 'keep', ctx: SYSTEM_CTX, userId, via: 'undo', expect: u.to });
   if ('refused' in r) return { why: r.refused === 'source_unavailable' ? 'source_off' : r.refused };
   if (u.langPinned) await q('UPDATE lib_series SET lang = NULL WHERE id = $1 AND lang = $2', [u.seriesId, u.langPinned]).catch(() => {});
+  // Back on an Adult only main, a series the switch filed as all ages (lib/libraryFiling.ts refileOffAdultSource) is 18+
+  // again: re-filed now, not at the next six-hourly sweep, so the Undo puts it back behind Show 18+ at once.
+  await import('./libraryFiling.js').then((m) => m.refileSeries({ ids: [u.seriesId] })).catch(() => null);
   return { ok: true };
 }
 

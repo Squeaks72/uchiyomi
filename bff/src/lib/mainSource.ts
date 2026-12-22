@@ -248,6 +248,15 @@ export async function switchMainSource(seriesId: string, to: string, opts: Switc
       said: say('journal.switch', { title: pre.title, from: fromName, to: toName, seriesIds: [seriesId] }),
     });
   }
+  // A person moved the series off an Adult only main onto a source that is not (2026-12-22, JoJo Part 1, filed in hentai only
+  // because it came from Simply Hentai): when nothing else makes it 18+, it leaves the 18+ library (lib/libraryFiling.ts
+  // refileOffAdultSource says when). Only by hand: a Replace run or a Fix everything switch is a machine's title match, and
+  // a doujin matched by title to a mainstream series must never be moved out of 18+ by one. Imported lazily, as below.
+  // Reintroduce by dropping it: "a hand switch off an Adult only main files the series as all ages" in
+  // libraryFiling.int.test.ts finds it still in hentai.
+  if (opts.via === 'manual' && from) {
+    await import('./libraryFiling.js').then((m) => m.refileOffAdultSource(seriesId, from, { ref: out.r.toRef, title: pre.title })).catch(() => null);
+  }
   // Health's sources and "can no longer update" rows count main sources: the header catches up now, not in 6 h.
   scheduleHealthSummaryRefresh();
   // The new main's copy becomes every chapter's endorsed copy, except where an admin endorsed another, the new main's version is
