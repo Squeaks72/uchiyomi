@@ -1167,6 +1167,8 @@ test('a pick on an on-disk chapter replaces it with that copy', { skip }, async 
   await q(`UPDATE server_settings SET scanlator_prefs = '{"priority":["Group A"],"blocked":["Group B","Spam Group"],"patienceDays":2}'::jsonb WHERE id = 1`);
   try {
     pageCalls.length = 0;
+    // The old file's count and page sizes, as a chapter read before its refetch has them.
+    await q(`UPDATE lib_books SET pages = 492, page_dims = '[{"name":"old-001.jpg","width":1,"height":1}]'::jsonb WHERE id = $1`, [B.two]);
     const r = await post(`/api/admin/series/${S}/chapters/refetch`, { picks: [{ bookId: B.two, source: SRC, sourceId: 'c/2/Group B' }] });
     assert.equal(r.statusCode, 200, r.body);
     assert.deepEqual({ total: r.json().total, skipped: r.json().skipped }, { total: 1, skipped: [] });
@@ -1176,6 +1178,9 @@ test('a pick on an on-disk chapter replaces it with that copy', { skip }, async 
     const rows = await q('SELECT id, scanlator, pruned_at FROM lib_books WHERE series_id = $1 AND number = 2', [S]);
     assert.equal(rows.length, 1, 'the same row, not a second beside it');
     assert.deepEqual(rows[0], { id: B.two, scanlator: 'Group B', pruned_at: null });
+    // 2026-12-22 (JoJo Part 1 said 492 pages for a 33-page MangaDex chapter): the new file's count, no stale page sizes.
+    // Reintroduce by dropping the count in lib/refetch.ts onSettled: pages reads 492.
+    assert.deepEqual(Object.values((await q('SELECT pages, page_dims FROM lib_books WHERE id = $1', [B.two]))[0]), [1, null]);
     assert.equal(translator(join(DL, FOLDER, 'Chapter 2.cbz')), 'Group B');
     assert.ok(!files().some((f) => f.endsWith('.refetch-bak')), `no bak left: ${files()}`);
     const audit = await q(`SELECT detail FROM audit_log WHERE event = 'series.chapters_refetch' ORDER BY at DESC LIMIT 1`);

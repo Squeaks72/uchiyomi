@@ -16,6 +16,7 @@ import { resolve } from 'path';
 import { jobBusy, claimDownloadJob, releaseDownloadJobClaim, startDownloadJob, REFRESH_BUDGET_MS } from '../routes/sources';
 import { isOwnFile } from './chapterFile';
 import { REFETCH_BAK } from './fsAtomic';
+import { countPagesOrNull } from './pageCount';
 import type { SourceChapter } from './sources/types';
 import { type ListingCopy } from './seriesListing';
 import { languageRulesFor, type LanguageRules } from './copyLanguage';
@@ -217,6 +218,13 @@ export async function refetchChapters(
             // A copy picked by name is the admin's choice, and the nightly group upgrade (lib/repair.ts
             // stepGroups) leaves it alone; a plain Fetch again hands the choice back to the preferences.
             await q('UPDATE lib_books SET picked_at = $2 WHERE id = $1', [r.id, pickOf.has(r.id) ? new Date() : null]).catch(() => {});
+            // The new file's page count, and no page sizes measured on the old one (2026-12-22): the row is the same row, so
+            // without this it kept the replaced file's count -- JoJo's Chapter 1 refetched from MangaDex (33 pages) still said 492
+            // until someone opened it -- and a cached page_dims would list the old file's pages. A file that cannot be read now
+            // is left uncounted (pages 0, unstamped), for the repair's count step, exactly like a new chapter.
+            const counted = await countPagesOrNull(r.abs).catch(() => null);
+            await q(`UPDATE lib_books SET pages = $2, pages_checked_at = NULL, page_dims = NULL, page_dims_version = NULL WHERE id = $1`,
+              [r.id, counted ?? 0]).catch(() => {});
             // This chapter's source and group now, not at the end of the job: a long endorse (bff lib/endorse.ts) runs for minutes, and
             // until the job's own stamp the page would name the source the file used to come from.
             await setBookMeta(s.folder, [{ number: ch.number, scanlator: ch.scanlator, source: ch.source, title: ch.title, chapterId: ch.sourceId }]).catch(() => {});
