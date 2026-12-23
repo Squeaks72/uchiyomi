@@ -50,7 +50,7 @@ export function EndorseBackfillCard() {
       {(s.skipped?.length ?? 0) > 0 && (
         <details className="mt-2 text-xs text-fog-400">
           <summary className="cursor-pointer text-fog-300">
-            {s.skipped!.length === 1 ? tr('1 series left as it was') : tr('{n} series left as they were', { n: s.skipped!.length })}
+            {s.skipped!.length === 1 ? tr('1 series left as is') : tr('{n} series left as is', { n: s.skipped!.length })}
           </summary>
           <ul className="mt-1 space-y-0.5">
             {s.skipped!.map((k) => (
