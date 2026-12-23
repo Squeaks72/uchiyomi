@@ -29,7 +29,11 @@ if (!DSN) process.env.DATABASE_URL ||= 'postgres://unused:unused@127.0.0.1:1/unu
 
 const LIB = 'lib_ebf';
 const A = 'ebf-a', B = 'ebf-b', OTHER = 'ebf-other', C = 'ebf-c', D = 'ebf-d', E = 'ebf-e';
-const S = { one: 's_ebf_one', two: 's_ebf_two', cool: 's_ebf_cool', fresh: 's_ebf_fresh', pc: 's_ebf_pc', pd: 's_ebf_pd', pe: 's_ebf_pe' };
+const W = 'ebf-w', X = 'ebf-x', G = 'ebf-g', R = 'ebf-r';
+const S = {
+  one: 's_ebf_one', two: 's_ebf_two', cool: 's_ebf_cool', fresh: 's_ebf_fresh', pc: 's_ebf_pc', pd: 's_ebf_pd', pe: 's_ebf_pe',
+  w: 's_ebf_w', x: 's_ebf_x', g: 's_ebf_g', r: 's_ebf_r',
+};
 const ALL = Object.values(S);
 
 function fake(id: string) {
@@ -87,7 +91,9 @@ before(async () => {
   ({ q } = (await import('../src/lib/db')) as any);
   await migrate();
   const { registerAdapter } = await import('../src/lib/sources');
-  for (const id of [A, B, OTHER, C, D, E]) registerAdapter(fake(id) as any);
+  for (const id of [A, B, OTHER, C, D, E, X, G, R]) registerAdapter(fake(id) as any);
+  // A source with no pages, as Comics: its chapters are whole issues another engine fetches.
+  registerAdapter({ ...fake(W), async wholeIssue() { return { ok: true, detail: '' }; } } as any);
   bf = await import('../src/lib/endorseBackfill');
   await q('DELETE FROM lib_series WHERE id = ANY($1)', [ALL]);
   await q('DELETE FROM endorse_backfill_state');
@@ -123,7 +129,7 @@ after(async () => {
   await q(`DELETE FROM repair_journal WHERE series_ids && $1::text[]`, [ALL]).catch(() => {});
   await q(`DELETE FROM repair_runs WHERE kind = 'hand:switch' AND target->>'seriesId' = ANY($1)`, [ALL]).catch(() => {});
   await q('DELETE FROM lib_series WHERE id = ANY($1)', [ALL]).catch(() => {});
-  await q('DELETE FROM source_health WHERE source_id = ANY($1)', [[B, E]]).catch(() => {});
+  await q('DELETE FROM source_health WHERE source_id = ANY($1)', [[B, E, G, R]]).catch(() => {});
 });
 
 test('the night window, the night a moment belongs to and when the next one opens', () => {
@@ -190,7 +196,7 @@ test('a night moves the imports with the same keeps, journals each series as a h
     assert.equal(moved, 2);
     let rows = await q('SELECT series_id, moved, kept, state, last_why FROM endorse_backfill WHERE series_id = ANY($1) ORDER BY series_id', [ALL]);
     assert.deepEqual(rows.map((x: any) => [x.series_id, x.moved, x.kept, x.state, x.last_why]), [
-      [S.cool, 0, 0, 'queued', 'source_cooling'], [S.one, 1, 1, 'done', null], [S.two, 1, 0, 'queued', null],
+      [S.cool, 0, 0, 'queued', 'source_cooling'], [S.one, 1, 1, 'done', 'kept_some'], [S.two, 1, 0, 'queued', null],
     ]);
     assert.equal((await q(`SELECT moved FROM endorse_backfill_night WHERE night = '2026-12-21' AND source_id = $1`, [A]))[0].moved, 2,
       'the night\'s count is kept, so a restart keeps the cap');
@@ -353,6 +359,92 @@ test('a backfill failure stays the backfill\'s: no cooldown for the updater, the
     // Outside the backfill the same failure still cools the source, as it always did.
     await reportFail(E, 'blocked', '40/48 pages downloaded (HTTP 424)');
     assert.ok((await q('SELECT blocked_until FROM source_health WHERE source_id = $1', [E]))[0].blocked_until);
+  } finally {
+    process.env.ENDORSE_BACKFILL_REST_MIN = '0';
+    bf.setBatchRunner(fakeRunner as any);
+  }
+});
+
+test('what never moves: a whole-issue main and an external link are never asked for, and the series is listed as left as it was', { skip }, async () => {
+  await q(`UPDATE endorse_backfill SET state = 'done' WHERE state = 'queued'`);
+  await seed(S.w, W, 2, range(2));
+  await queue(S.w, W, 2);
+  // MangaDex's external link (pages 0, Hunter x Hunter 417-420 on MangaPlus): chapter 1 is one, chapter 2 is hosted.
+  await seed(S.x, X, 2, range(2));
+  await q(`UPDATE series_listing SET copies = jsonb_set(copies, '{1,pages}', '0') WHERE series_id = $1 AND number = 1`, [S.x]);
+  await queue(S.x, X, 2);
+  bf.setBackfillClock(() => at(23, 26));
+  const asked: string[][] = [];
+  bf.setBatchRunner((async (sid: string, steps: any[]) => { asked.push(steps.map((t) => t.bookId)); return fakeRunner(sid, steps); }) as any);
+  try {
+    assert.equal(await bf.backfillTick(undefined, { freeBytes: async () => 1e15, sleep: async () => {} }), 1);
+    assert.deepEqual(asked, [[`b_${S.x}_2`]], 'only the hosted chapter is asked for; nothing of the whole-issue series');
+    const rows = await q('SELECT series_id, moved, kept, state, last_why FROM endorse_backfill WHERE series_id = ANY($1) ORDER BY series_id', [[S.w, S.x]]);
+    assert.deepEqual(rows.map((r: any) => [r.series_id, r.moved, r.kept, r.state, r.last_why]), [
+      [S.w, 0, 2, 'done', 'whole_issue'], [S.x, 1, 1, 'done', 'kept_some'],
+    ]);
+    const st = await bf.backfillStatus();
+    assert.deepEqual(st.skipped.filter((k) => k.seriesId === S.w || k.seriesId === S.x).map((k) => [k.seriesId, k.why, k.kept]),
+      [[S.w, 'whole_issue', 2], [S.x, 'kept_some', 1]]);
+  } finally { bf.setBatchRunner(fakeRunner as any); }
+});
+
+test('a 404 is a chapter gone from the site: no back-off, no stage evidence, and a series none of which moved is not on its main', { skip }, async () => {
+  // MangaYi no longer has The Witches of Adamas: its page lists answer 404. Reintroduce the back-off by dropping the NOT_FOUND
+  // line in runLane's faulted: the night row reads a back-off. Drop it in noteStage: the source's pages stage reads failing.
+  const { reportFail, noteStage } = await import('../src/lib/sourceHealth');
+  await q(`UPDATE endorse_backfill SET state = 'done' WHERE state = 'queued'`);
+  await q('DELETE FROM source_health WHERE source_id = $1', [G]);
+  await seed(S.g, G, 4, range(4));
+  await queue(S.g, G, 4);
+  bf.setBackfillClock(() => at(23, 27));
+  let batches = 0;
+  bf.setBatchRunner((async (_sid: string, steps: any[]) => {
+    batches++;
+    const said = 'suwayomi: Exception while fetching data (/fetchChapterPages) : HTTP error 404';
+    for (const _ of steps) { await reportFail(G, 'down', said); await noteStage(G, 'pages', 'fail', { error: said }); }
+    return { landed: [], failed: steps.map((t) => t.bookId) };
+  }) as any);
+  try {
+    assert.equal(await bf.backfillTick(undefined, { freeBytes: async () => 1e15, sleep: async () => {} }), 0);
+    assert.equal(batches, 1, 'one batch: the series is finished, not asked again');
+    const row = (await q('SELECT moved, kept, state, last_why FROM endorse_backfill WHERE series_id = $1', [S.g]))[0];
+    assert.deepEqual(row, { moved: 0, kept: 4, state: 'done', last_why: 'not_on_source' });
+    const night = (await q(`SELECT backoff FROM endorse_backfill_night WHERE night = '2026-12-27' AND source_id = $1`, [G]))[0];
+    assert.equal(night.backoff, 0, 'the source is not backed off');
+    const h = (await q('SELECT stages, blocked_until FROM source_health WHERE source_id = $1', [G]))[0];
+    assert.equal(h?.stages?.pages?.failAt ?? null, null, 'no stage evidence from the backfill\'s 404s');
+    // Outside the backfill a 404 is evidence as ever.
+    await noteStage(G, 'pages', 'fail', { error: 'HTTP error 404' });
+    assert.ok((await q('SELECT stages FROM source_health WHERE source_id = $1', [G]))[0].stages.pages.failAt);
+  } finally { bf.setBatchRunner(fakeRunner as any); }
+});
+
+test('a source that refused the backfill two nights is given up on: its series left as they are', { skip }, async () => {
+  // Zinmanga.net: "26/44 pages downloaded (HTTP 424)" every batch, night after night. Reintroduce by dropping giveUpIfRefusing
+  // from runLane: the series is still queued, backed off for the night.
+  const { reportFail } = await import('../src/lib/sourceHealth');
+  process.env.ENDORSE_BACKFILL_REST_MIN = '6';
+  await q(`UPDATE endorse_backfill SET state = 'done' WHERE state = 'queued'`);
+  await seed(S.r, R, 5, range(5));
+  await queue(S.r, R, 5);
+  // The night before: backed off twice, nothing moved.
+  await q(`INSERT INTO endorse_backfill_night (night, source_id, moved, backoff) VALUES ('2026-12-27', $1, 0, 2)`, [R]);
+  const start = at(23, 28).getTime();
+  let now = start;
+  bf.setBackfillClock(() => new Date(now));
+  let batches = 0;
+  bf.setBatchRunner((async (_sid: string, steps: any[]) => {
+    batches++;
+    await reportFail(R, 'blocked', '26/44 pages downloaded (HTTP 424)');
+    return { landed: [], failed: steps.map((t) => t.bookId) };
+  }) as any);
+  try {
+    assert.equal(await bf.backfillTick(undefined, { freeBytes: async () => 1e15, sleep: async (ms) => { now += ms; } }), 0);
+    assert.equal(batches, 2, 'a batch, then after its back-off one chapter, then given up');
+    const row = (await q('SELECT moved, kept, state, last_why FROM endorse_backfill WHERE series_id = $1', [S.r]))[0];
+    assert.deepEqual(row, { moved: 0, kept: 5, state: 'done', last_why: 'source_refuses' });
+    assert.ok((await bf.backfillStatus()).skipped.some((k) => k.seriesId === S.r && k.why === 'source_refuses'));
   } finally {
     process.env.ENDORSE_BACKFILL_REST_MIN = '0';
     bf.setBatchRunner(fakeRunner as any);

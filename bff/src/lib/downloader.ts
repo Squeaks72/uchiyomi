@@ -196,6 +196,16 @@ const MAX_RESUMES = 3;
 const RESUME_WAIT_MS = (process.env.DOWNLOAD_RESUME_WAIT_MS || '5000,10000,20000')
   .split(',').map((s) => Math.max(0, Number(s) || 0));
 /**
+ * The slow pace's resumes (withSlowPace: the older series' backfill, the slow archive), 2026-12-23: three more rounds, at one and
+ * a half and three times the last wait (5, 10, 20, 30, 60, 60 s by default). Nobody waits on those chapters, and a chapter that
+ * ends short is a whole chapter asked for again another night. Measured on Manhwa18.cc: every page the engine answered 424 came
+ * back 15 s later.
+ */
+const SLOW_RESUME_WAIT_MS = (() => {
+  const last = RESUME_WAIT_MS[RESUME_WAIT_MS.length - 1] ?? 0;
+  return [...RESUME_WAIT_MS, last * 1.5, last * 3, last * 3];
+})();
+/**
  * How complete a chapter has to be for the shortfall to be the chapter's fault rather than the source's.
  *
  * 0.95 sits between the two things that must stay distinguishable: 17 of 20 pages (0.85) is a source that
@@ -500,6 +510,16 @@ export async function fetchPages(src: SourceAdapter, urls: string[], indices: nu
   // 88-byte body or a timeout -- the three have three different fixes.
   const failed = new Map<number, PageFailure>();
   let retryAfterMs = 0; // set when the source answers 429; how long it asked us to wait
+  /**
+   * The engine's 424 (2026-12-23): Suwayomi answers 424 for a page when its own fetch of the image failed, and on this install
+   * that is the image host's 429 (Zinmanga.net's image bucket: "Your account has made too many requests", Manhwa18.cc's
+   * likewise). Asked again a little later, nearly every such page arrives, so a 424 earns the resume rounds below, waiting
+   * before each. It does not stop the other pages, as a 429 does: the refusal is the host's quota for every client, not our
+   * pace (the same pages failed one request a second and four seconds apart), and the pages after it mostly arrive.
+   * Reintroduce the one plain retry by dropping the flag: "an engine 424 is asked again after a wait" in downloader424.test.ts
+   * ends the chapter short.
+   */
+  let upstream = false;
   // `worst` is useful evidence, but numeric ordering is not policy: a 500 beside a 429 must not hide that
   // the source explicitly asked us to stop. Keep refusal as its own fact for the chapter decision below.
   let refusal: Extract<SourceStatus, 'blocked' | 'rate_limited'> | undefined;
@@ -528,6 +548,7 @@ export async function fetchPages(src: SourceAdapter, urls: string[], indices: nu
       if (!r.ok) {
         if (r.status >= 400) worst = Math.max(worst, r.status);
         failed.set(i, { index: i, status: r.status });
+        if (r.status === 424 && isSwAdapterId(src.id)) upstream = true;
         if (r.status === 403) refusal = 'blocked';
         else if (r.status === 429 && refusal !== 'blocked') refusal = 'rate_limited';
         // A 429 is the site asking for room, and the rest of this chapter is another hundred requests it did
@@ -664,14 +685,21 @@ export async function fetchPages(src: SourceAdapter, urls: string[], indices: nu
    * Nothing arriving IS a refusal and hammering it earns a real block -- but a 429 is the one refusal that
    * comes with the remedy attached, and discarding that instruction is not politeness, it is deafness.
    */
-  for (let round = 0; ctx.retry !== false && round < MAX_RESUMES; round++) {
+  const waits = jitter ? SLOW_RESUME_WAIT_MS : RESUME_WAIT_MS;
+  const rounds = jitter ? SLOW_RESUME_WAIT_MS.length : MAX_RESUMES;
+  for (let round = 0; ctx.retry !== false && round < rounds; round++) {
     const gaps = indices.filter((i) => !page[i]);
     if (!gaps.length) break;
-    if (gaps.length === indices.length && !retryAfterMs) break; // a silent refusal: do not ask twice
-    if (retryAfterMs) {
+    const relayed = upstream && !retryAfterMs;
+    upstream = false;
+    if (gaps.length === indices.length && !retryAfterMs && !relayed) break; // a silent refusal: do not ask twice
+    if (relayed) {
+      // The engine's 424: wait, then ask for the gaps again at the pace this chapter had.
+      await sleep(waits[round] ?? 0);
+    } else if (retryAfterMs) {
       // Retry-After is a floor, not the whole wait: a site that has just refused a burst is not ready one
       // second later, whatever the header said, and each further round waits longer.
-      const wait = Math.max(retryAfterMs, RESUME_WAIT_MS[round] ?? 0);
+      const wait = Math.max(retryAfterMs, waits[round] ?? 0);
       // The slow-down has to outlive this chapter: the next one on this source starts from a higher pace
       // level (one worker, a doubled gap, a longer chapter gate) instead of at full speed against a site
       // that just said no. Noted BEFORE the wait, so a chapter queued behind this one on the gate already

@@ -79,6 +79,9 @@ export function withOwnFailures<T>(onFail: (sourceId: string, status: SourceStat
   return ownFailures.run(onFail, fn);
 }
 
+/** An error that says the thing asked for is not there (HTTP 404): a chapter or a series gone from the site. */
+export const NOT_FOUND = /\b(HTTP( error)? 404|404 not found)\b/i;
+
 export async function reportFail(sourceId: string, status: SourceStatus, error: string): Promise<void> {
   const own = ownFailures.getStore();
   if (own) { try { own(sourceId, status, error); } catch { /* the job's own count only */ } return; }
@@ -339,6 +342,11 @@ async function mergeStages(sourceId: string, patch: Stages, live?: {
 export async function noteStage(
   sourceId: string, stage: Stage, outcome: 'ok' | 'fail', opts: { error?: string; kind?: FailKind; by?: EvidenceBy } = {},
 ): Promise<void> {
+  // A job's own "not found" (withOwnFailures, 2026-12-23): the backfill asks for old chapters, and a 404 there is that chapter gone
+  // from the site (MangaYi no longer has The Witches of Adamas), not the source failing. Three of them in one batch confirmed a
+  // `pages` failure, and lib/sourceStanding.ts then parked every other series on MangaYi for hours. The job counts it itself.
+  // Reintroduce by dropping the line: "a backfill 404 leaves no stage evidence" in endorseBackfill.int.test.ts finds one.
+  if (outcome === 'fail' && ownFailures.getStore() && NOT_FOUND.test(opts.error ?? '')) return;
   const key = noteKey(sourceId, stage);
   if (outcome === 'ok') {
     const last = okNoted.get(key);

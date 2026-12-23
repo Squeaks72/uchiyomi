@@ -15,6 +15,8 @@ export interface BackfillStatus {
   state: 'idle' | 'running' | 'paused' | 'done' | 'off';
   why: string | null;
   waiting: Array<{ seriesId: string; title: string; source: string; why: string; retryAt: string | null }>;
+  /** Series finished with chapters left as they were, and why (bff SKIP_WHYS). Absent from a server before 2026-12-23. */
+  skipped?: Array<{ seriesId: string; title: string; source: string; why: string; kept: number }>;
   undone: number;
   nightsLeft: number;
   lastNight: { night: string; moved: number } | null;
@@ -69,7 +71,12 @@ export function backfillPaceLine(s: BackfillStatus): string {
   return parts.join(' · ');
 }
 
-/** Why one series is waiting. */
+/** "3 chapters kept", for one series left as it was. */
+export function backfillKeptText(n: number): string {
+  return n === 1 ? tr('1 chapter kept') : tr('{n} chapters kept', { n: fmt(n) });
+}
+
+/** Why one series is waiting, or was left as it was. */
 export function backfillWhyText(why: string): string {
   switch (why) {
     case 'source_failing': return tr('its main source is failing');
@@ -79,6 +86,11 @@ export function backfillWhyText(why: string): string {
     case 'failed': return tr('some chapters would not download; tried again tomorrow');
     case 'source_backoff': return tr('its main source had trouble; the backfill leaves it alone for a while');
     case 'busy': return tr('a download for it was running');
+    case 'whole_issue': return tr('its main source fetches whole issues, not pages: the copies it has stay');
+    case 'not_on_source': return tr('its main source no longer has it (HTTP 404): it needs another main source');
+    case 'source_refuses': return tr('its main source refused the backfill two nights running: the copies it has stay');
+    case 'failed_some': return tr('some chapters would not download after three tries: those stay as they were');
+    case 'kept_some': return tr('some chapters its main source cannot give (external links, placeholders, missing): those stay as they were');
     default: return why;
   }
 }

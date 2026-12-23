@@ -1,7 +1,7 @@
 // Health's "Moving older series onto their main source" card (2026-12-21, lib/endorseBackfill.ts): its words.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { backfillHeadline, backfillNowLine, backfillPaceLine, backfillShown, backfillWhyText, type BackfillStatus } from '../lib/endorseBackfill';
+import { backfillHeadline, backfillKeptText, backfillNowLine, backfillPaceLine, backfillShown, backfillWhyText, type BackfillStatus } from '../lib/endorseBackfill';
 
 const base: BackfillStatus = {
   on: true, seeded: true, series: { done: 12, total: 192 }, chapters: { moved: 840, kept: 0, total: 10712 },
@@ -32,4 +32,12 @@ test('shown once seeded with something to move; a waiting series says why', () =
   assert.equal(backfillShown({ ...base, seeded: false }), false);
   assert.equal(backfillShown(base), true);
   assert.equal(backfillWhyText('source_cooling'), 'its main source asked for a break');
+});
+
+test('a series left as it was says why and how many chapters stayed', () => {
+  assert.equal(backfillWhyText('not_on_source'), 'its main source no longer has it (HTTP 404): it needs another main source');
+  assert.equal(backfillWhyText('whole_issue'), 'its main source fetches whole issues, not pages: the copies it has stay');
+  assert.equal(backfillWhyText('source_refuses'), 'its main source refused the backfill two nights running: the copies it has stay');
+  assert.equal(backfillKeptText(1), '1 chapter kept');
+  assert.equal(backfillKeptText(1200), `${(1200).toLocaleString()} chapters kept`);
 });

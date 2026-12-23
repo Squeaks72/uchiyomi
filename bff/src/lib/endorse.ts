@@ -30,6 +30,7 @@ import { seriesSourcesFor } from './seriesSources';
 import { blockedNow, isDisabled } from './sourceHealth';
 import { seriesIsMonitored } from './updater';
 import { refetchChapters } from './refetch';
+import { getSource } from './sources';
 
 type Log = { info: (m: string) => void; warn: (m: string) => void };
 
@@ -108,7 +109,12 @@ export async function endorseReview(seriesId: string, o: EndorseOpts = {}): Prom
     if (!b.source_id && !o.numbers && !o.imports && !hand) continue;
     const l = listing.get(n);
     if (!l) unlisted++;
-    let copies = (l?.copies ?? []).filter((c) => c.source === want);
+    // Only a copy that can be downloaded page by page (2026-12-23, the backfill's stuck series): not MangaDex's external link
+    // (pages 0: Hunter x Hunter 417-420 are MangaPlus links, "0 pages" on every try), and nothing from a source with no pages at
+    // all (the Comics source: an issue is a whole archive its engine finds, lib/comics/source.ts). Either is a chapter the source
+    // cannot give, the same as one it lacks. Reintroduce by dropping the filter: "an external link or a whole-issue source is not
+    // planned" in endorseReview.int.test.ts plans them.
+    let copies = (l?.copies ?? []).filter((c) => c.source === want && downloadable(c));
     if (!copies.length) { if (!hand) kept.missing++; continue; }
     if (!hand) {
       copies = copies.filter((c) => !blocked(n, c));
@@ -122,6 +128,12 @@ export async function endorseReview(seriesId: string, o: EndorseOpts = {}): Prom
     steps.push({ bookId: b.id, number: n, source: want, sourceId: copy.sourceId, from: b.source_id });
   }
   return { steps, kept, unlisted };
+}
+
+/** Whether a listed copy can be fetched page by page: not an external link (pages 0), not from a whole-issue source. */
+export function downloadable(c: { source: string; pages?: number | null }): boolean {
+  if (c.pages === 0) return false;
+  return !getSource(c.source)?.wholeIssue;
 }
 
 /** The steps of endorseReview alone. */

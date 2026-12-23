@@ -49,6 +49,19 @@
 // SKIPS
 //   A series whose main source is not usable (failing, cooling, off, not loaded: lib/sourceStanding.ts) is passed over for
 //   SKIP_RETRY_MS and tried again. A chapter that fails waits a day; after FAIL_MAX tries it stays as it is (counted as kept).
+//
+// WHAT NEVER MOVES (2026-12-23, after two nights: the series that were tried every batch and never moved)
+//   - a copy that cannot be fetched page by page is not planned at all (lib/endorse.ts downloadable): MangaDex's external
+//     links (Hunter x Hunter 417-420, MangaPlus) and a whole-issue source (Absolute Martian Manhunter on Comics). A series on a
+//     whole-issue main is finished at once, 'whole_issue';
+//   - a chapter the main source answers 404 for is gone from the site (MangaYi no longer has The Witches of Adamas): kept,
+//     never asked again, and no back-off for the source -- the site works, that chapter is not there. A series none of whose
+//     chapters moved before its first 404 is finished, 'not_on_source': its main needs changing, which is the owner's call.
+//     The 404 leaves no stage evidence either (lib/sourceHealth.ts noteStage), or three of them park every series on the source;
+//   - a source the backfill backed off at least twice on REFUSE_NIGHTS nights that moved under a batch each is refusing it
+//     (Zinmanga.net's image host, out of its request quota every night): every series still queued on it is finished,
+//     'source_refuses', its copies as they were. The updater still uses the source as before.
+//   Each is listed with its reason on Health's card (status.skipped).
 import { rename, stat } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -56,7 +69,7 @@ import { q, one } from './db';
 import { runtime } from './runtime';
 import { busyWith, heavyTurn } from './quietGate';
 import { rateKeyOf, withSlowPace } from './pace';
-import { withOwnFailures } from './sourceHealth';
+import { NOT_FOUND, withOwnFailures } from './sourceHealth';
 import { DL_ROOT } from './library';
 import { getSource } from './sources';
 import { visibleToAll } from './visibility';
@@ -100,6 +113,11 @@ const COOL_RETRY_MIN_MS = 15 * 60_000;
 /** A chapter that failed is tried again after a day; after FAIL_MAX tries it is left as it is. */
 const FAIL_RETRY_MS = 24 * 3600_000;
 export const FAIL_MAX = 3;
+
+/** Nights a source must have refused the backfill (backed off twice, under a batch moved) before it is given up on. */
+export const REFUSE_NIGHTS = 2;
+/** The reasons a series was finished with chapters left as they were: what the card lists. */
+export const SKIP_WHYS = ['whole_issue', 'not_on_source', 'source_refuses', 'failed_some', 'kept_some'] as const;
 
 /** Whether `d` is inside the night window. */
 export function inNight(d: Date, w = windowHours()): boolean {
@@ -193,7 +211,7 @@ export interface BackfillRow {
   retry_after: Date | null; last_why: string | null; failed: Record<string, FailedTry>; started_at: Date | null;
 }
 /** A chapter's failed tries: how many, the last (epoch ms), and when it may be tried again if not a day later (a back-off). */
-export interface FailedTry { n: number; at: number; after?: number }
+export interface FailedTry { n: number; at: number; after?: number; gone?: boolean }
 
 /** What tonight moved so far, per source. */
 async function tonight(night: string): Promise<Map<string, number>> {
@@ -342,7 +360,7 @@ export interface EndorseUndo { seriesId: string; title?: string; source: string;
  */
 export async function workSeries(
   row: BackfillRow, budget: number, log?: Log,
-  o: { faulted?: () => Promise<Date | null> } = {},
+  o: { faulted?: () => Promise<Date | 'gone' | null> } = {},
 ): Promise<Worked> {
   const s = await one<{ source_id: string | null; title: string; deleted_at: Date | null; merged_into: string | null }>(
     'SELECT source_id, title, deleted_at, merged_into FROM lib_series WHERE id = $1', [row.series_id]);
@@ -353,6 +371,11 @@ export async function workSeries(
   if (!s || s.deleted_at || s.merged_into) { await finish('gone', row.planned - row.moved); return { moved: 0, done: true, why: 'gone' }; }
   // Switched since the seed: that switch re-endorses imports itself (lib/mainSource.ts), so this job steps aside.
   if (s.source_id !== row.source_id) { await finish('switched', row.planned - row.moved); return { moved: 0, done: true, why: 'switched' }; }
+  // A main source with no pages (Comics): its copies are whole issues another engine fetches, never a refetch's.
+  if (getSource(row.source_id)?.wholeIssue) {
+    await finish('whole_issue', row.planned - row.moved);
+    return { moved: 0, done: true, why: 'whole_issue' };
+  }
   const { endorseReview } = await import('./endorse.js');
   const review = await endorseReview(row.series_id, { imports: true });
   const now = clock().getTime();
@@ -373,7 +396,8 @@ export async function workSeries(
     }
     // Nothing left to move: what the plan did not reach stays (a hand endorsement, an ignored version, a placeholder, a chapter the
     // main does not have, one that would not download).
-    await finish(given ? 'failed_some' : null, row.planned - row.moved);
+    // 'kept_some': chapters the plan no longer takes (an external link, a placeholder, one the main stopped listing).
+    await finish(given ? 'failed_some' : row.planned > row.moved ? 'kept_some' : null, row.planned - row.moved);
     await settleRun(row, s.title);
     return { moved: 0, done: true };
   }
@@ -396,15 +420,28 @@ export async function workSeries(
     [take.map((t) => t.bookId), row.source_id])).map((r) => r.id));
   const landed = take.filter((t) => stamped.has(t.bookId)).map((t) => t.bookId);
   // The source failed in this batch: the backfill backs it off (backfillTick), and what did not land waits for that, not a day.
-  const backoff = landed.length < take.length && o.faulted ? await o.faulted() : null;
+  // Or it answered 404: what did not land is not on the site, and is never asked for again.
+  const fault = landed.length < take.length && o.faulted ? await o.faulted() : null;
+  const gone = fault === 'gone';
+  const backoff = fault instanceof Date ? fault : null;
   const nextFailed: Record<string, FailedTry> = { ...failed };
   for (const t of take) {
     if (stamped.has(t.bookId)) { delete nextFailed[t.bookId]; continue; }
-    nextFailed[t.bookId] = { n: (failed[t.bookId]?.n ?? 0) + 1, at: now, ...(backoff ? { after: backoff.getTime() } : {}) };
+    nextFailed[t.bookId] = gone
+      ? { n: FAIL_MAX, at: now, gone: true }
+      : { n: (failed[t.bookId]?.n ?? 0) + 1, at: now, ...(backoff ? { after: backoff.getTime() } : {}) };
+  }
+  // Nothing of it ever moved and its chapters are not on the main source: the series is not there (any more). Finished, its
+  // copies as they were; changing its main is the owner's call.
+  if (gone && !landed.length && !row.moved) {
+    await q(`UPDATE endorse_backfill SET failed = $2::jsonb WHERE series_id = $1`, [row.series_id, JSON.stringify(nextFailed)]);
+    await finish('not_on_source', row.planned);
+    log?.warn(`endorse backfill: ${s.title}: not on ${getSource(row.source_id)?.name ?? row.source_id} (HTTP 404); left as it is`);
+    return { moved: 0, done: true, why: 'not_on_source', asked: true };
   }
   // No retry_after for a back-off: the source's own rest (endorse_backfill_night.rest_until) holds every series on it, and the
   // status reads the time from there.
-  const why = backoff ? 'source_backoff' : landed.length ? null : 'failed';
+  const why = backoff ? 'source_backoff' : landed.length || gone ? null : 'failed';
   await q(`UPDATE endorse_backfill SET moved = moved + $2, failed = $3::jsonb, last_why = $4, retry_after = NULL WHERE series_id = $1`,
     [row.series_id, landed.length, JSON.stringify(nextFailed), why]);
   if (landed.length) {
@@ -420,7 +457,7 @@ export async function workSeries(
     });
     await settleRun(row, s.title);
     log?.info(`endorse backfill: ${s.title}: ${landed.length} of ${take.length} chapter${take.length === 1 ? '' : 's'} moved onto ${sourceName}`);
-  } else if (!backoff) {
+  } else if (!backoff && !gone) {
     log?.warn(`endorse backfill: ${s.title}: none of ${take.length} chapter${take.length === 1 ? '' : 's'} could be moved; tried again tomorrow`);
   }
   return { moved: landed.length, done: false, asked: true };
@@ -450,8 +487,10 @@ async function runLane(p: Pick, night: string, log?: Log): Promise<number> {
   const src = p.row.source_id;
   let fail: string | null = null;
   let level: number | null = null;
-  const faulted = async (): Promise<Date | null> => {
+  const faulted = async (): Promise<Date | 'gone' | null> => {
     if (!fail) return null;
+    // A 404 is a chapter gone from the site, not the site failing: no back-off (lib/sourceHealth.ts NOT_FOUND).
+    if (NOT_FOUND.test(fail)) return 'gone';
     level ??= ((await paceTonight(night)).get(src)?.backoff ?? 0) + 1;
     return backoffUntil(level, clock());
   };
@@ -462,14 +501,34 @@ async function runLane(p: Pick, night: string, log?: Log): Promise<number> {
   // Nothing asked of the source (a series found finished, gone, switched, busy, or with only chapters waiting): no rest to take.
   if (!r.asked && !fail) return r.moved;
   const until = await faulted();
-  if (until) {
+  if (until instanceof Date) {
     const sourceName = getSource(src)?.name ?? src;
     log?.warn(`endorse backfill: ${sourceName}: ${fail}; left alone until ${until.toISOString()} (the backfill's own back-off, not the source's cooldown)`);
     await notePace(night, src, until, fail!);
+    await giveUpIfRefusing(src, log);
   } else {
     await notePace(night, src, new Date(clock().getTime() + sourceRestMs()));
   }
   return r.moved;
+}
+
+/**
+ * A source that refused the backfill on REFUSE_NIGHTS nights -- backed off at least twice, under a batch moved -- is given up on:
+ * every series still queued on it is finished, 'source_refuses', its copies as they were (counted as kept). Asking it again every
+ * night only spends its quota and ours. Answers how many series it finished.
+ */
+export async function giveUpIfRefusing(sourceId: string, log?: Log): Promise<number> {
+  const bad = await one<{ n: number }>(
+    'SELECT count(*)::int AS n FROM endorse_backfill_night WHERE source_id = $1 AND backoff >= 2 AND moved < $2', [sourceId, BATCH]);
+  if ((bad?.n ?? 0) < REFUSE_NIGHTS) return 0;
+  const rows = await q<{ series_id: string }>(
+    `UPDATE endorse_backfill SET state = 'done', finished_at = now(), kept = GREATEST(planned - moved, 0), last_why = 'source_refuses',
+            retry_after = NULL
+      WHERE source_id = $1 AND state = 'queued' RETURNING series_id`, [sourceId]);
+  if (rows.length) {
+    log?.warn(`endorse backfill: ${getSource(sourceId)?.name ?? sourceId} refused the backfill on ${bad!.n} nights; ${rows.length} series left as they are`);
+  }
+  return rows.length;
 }
 
 /** Waiting between rounds while every source rests: real time, unless a test hands its own. */
@@ -537,6 +596,8 @@ export interface BackfillStatus {
   state: 'idle' | 'running' | 'paused' | 'done' | 'off';
   why: string | null;
   waiting: Array<{ seriesId: string; title: string; source: string; why: string; retryAt: string | null }>;
+  /** Series finished with chapters left as they were, and why (SKIP_WHYS). */
+  skipped: Array<{ seriesId: string; title: string; source: string; why: string; kept: number }>;
   undone: number;
   nightsLeft: number;
   lastNight: { night: string; moved: number } | null;
@@ -562,6 +623,9 @@ export async function backfillStatus(): Promise<BackfillStatus> {
        FROM endorse_backfill b JOIN lib_series s ON s.id = b.series_id
        LEFT JOIN endorse_backfill_night n ON n.night = $2::date AND n.source_id = b.source_id
       WHERE b.state = 'queued' AND b.last_why IS NOT NULL ORDER BY s.title LIMIT 50`, [at, night]).catch(() => []);
+  const skipped = await q<{ series_id: string; title: string; source_id: string; last_why: string; kept: number }>(
+    `SELECT b.series_id, s.title, b.source_id, b.last_why, b.kept FROM endorse_backfill b JOIN lib_series s ON s.id = b.series_id
+      WHERE b.state = 'done' AND b.last_why = ANY($1::text[]) AND b.kept > 0 ORDER BY s.title LIMIT 100`, [[...SKIP_WHYS]]).catch(() => []);
   // Nights left at the caps: the busiest source's backlog at its cap, or the whole backlog at the nightly cap, whichever is longer.
   const left = await q<{ source_id: string; n: number }>(
     `SELECT source_id, sum(GREATEST(planned - moved, 0))::int AS n FROM endorse_backfill WHERE state = 'queued' GROUP BY source_id`).catch(() => []);
@@ -582,6 +646,9 @@ export async function backfillStatus(): Promise<BackfillStatus> {
     waiting: waiting.map((r) => ({
       seriesId: r.series_id, title: r.title, source: getSource(r.source_id)?.name ?? r.source_id, why: r.last_why,
       retryAt: r.retry_after ? new Date(r.retry_after).toISOString() : null,
+    })),
+    skipped: skipped.map((r) => ({
+      seriesId: r.series_id, title: r.title, source: getSource(r.source_id)?.name ?? r.source_id, why: r.last_why, kept: Number(r.kept),
     })),
     undone: agg?.undone ?? 0,
     nightsLeft,

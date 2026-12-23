@@ -10,7 +10,8 @@ import { api } from '@/lib/api';
 import { t as tr } from '@/lib/i18n';
 import { relativeTime } from '@/lib/format';
 import {
-  BACKFILL_KEY, BACKFILL_URL, backfillHeadline, backfillNowLine, backfillPaceLine, backfillShown, backfillWhyText, type BackfillStatus,
+  BACKFILL_KEY, BACKFILL_URL, backfillHeadline, backfillKeptText, backfillNowLine, backfillPaceLine, backfillShown, backfillWhyText,
+  type BackfillStatus,
 } from '@/lib/endorseBackfill';
 
 export function EndorseBackfillCard() {
@@ -41,6 +42,21 @@ export function EndorseBackfillCard() {
                 <Link href={`/series/?id=${encodeURIComponent(w.seriesId)}`} className="text-fog-200 hover:underline">{w.title}</Link>
                 {' · '}{w.source} — {backfillWhyText(w.why)}
                 {w.retryAt ? <> · {tr('again {when}', { when: relativeTime(w.retryAt) })}</> : null}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+      {(s.skipped?.length ?? 0) > 0 && (
+        <details className="mt-2 text-xs text-fog-400">
+          <summary className="cursor-pointer text-fog-300">
+            {s.skipped!.length === 1 ? tr('1 series left as it was') : tr('{n} series left as they were', { n: s.skipped!.length })}
+          </summary>
+          <ul className="mt-1 space-y-0.5">
+            {s.skipped!.map((k) => (
+              <li key={k.seriesId} dir="auto">
+                <Link href={`/series/?id=${encodeURIComponent(k.seriesId)}`} className="text-fog-200 hover:underline">{k.title}</Link>
+                {' · '}{k.source} · {backfillKeptText(k.kept)} — {backfillWhyText(k.why)}
               </li>
             ))}
           </ul>
