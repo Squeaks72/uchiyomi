@@ -15,6 +15,14 @@ Upstream v0.115.0 to v0.116.1, the parts chosen for this fork (Orca item 176):
 
 Not taken: upstream's Show 18+ for a series rated 18+ on its own (the fork judges library series by the library's rating), leading zeros in chapter file names (the fork names files `<Series> - Chapter N.cbz`), and the native iOS app's fixes.
 
+## v0.116.0 — 2026-12-27
+
+Upstream's leading zeros in chapter file names. Not taken in this fork: see v0.116.1 above.
+
+## v0.115.0 — 2026-12-27
+
+Upstream's On this device, AniList by hand and bulk list actions: the parts this fork took are listed under v0.116.1 above.
+
 ## v0.114.0 — 2026-12-20
 
 **Choose which chapters to save offline, and follow their progress on the Offline page.**
