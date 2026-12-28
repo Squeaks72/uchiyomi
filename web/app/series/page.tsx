@@ -10,6 +10,7 @@ import { useArtUnderChrome } from '@/lib/overArt';
 import { useReduceEffects } from '@/lib/effects';
 import { useSearchParams, useRouter } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { HOME_KEYS } from '@/lib/homeQueries';
 import { api, img,getCurrentUser } from '@/lib/api';
 import { useLibraries } from '@/components/AdultToggle';
 import { Book, EditionRow, Ghost, Listing, Page, Series, VersionBlock, VersionCopy, Versions } from '@/lib/types';
@@ -2554,6 +2555,7 @@ function SeriesInner({ onUnavailable }: { onUnavailable: (hasCatalog: boolean) =
     setBusyAdmin(true);
     try {
       await api(`/api/admin/series/${id}`, { method: 'DELETE' });
+      for (const k of [['library'], ...HOME_KEYS, ['collection']]) qc.invalidateQueries({ queryKey: k });
       toast(tr('Series removed from the library'), 'success');
       router.push('/library');
     } catch (e) {

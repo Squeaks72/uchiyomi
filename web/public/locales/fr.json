@@ -2,7 +2,7 @@
   "_meta": {
     "language": "fr",
     "note": "Machine-assisted translation, reviewed for tone but not by a native speaker. Corrections are very welcome: edit this file and open a pull request. Keys are the English source strings, so a missing entry falls back to English.",
-    "strings": 7118
+    "strings": 7120
   },
   "1 check found something": "1 vérification a trouvé quelque chose",
   "1 member": "1 membre",
@@ -7121,5 +7121,7 @@
   "Unlinking turns off automatic matching for this series.": "Supprimer le lien désactive l’association automatique pour cette série.",
   "Auto-update is off for this series, so nothing is fetched until it is on": "La mise à jour automatique est désactivée pour cette série : rien n’est récupéré tant qu’elle n’est pas réactivée",
   "Could not remove the selected series from favourites.": "Impossible de retirer les séries sélectionnées des favoris.",
-  "Could not add the selected series to the list.": "Impossible d’ajouter les séries sélectionnées à la liste."
+  "Could not add the selected series to the list.": "Impossible d’ajouter les séries sélectionnées à la liste.",
+  "This library uses ComicVine, but no ComicVine API key is set. An admin adds it in Admin → Settings → Series & chapters.": "Cette bibliothèque utilise ComicVine, mais aucune clé API ComicVine n’est définie. Un administrateur l’ajoute dans Administration → Paramètres → Séries et chapitres.",
+  "ComicVine was asked, but no single volume fits this series’ name and year. Search to pick it by hand.": "ComicVine a été interrogé, mais aucun volume ne correspond à lui seul au nom et à l’année de cette série. Cherchez pour le choisir à la main."
 }
