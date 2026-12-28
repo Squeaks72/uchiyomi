@@ -121,3 +121,14 @@ test('sanitiseGenreScopes keeps genre -> library ids, drops empty scopes, and an
   // A JS judge of something in no library ignores a scoped genre, and keeps an unscoped one.
   assert.deepEqual([...V.everywhereGenres(['Yuri', ' Ecchi'], { yuri: ['lib'] })], ['ecchi']);
 });
+
+test('a series rated 18+ on its own does not make Show 18+ appear (upstream #542 not taken)', async () => {
+  // Tim, 2026-12-28 (digest item 5): the fork judges library series by the library's rating alone, so a series' own rating
+  // hides nothing and there is nothing for Show 18+ to bring back. /api/adult-filter answers from the filter's lists only.
+  const { readFileSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  const vis = readFileSync(join(__dirname, '../src/lib/visibility.ts'), 'utf8');
+  const cat = readFileSync(join(__dirname, '../src/routes/catalog.ts'), 'utf8');
+  assert.ok(!/adultSeriesRated/.test(vis + cat), 'a per-series 18+ rating now offers the reveal');
+  assert.match(cat, /return \{ configured: adultFilterConfigured\(ctx\), hiding: adultHidingOn\(\) \};/);
+});

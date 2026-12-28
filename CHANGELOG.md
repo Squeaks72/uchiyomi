@@ -1,5 +1,20 @@
 # Changelog
 
+## v0.116.1 (fork tim) — 2026-12-28
+
+Upstream v0.115.0 to v0.116.1, the parts chosen for this fork (Orca item 176):
+
+- **On this device**: a Library filter for the series saved on this device, offline Home (*Keep reading*, *Recently added*), Library and series pages from saved chapters, and a short network drop keeps the page up (upstream #537).
+- **AniList by hand**: Edit details → Details links, changes or unlinks a series' AniList entry; unlinking turns automatic matching off for it (#548).
+- **Select → More**: Remove from favourites and Add to list for many series at once (#546).
+- A slow archive waiting because the series' auto-update is off says so (#370).
+- **ComicVine** starts as soon as its key is saved, 150 series a run, and Edit details says when the key is missing or no volume matched (#552). Metron stays beside it.
+- Home refreshes its banner and rails when a series is removed, made private or moved, or the 18+ genre list changes.
+- The installed iPhone app fills the screen (#544). Library covers reuse ready thumbnails and retry a failed one on refresh.
+- Dependency updates (Next.js 16.5.3, Fastify 5.12.10, Electron 45.8.2, TypeScript 7.1) and test fixes.
+
+Not taken: upstream's Show 18+ for a series rated 18+ on its own (the fork judges library series by the library's rating), leading zeros in chapter file names (the fork names files `<Series> - Chapter N.cbz`), and the native iOS app's fixes.
+
 ## v0.114.0 — 2026-12-20
 
 **Choose which chapters to save offline, and follow their progress on the Offline page.**

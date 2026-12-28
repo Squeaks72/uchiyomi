@@ -79,3 +79,11 @@ test('with the setting off every name is upstream’s', () => {
     process.env.SERIES_IN_NAMES = was;
   }
 });
+
+test('chapter numbers are written as they are, with no leading zeros (upstream v0.116.0 was not taken)', () => {
+  // Upstream's v0.116.0 can save `Chapter 0005.cbz`; the fork keeps `<Series> - Chapter 5.cbz` (Tim, 2026-12-28, digest
+  // item 6). Reintroduce zero padding here and the downloader, the repair and the duplicate check stop finding the files.
+  assert.equal(chapterFileName('manga/Blue Box', 5), 'Blue Box - Chapter 5.cbz');
+  assert.equal(chapterFileName('manga/Blue Box', 10.5), 'Blue Box - Chapter 10.5.cbz');
+  assert.deepEqual(chapterFileNames('manga/Blue Box', 5), ['Blue Box - Chapter 5.cbz', 'Chapter 5.cbz']);
+});
