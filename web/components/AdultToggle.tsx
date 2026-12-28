@@ -85,21 +85,27 @@ export function useAdultShown(): boolean {
  * now the Discover source list — and enumerating them here would be one more list to forget to update.
  */
 export function AdultToggle({ className = '', alsoWhen = false }: { className?: string; alsoWhen?: boolean }) {
-  const qc = useQueryClient();
   const { data: libs } = useLibraries();
-  const on = useAdultShown();
   const hiding = useAdultHiding();
 
   if (!hiding) return null;
   if (!alsoWhen && !(libs ?? []).some((l) => l.adult)) return null;
 
+  return <AdultRevealButton className={className} />;
+}
+
+/** The offline shelf gets its rating information from saved copies. It never needs to query libraries. */
+export function AdultRevealButton({ className = '', offline = false }: { className?: string; offline?: boolean }) {
+  const on = useAdultShown();
+  const qc = useQueryClient();
   return (
     <button
       type="button"
       aria-pressed={on}
       onClick={() => {
         setAdultShown(!on);
-        void applyChange(qc, { kind: 'settings' });
+        if (offline) void qc.invalidateQueries({ refetchType: 'none' });
+        else void applyChange(qc, { kind: 'settings' });
       }}
       className={`chip whitespace-nowrap ${on ? 'chip-active' : ''} ${className}`}
     >

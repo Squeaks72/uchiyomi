@@ -51,7 +51,7 @@ test('an unread series lists oldest first while the account has chosen no order;
   assert.equal(chapterOrderChosen({ chapterOrder: 'oldest' }), true);
 
   const src = read('app/series/page.tsx');
-  assert.match(src, /if \(books && unreadFor\.current\?\.id !== id\) unreadFor\.current = \{ id, unread: nothingRead\(books\.content\) \};/, 'the unread state is not decided once per series');
+  assert.match(src, /if \(catalog && unreadFor\.current\?\.id !== id\) unreadFor\.current = \{ id, unread: nothingRead\(catalog\.content\) \};/, 'the unread state is not decided once per series');
   assert.match(src, /tapped: tapped\?\.id === id \? tapped\.asc : null,/, 'a tap on another series carries over');
   assert.match(src, /setTapped\(\{ id, asc: !asc \}\);/, 'a tap does not win on this visit');
   assert.match(src, /chosen: chapterOrderChosen\(user\?\.settings\),/, 'the unread override ignores whether the account chose an order');

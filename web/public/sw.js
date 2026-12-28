@@ -33,7 +33,9 @@
 // belong in the explicit, owner-bound offline store, never the URL-keyed runtime caches.
 // v13 (2026-11-18): the icons were recoloured from purple to the azure default on 2026-11-16 without a bump, so every device
 // that had the app kept the purple favicon.png cache-first -- the icon a tab fell back to whenever the page's links were reset.
-const VERSION = 'v13';
+// v14: saved chapters open in the same Series route as the online Library; /library/ and /series/ (and their
+// route scripts) are precached so a cold offline launch can show what this device holds.
+const VERSION = 'v14';
 const SHELL = `yomi-shell-${VERSION}`;
 const STATIC = `yomi-static-${VERSION}`;
 const IMG = `yomi-img-${VERSION}`;
@@ -49,8 +51,8 @@ const IMG_MAX = 1000;
 const API_MAX = 300;
 
 /**
- * The three documents an offline launch needs, plus their RSC payloads, fetched while the network is still
- * there. All six are static files in the export.
+ * The documents an offline launch needs, plus their RSC payloads, fetched while the network is still
+ * there. These are static files in the export.
  *
  * Every fetch is best effort: a failed request must not fail the install, which would leave the old worker in
  * place and make the app worse than having no precache at all.
@@ -62,19 +64,30 @@ const API_MAX = 300;
  * (components/UpdateReady.tsx). With no tab open the browser activates it by itself, as for any worker. The app's
  * FIRST worker never waits (there is nothing to replace), so a fresh install is controlled at once as before.
  */
-const OFFLINE_DOCS = ['/', '/downloads/', '/reader/'];
-const OFFLINE_PAYLOADS = ['/index.txt', '/downloads/index.txt', '/reader/index.txt'];
+const OFFLINE_DOCS = ['/', '/library/', '/series/', '/downloads/', '/reader/'];
+const OFFLINE_PAYLOADS = ['/index.txt', '/library/index.txt', '/series/index.txt', '/downloads/index.txt', '/reader/index.txt'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(
     (async () => {
       try {
         const shell = await caches.open(SHELL);
+        const assets = new Set(OFFLINE_PAYLOADS);
         await Promise.all(OFFLINE_DOCS.map(async (u) => {
-          try { const r = await fetch(u, { cache: 'reload' }); if (r.ok) await shell.put(u, r); } catch (_) {}
+          try {
+            const r = await fetch(u, { cache: 'reload' });
+            if (!r.ok) return;
+            // A first launch can happen before a visit to Library or Series. Route-specific
+            // scripts and styles are just as necessary as the HTML to read local copies.
+            const html = await r.clone().text();
+            await shell.put(u, r);
+            for (const match of html.matchAll(/(?:src|href)="(\/_next\/static\/[\w./-]+\.(?:js|css))"/g)) {
+              assets.add(match[1]);
+            }
+          } catch (_) {}
         }));
         const stat = await caches.open(STATIC);
-        await Promise.all(OFFLINE_PAYLOADS.map(async (u) => {
+        await Promise.all([...assets].map(async (u) => {
           try { const r = await fetch(u, { cache: 'reload' }); if (r.ok) await stat.put(u, r); } catch (_) {}
         }));
       } catch (_) { /* best effort, always */ }
@@ -326,8 +339,8 @@ self.addEventListener('fetch', (e) => {
           if (res.ok) {
             const c = await caches.open(SHELL);
             c.put(key, res.clone());
-            // '/' stays the last-resort fallback for a route never loaded as a document, so keep it fresh.
-            if (key !== '/') c.put('/', res.clone());
+            // A direct visit to the manager must not replace the next offline Home launch.
+            if (key !== '/' && !(await c.match('/'))) c.put('/', res.clone());
           }
           return res;
         } catch {

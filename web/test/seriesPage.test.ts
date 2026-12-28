@@ -95,7 +95,7 @@ test('the band above the chapters shows this series\' server downloads, and re-r
   const page = code(read('app/series/page.tsx'));
   const chapters = page.slice(page.indexOf('const Chapters = ('));
   assert.ok(chapters.indexOf('<SeriesServerDownloads seriesId={id} folder={series?.folder} />') >= 0
-    && chapters.indexOf('<SeriesServerDownloads') < chapters.indexOf("{tr('Chapters')}"), 'the band is not above the chapter list');
+    && chapters.indexOf('<SeriesServerDownloads') < chapters.indexOf('<ChapterToolbar '), 'the band is not above the chapter list');
   assert.doesNotMatch(page, /\bpe-36\b/, 'the bar still makes room for the pill');
   const band = code(read('components/SeriesServerDownloads.tsx'));
   assert.match(band, /const landed = data \? landedFor\(data, seriesId, folder\) : null;/, 'the band does not re-read the chapter list');
@@ -167,7 +167,7 @@ test('a row caption carries its text as a title; a chapter row is two lines with
   assert.match(cap, /<p className=\{`mt-0\.5 truncate[^>]*title=\{title\}/, 'the caption has a title');
   const date = page.slice(page.indexOf('function RowDate('), page.indexOf('function ChapterRow('));
   assert.match(date, /<p className=\{`truncate text-xs text-fog-500 \$\{className\}`\}>\{relativeTime\(iso\)\}<\/p>/, 'the date is not a line of text');
-  assert.match(page, /<\/button>\s*\{!selectable && onToggleCopies[\s\S]*?\{book\.metadata\?\.releaseDate && <RowDate iso=\{book\.metadata\.releaseDate\} className="w-auto shrink-0 text-end max-lg:hidden" \/>\}/, 'a chapter\'s date is not at the row\'s end');
+  assert.match(page, /<\/button>\}?\s*\{!selectable && onToggleCopies[\s\S]*?\{book\.metadata\?\.releaseDate && <RowDate iso=\{book\.metadata\.releaseDate\} className="w-auto shrink-0 text-end max-lg:hidden" \/>\}/, 'a chapter\'s date is not at the row\'s end');
   // Phones (2026-11-20): the end column left the title ~50 px and the chapter number vanished, so below lg the date is on the
   // caption line instead, and the versions key is a stack + count. Drop the inline date: "a phone row has no date" fails.
   assert.match(page, /data-row-date-inline className="[^"]*\blg:hidden\b[^"]*">\{rowDateShort\(book\.metadata\.releaseDate\)\}/, 'a phone row has no date');
@@ -299,7 +299,8 @@ test('the header counts chapters or volumes in the reader\'s words, one key to a
   assert.equal(bookCountText(1, true), '1 volume');
   assert.equal(bookCountText(7, true), '7 volumes');
   const page = code(read('app/series/page.tsx'));
-  assert.match(page, /series \? <>\{bookCountText\(series\.booksCount, mostlyVolumes\)\}<\/> : null,/, 'the header count is bare English again');
+  assert.match(page, /const headerCount = onDevice \? books\?\.content\.length : series\?\.booksCount;/, 'the device filter must count only saved chapters');
+  assert.match(page, /headerCount !== undefined \? <>\{bookCountText\(headerCount, mostlyVolumes\)\}<\/> : null,/, 'the header count is bare English again');
   assert.doesNotMatch(page, /mostlyVolumes \? 'volumes' : 'chapters'/, 'the header count is bare English again');
 });
 
@@ -441,7 +442,7 @@ test('the saved-offline key on a chapter row toggles the device copy, and the me
   // `pruned` already excludes that case and the device copy can then be the only one left -- so the key must
   // be able to remove it. The menu keeps its own way out as well.
   const src = readFileSync(new URL('../app/series/page.tsx', import.meta.url), 'utf8');
-  assert.match(src, /disabled=\{pruned\}/);
+  assert.match(src, /disabled=\{pruned(?: \|\| !onToggleDownload)?\}/);
   assert.match(src, /onToggleDownload\(\)/);
   assert.match(src, /label: tr\('Remove from this device'\)/);
   // v0.114 (upstream #536): a chapter waiting in this device's offline queue shows the hourglass and opens the Offline page.

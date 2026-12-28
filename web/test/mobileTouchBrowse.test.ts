@@ -48,7 +48,7 @@ test('the chapter list can hide finished chapters, per device', () => {
   assert.match(s, /!\(hideReadNow && b\.readProgress\?\.completed === true\)/, 'a finished chapter is not hidden');
   assert.match(s, /!\(hideReadNow && g\.read === true\)/, 'a ghost marked read is not hidden');
   assert.match(s, /setHideReadOn\(next\)/, 'the choice is not remembered on this device');
-  assert.match(s, /setChapterPage\(null\); \}, \[id, asc, group, showGhosts, hideRead\]/, 'the page is not decided again when read chapters are hidden');
+  assert.match(s, /setChapterPage\(null\); \}, \[id, asc, group, showGhosts, hideRead(?:, onDevice)?\]/, 'the page is not decided again when read chapters are hidden');
 });
 
 test('the sources sheet offers "notify only for a preferred group", and every prefs write carries it', () => {

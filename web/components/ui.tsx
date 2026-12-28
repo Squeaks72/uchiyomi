@@ -319,7 +319,11 @@ export function Img({
   imgClassName = '',
   fallbackSrc,
   altSrcs,
+  errorFallback,
+  onImageLoad,
   eager = false,
+  instantIfReady = false,
+  coverRefresh,
 }: {
   src: string;
   alt: string;
@@ -344,27 +348,63 @@ export function Img({
    * cover will not load shows the one another source of the same title has). After `fallbackSrc`, which is the same cover direct.
    */
   altSrcs?: string[];
+  /** Device Library can try a local chapter when the server image fails. */
+  errorFallback?: ReactNode;
+  onImageLoad?: (image: HTMLImageElement) => void;
   eager?: boolean;
+  /** Show a cover that was ready at mount or shortly after it without replaying the sharpen-in. */
+  instantIfReady?: boolean;
+  /** Library pull count. Only failed thumbnails need another attempt on refresh. */
+  coverRefresh?: number;
 }) {
   // -1: the main cover; 0..n-1: the n-th other cover. A card with no cover of its own starts on the first other one.
   const [altIdx, setAltIdx] = useState(src || !altSrcs?.length ? -1 : 0);
-  const [loaded, setLoaded] = useState(false);
-  const [failed, setFailed] = useState(false);
-  const [fellBack, setFellBack] = useState(false);
+  const [result, setResult] = useState<
+    | { src: string; state: 'loaded' | 'instant' }
+    | { src: string; state: 'waiting' | 'retry' | 'failed'; refresh: number | undefined }
+  >();
+  const [fallbackFor, setFallbackFor] = useState<string>();
+  const fellBack = fallbackFor === src;
   const reduced = useReduceEffects();
-  const error = failed || (!src && !altSrcs?.length); // no src at all is the same broken tile as a src that 404s
   // A cover changed on this device (#242, lib/coverBust.ts) is fetched again, not read from the browser's day-long copy.
   // Read as the card renders, never subscribed to: a card drawn after the change has it, and the series page and the
   // editor follow the art version. A store subscription in every Img of a Library grid was the price of re-drawing the
   // few cards on screen at the moment of a change.
   const mainShown = withCoverBust(fellBack && fallbackSrc ? fallbackSrc : src);
   const shown = altIdx >= 0 && altSrcs?.[altIdx] ? withCoverBust(altSrcs[altIdx]) : mainShown;
-  const setError = () => {
-    if (altIdx < 0 && fallbackSrc && !fellBack && fallbackSrc !== src) { setFellBack(true); return; }
-    // The next of the work's other covers, if there is one; the broken tile only once every cover has failed.
-    if (altSrcs && altIdx + 1 < altSrcs.length) { setAltIdx(altIdx + 1); setLoaded(false); return; }
-    setFailed(true);
+  const state = result?.src === shown && (!('refresh' in result) || result.refresh === coverRefresh)
+    ? result.state : undefined;
+  const loaded = state === 'loaded' || state === 'instant';
+  const error = state === 'failed' || (!src && !altSrcs?.length); // no src at all is the same broken tile as a src that 404s
+  // On a transient failure, unmount the broken image and try the same cacheable URL
+  // once after the initial burst. A new URL, a pull or leaving the grid cancels the timer.
+  useEffect(() => {
+    if (state !== 'waiting') return;
+    const timer = setTimeout(() => setResult({ src: shown, state: 'retry', refresh: coverRefresh }), 500);
+    return () => clearTimeout(timer);
+  }, [state, shown, coverRefresh]);
+
+  // A cache hit can already be decoded at commit, or the native gateway can deliver it a frame or two
+  // later. Only time this image node. No cache of visited URLs, extra requests or timers for lazy cards.
+  const mountedAt = useRef(0);
+  const checkReady = useCallback((image: HTMLImageElement | null) => {
+    if (!image) return;
+    mountedAt.current = performance.now();
+    if (image.complete && image.naturalWidth > 0) setResult({ src: shown, state: 'instant' });
+  }, [shown]);
+  const onLoad = () => {
+    if (loaded) return;
+    const instant = instantIfReady && performance.now() - mountedAt.current < 50;
+    setResult({ src: shown, state: instant ? 'instant' : 'loaded' });
   };
+  const setError = () => {
+    if (altIdx < 0 && fallbackSrc && !fellBack && fallbackSrc !== src) { setFallbackFor(src); return; }
+    // The next of the work's other covers, if there is one; the broken tile only once every cover has failed.
+    if (altSrcs && altIdx + 1 < altSrcs.length) { setAltIdx(altIdx + 1); return; }
+    const retry = coverRefresh != null && state !== 'retry';
+    setResult({ src: shown, state: retry ? 'waiting' : 'failed', refresh: coverRefresh });
+  };
+  if (error && errorFallback) return <>{errorFallback}</>;
   // `relative` is only applied when the caller has not chosen a position of their own.
   //
   // Tailwind emits `.absolute` BEFORE `.relative`, and CSS resolves by stylesheet order, not by the order
@@ -383,19 +423,21 @@ export function Img({
             <path d="m4 16 4-4 4 4 3-3 5 5" />
           </svg>
         </div>
-      ) : (
+      ) : state === 'waiting' ? null : (
         // eslint-disable-next-line @next/next/no-img-element
         <img
+          key={shown}
+          ref={instantIfReady ? checkReady : undefined}
           src={shown}
           alt={alt}
           loading={eager ? 'eager' : 'lazy'}
           decoding="async"
-          onLoad={() => setLoaded(true)}
+          onLoad={event => { onLoad(); onImageLoad?.(event.currentTarget); }}
           onError={setError}
           // Under Reduce effects (#71) a cover simply appears. The sharpen-in animates `filter`, which is
           // repainted every frame of its 700 ms on the main thread -- in Firefox in particular -- and while
           // a grid scrolls, covers land continuously, so there is always one in flight.
-          className={`h-full w-full object-cover ${imgClassName} ${reduced
+          className={`h-full w-full object-cover ${imgClassName} ${reduced || state === 'instant'
             ? (loaded ? 'opacity-100' : 'opacity-0')
             : `transition-all duration-700 ease-out ${loaded ? 'scale-100 opacity-100 blur-none' : 'scale-105 opacity-0 blur-md'}`}`}
         />

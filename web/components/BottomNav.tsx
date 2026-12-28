@@ -9,6 +9,7 @@ import { keys, t as tr } from '@/lib/i18n';
 import { isDesktop, DESKTOP_HIDDEN } from '@/lib/desktop';
 import { useLayer } from '@/lib/layers';
 import { useDownloadsRing } from '@/lib/useServerDownloads';
+import { DEVICE_LIBRARY } from '@/lib/libraryView';
 import { LibraryTabIcon } from './DownloadsRing';
 import { MoreSheet } from './MoreSheet';
 import { CriticalDot, useCriticalHealth } from './HealthAlert';
@@ -55,9 +56,7 @@ function BottomNavigation() {
   // to the Library -- a destination that changed with the server's state would surprise -- and Downloads is
   // one tap away there. Nothing at all for an account that may not download.
   const ring = useDownloadsRing();
-  // Offline, only Downloads leads anywhere: every other tab is assembled from the server. They stay VISIBLE
-  // and go inert rather than disappearing -- a nav that loses four of its six items reads as the app having
-  // broken, which is the opposite of what an offline mode should communicate.
+  // Leave server-only destinations visible but inactive while offline.
   const offline = status === 'offline';
   // An account that may not add series has nothing to do on Discover -- every route the page calls is now
   // refused for it -- so the tab is a promise the app cannot keep. The page itself says so if you type it.
@@ -72,7 +71,7 @@ function BottomNavigation() {
         <div ref={barRef} className="glass grad-border flex items-center justify-around rounded-3xl px-1 py-1.5 shadow-lift">
           {shown.map(({ href, label, Icon, match, more: isMore }) => {
             const active = match(path);
-            const dead = offline && href !== '/downloads';
+            const dead = offline && href !== '/' && href !== '/downloads' && href !== '/library';
             const ringed = href === '/library' && ring.show;
             const tabCls = `group relative flex min-w-0 flex-1 flex-col items-center gap-1 py-2${dead ? ' pointer-events-none opacity-35' : ''}`;
             const inner = (
@@ -96,7 +95,7 @@ function BottomNavigation() {
               );
             }
             return (
-              <Link key={href} href={href} aria-disabled={dead || undefined} aria-current={active ? 'page' : undefined}
+              <Link key={href} href={offline && href === '/library' ? DEVICE_LIBRARY : href} prefetch={offline ? false : undefined} aria-disabled={dead || undefined} aria-current={active ? 'page' : undefined}
                 onClick={dead ? (e) => e.preventDefault() : undefined}
                 aria-label={ringed && ring.label ? `${tr(label)} · ${ring.label}` : undefined}
                 className={tabCls}>{inner}</Link>

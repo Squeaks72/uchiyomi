@@ -3,7 +3,9 @@ import { actionFailure } from '@/components/ConfirmDialog';
 import Link from 'next/link';
 // Every card's link is `prefetch={false}` (review #18, 2026-12-21): Next fetched a route payload for each card on screen,
 // 53 of the phone Home's 139 requests, every one the same /series/ or /reader/ page under another id.
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import type { DeviceSeries } from '@/lib/deviceLibrary';
+import type { LibraryLayout } from '@/lib/libraryLayout';
 import { img } from '@/lib/api';
 import { Book, Series } from '@/lib/types';
 import { chapterLabel, languageName, numberText, progressOf, relativeTime } from '@/lib/format';
@@ -226,7 +228,7 @@ function NoteLine({ note, attr, className }: { note: CardNote; attr: 'data-sort-
  * is read, and the whole edge in the accent once every one is -- `booksReadCount / booksCount`, which every card was
  * handed and none showed. Over the artwork, under the badges.
  */
-function CoverReadBar({ series }: { series: Series }) {
+function CoverReadBar({ series }: { series: Pick<Series, 'booksCount' | 'booksReadCount'> }) {
   const p = coverProgress(series);
   if (!p) return null;
   return (
@@ -338,7 +340,9 @@ export function SeriesCard({ series, w = CARD_W, eager = false, note }: {
  * A chapter to go on with: Keep reading's card, and Pick back up's (v0.61.0), whose `note` says when the reading stopped
  * ("Read 3 months ago") where Keep reading names the other device it was on.
  */
-export function ContinueCard({ book, eager = false, note, keepReading = false, hideLabel }: {
+export function ContinueCard({ book, eager = false, note, keepReading = false, hideLabel, savedArtwork }: {
+  /** Offline Home supplies art from the local chapter, avoiding server thumbnails and prefetch. */
+  savedArtwork?: React.ReactElement;
   book: Book; eager?: boolean; note?: string;
   /**
    * A Home rail's card with the hide menu: "Remove from Keep reading" -- Pick back up's too since 2026-12-02, under its
@@ -382,11 +386,11 @@ export function ContinueCard({ book, eager = false, note, keepReading = false, h
     <div className="group relative h-44 w-72 shrink-0 transition-transform duration-300 hover:-translate-y-1 [scroll-snap-align:start]">
     <Link
       prefetch={false}
-      href={`/reader/?book=${book.id}`}
+      href={savedArtwork ? `/reader/?book=${encodeURIComponent(book.id)}&from=device` : `/reader/?book=${book.id}`}
       {...(keepReading ? menu.bind : {})}
       className="relative block h-full w-full overflow-hidden rounded-3xl border border-ink-700/60 shadow-lift transition-shadow duration-300 group-hover:shadow-glow"
     >
-      <Img src={img.bookThumb(book.id)} alt="" eager={eager} className="absolute inset-0 h-full w-full transition-transform duration-500 group-hover:scale-105" />
+      {savedArtwork ?? <Img src={img.bookThumb(book.id)} alt="" eager={eager} className="absolute inset-0 h-full w-full transition-transform duration-500 group-hover:scale-105" />}
       <div className="absolute inset-0 bg-linear-to-t from-black via-black/45 to-black/10" />
       <Link prefetch={false} href={`/reader/?book=${book.id}`} aria-label={`${book.seriesTitle}, ${chapterLabel(book)}`} data-continue-chapter
         className="absolute inset-0 z-10 rounded-3xl" />
@@ -423,7 +427,7 @@ export function ContinueCard({ book, eager = false, note, keepReading = false, h
 }
 
 /** The work's languages under a Library card (v0.52.0, #72): `EN · ES-419`, the edition this card opens brighter. */
-function EditionLangs({ series, className }: { series: Series; className: string }) {
+function EditionLangs({ series, className }: { series: Pick<Series, 'edition' | 'lang'>; className: string }) {
   return (
     <>
       {!!series.edition?.langs && series.edition.langs.length > 1 && (
@@ -440,12 +444,43 @@ function EditionLangs({ series, className }: { series: Series; className: string
   );
 }
 
+// The card faces can render just the counts a saved collection knows. Only the
+// online wrappers below bind a server menu and choose a remote thumbnail.
+type LibraryCardProps = {
+  // The fork's faces also read the type tag, favourite corner and languages; a saved copy leaves them out.
+  series: Pick<Series, 'booksCount' | 'booksReadCount' | 'booksUnreadCount'> & Partial<Series>;
+  title: string;
+  cover: ReactNode;
+  note?: CardNote;
+  savedOffline: boolean;
+  selectable?: boolean;
+  selected?: boolean;
+};
+
+export function SavedSeriesCard({ series, href, layout, cover, note }: {
+  series: DeviceSeries; href: string; layout: LibraryLayout; cover: ReactNode; note?: string;
+}) {
+  const tilt = useTilt();
+  const total = series.chapters.length;
+  const props: LibraryCardProps = {
+    series: { booksCount: total, booksReadCount: total - series.unread, booksUnreadCount: series.unread },
+    title: series.title, cover, note, savedOffline: true,
+  };
+  return (
+    <div data-device-series={series.id} className="group relative min-w-0">
+      <Link href={href} prefetch={false} className="block">
+        {layout === 'list' ? <RowFace {...props} /> : <TileFace {...props} compact={layout === 'compact'} tilt={tilt} />}
+      </Link>
+    </div>
+  );
+}
+
 /** Grid tile (library / search). */
 /** Shift with a press would extend the page's text selection across the grid; in select mode Shift picks a range. */
 const noShiftSelect = (e: React.MouseEvent) => { if (e.shiftKey) e.preventDefault(); };
 
-export function SeriesTile({ series, eager = false, selectable, selected, onToggle, note, compact = false, onStartSelect, onSelectionMenu }: {
-  series: Series; eager?: boolean;
+export function SeriesTile({ series, eager = false, selectable, selected, onToggle, note, compact = false, onStartSelect, onSelectionMenu, coverRefresh }: {
+  series: Series; eager?: boolean; coverRefresh?: number;
   /** select mode: the tile stops navigating and toggles instead; the click is passed on for Shift (lib/libraryPick.ts) */
   selectable?: boolean; selected?: boolean; onToggle?: (e: React.MouseEvent) => void;
   /** Right-click in Select mode: the page opens the selection's Actions menu there. */
@@ -460,17 +495,10 @@ export function SeriesTile({ series, eager = false, selectable, selected, onTogg
   /** Where Select mode exists (Library, a list): the menu offers Select, starting it with this tile picked. */
   onStartSelect?: () => void;
 }) {
-  // yomi.unread first: it is computed per user in lib/enrich.ts. booksUnreadCount is now corrected there too,
-  // but a rail added later that forgets to enrich would fall back to seriesDto's placeholder -- which is the
-  // total chapter count -- so the badge would claim every chapter is unread. Preferring the enriched field
-  // means such a rail shows no badge rather than a wrong one.
-  const unread = series.yomi?.unread ?? series.booksUnreadCount ?? 0;
   const savedOffline = useOfflineSeries().has(series.id);
-  const tint = useTileTint(series.color);
   // The card's tilt and glare (UI refresh: a Library tile reacts like a Home card), never in Select mode, where a
   // press toggles the tile and nothing should move under it.
   const tilt = useTilt();
-  const tilts = !selectable;
   // Not in Select mode: there a press toggles the tile, and the Library's own bar holds the actions (#100).
   const menu = useSeriesMenu(series);
   const [blurOn] = useBlurAdult();
@@ -478,13 +506,46 @@ export function SeriesTile({ series, eager = false, selectable, selected, onTogg
   const title = series.metadata?.title || series.name;
   const isHidden = useIsHiddenTitle();
   if (isHidden(title, series.id)) return null;
-  const corner = compact ? 'rounded-xl' : 'rounded-2xl';
   const body = (
+    <TileFace series={series} title={title} note={note} savedOffline={savedOffline} selectable={selectable}
+      selected={selected} compact={compact} tilt={tilt} cover={
+        <Img src={img.seriesThumb(series.id)} instantIfReady coverRefresh={coverRefresh} alt={title} eager={eager} className={blurred ? BLURRED_COVER : "h-full w-full transition-transform duration-500 group-hover:scale-[1.07]"} />
+      } />
+  );
+  if (selectable) {
+    return <button type="button" onClick={onToggle} onMouseDown={noShiftSelect} aria-pressed={!!selected} className="group block w-full text-start" onContextMenu={onSelectionMenu ? (e) => { e.preventDefault(); onSelectionMenu({ x: e.clientX, y: e.clientY }); } : undefined}>{body}</button>;
+  }
+  return (
+    <div className="group relative">
+      <Link prefetch={false} href={`/series/?id=${series.id}`} className="block" {...menu.bind}>{body}</Link>
+      {/* The cover's box, lifted and tilted with it, so the ⋯ stays on its corner. */}
+      <div style={{ transform: tilt.style?.transform, transition: tilt.style?.transition }}
+        className="pointer-events-none absolute inset-x-0 top-0 hidden aspect-[2/3] transition-all duration-300 group-hover:-translate-y-1 lg:pointer-fine:block">
+        <MoreKey menu={menu} title={title} className="absolute bottom-2 end-1.5 grid" />
+      </div>
+      {menu.element}
+      </div>
+  );
+}
+
+function TileFace({ series: s, title, cover, note, savedOffline, selectable, selected, compact, tilt }: LibraryCardProps & {
+  compact: boolean; tilt: ReturnType<typeof useTilt>;
+}) {
+  const series = s as Series;
+  // yomi.unread first: it is computed per user in lib/enrich.ts. booksUnreadCount is now corrected there too,
+  // but a rail added later that forgets to enrich would fall back to seriesDto's placeholder -- which is the
+  // total chapter count -- so the badge would claim every chapter is unread. Preferring the enriched field
+  // means such a rail shows no badge rather than a wrong one.
+  const unread = series.yomi?.unread ?? series.booksUnreadCount ?? 0;
+  const tint = useTileTint(series.color);
+  const tilts = !selectable;
+  const corner = compact ? 'rounded-xl' : 'rounded-2xl';
+  return (
     <>
       <div style={{ ...(tilts ? tilt.style : undefined), ...tint }}
         onPointerMove={tilts ? tilt.onPointerMove : undefined} onPointerLeave={tilts ? tilt.onPointerLeave : undefined}
         className={`grad-border relative aspect-[2/3] overflow-hidden ${corner} border border-ink-700/60 transition-all duration-300 group-hover:-translate-y-1 group-hover:shadow-glow group-active:scale-[0.97]`}>
-        <Img src={img.seriesThumb(series.id)} alt={title} eager={eager} className={blurred ? BLURRED_COVER : "h-full w-full transition-transform duration-500 group-hover:scale-[1.07]"} />
+        {cover}
         {tilts && <div aria-hidden className="pointer-events-none absolute inset-0 z-10" style={tilt.glare} />}
         {selectable && (
           <>
@@ -495,7 +556,8 @@ export function SeriesTile({ series, eager = false, selectable, selected, onTogg
         )}
         {/* Top-start, under the select bubble in Select mode (v0.60.0): the bubble sat on the heart, and a favourite looked
             like any other series exactly while choosing which to Favourite. */}
-        <CoverCorner series={series} compact={compact} below={selectable} />
+        {/* A saved copy (SavedSeriesCard) has no id: its tag and favourite are the server's, and offline there is none. */}
+        {series.id && <CoverCorner series={series} compact={compact} below={selectable} />}
         {/* Bottom-end: NEW owns bottom-start, the unread count owns top-end, favourite owns top-start -- logical sides, so
             they mirror in Arabic as Discover's cards do. */}
         {savedOffline && (
@@ -528,20 +590,6 @@ export function SeriesTile({ series, eager = false, selectable, selected, onTogg
       <EditionLangs series={series} className="mt-0.5 truncate text-xs font-semibold tracking-wide text-fog-600" />
     </>
   );
-  if (selectable) {
-    return <button type="button" onClick={onToggle} onMouseDown={noShiftSelect} aria-pressed={!!selected} className="group block w-full text-start" onContextMenu={onSelectionMenu ? (e) => { e.preventDefault(); onSelectionMenu({ x: e.clientX, y: e.clientY }); } : undefined}>{body}</button>;
-  }
-  return (
-    <div className="group relative">
-      <Link prefetch={false} href={`/series/?id=${series.id}`} className="block" {...menu.bind}>{body}</Link>
-      {/* The cover's box, lifted and tilted with it, so the ⋯ stays on its corner. */}
-      <div style={{ transform: tilt.style?.transform, transition: tilt.style?.transition }}
-        className="pointer-events-none absolute inset-x-0 top-0 hidden aspect-[2/3] transition-all duration-300 group-hover:-translate-y-1 lg:pointer-fine:block">
-        <MoreKey menu={menu} title={title} className="absolute bottom-2 end-1.5 grid" />
-      </div>
-      {menu.element}
-      </div>
-  );
 }
 
 /**
@@ -549,30 +597,50 @@ export function SeriesTile({ series, eager = false, selectable, selected, onTogg
  * shelf is sorted by -- else when it was last read -- and how far in, written out ("41 / 201"), with AniList's score and
  * the unread count at the end. The same link, Select toggle and menu as the tile.
  */
-export function SeriesRow({ series, eager = false, selectable, selected, onToggle, note, onSelectionMenu }: {
-  series: Series; eager?: boolean;
+export function SeriesRow({ series, eager = false, selectable, selected, onToggle, note, onSelectionMenu, coverRefresh }: {
+  series: Series; eager?: boolean; coverRefresh?: number;
   selectable?: boolean; selected?: boolean; onToggle?: (e: React.MouseEvent) => void;
   /** Right-click in Select mode: the page opens the selection's Actions menu there. */
   onSelectionMenu?: (at: { x: number; y: number }) => void;
   note?: CardNote;
 }) {
-  const unread = series.yomi?.unread ?? series.booksUnreadCount ?? 0;
   const savedOffline = useOfflineSeries().has(series.id);
-  const tint = useTileTint(series.color);
   const menu = useSeriesMenu(series);
   const [blurOn] = useBlurAdult();
   const blurred = blurOn && series.adult === true;
   const title = series.metadata?.title || series.name;
+  const body = (
+    <RowFace series={series} title={title} note={note} savedOffline={savedOffline} selectable={selectable}
+      selected={selected} cover={
+        <Img src={img.seriesThumb(series.id)} instantIfReady coverRefresh={coverRefresh} alt="" eager={eager} className={blurred ? BLURRED_COVER : "h-full w-full"} />
+      } />
+  );
+  if (selectable) {
+    return <button type="button" onClick={onToggle} onMouseDown={noShiftSelect} aria-pressed={!!selected} className="group block w-full text-start" onContextMenu={onSelectionMenu ? (e) => { e.preventDefault(); onSelectionMenu({ x: e.clientX, y: e.clientY }); } : undefined}>{body}</button>;
+  }
+  return (
+    <div className="group relative">
+      <Link prefetch={false} href={`/series/?id=${series.id}`} className="block" {...menu.bind}>{body}</Link>
+      <MoreKey menu={menu} title={title} className="absolute end-2.5 top-1/2 hidden -translate-y-1/2 lg:pointer-fine:grid pointer-coarse:grid pointer-coarse:size-10 pointer-coarse:opacity-100" />
+      {menu.element}
+    </div>
+  );
+}
+
+function RowFace({ series: s, title, cover, note, savedOffline, selectable, selected }: LibraryCardProps) {
+  const series = s as Series;
+  const unread = series.yomi?.unread ?? series.booksUnreadCount ?? 0;
+  const tint = useTileTint(series.color);
   const progress = seriesProgress(series);
   const sorted = noteOf(note);
   const lastRead = series.yomi?.lastReadAt;
   const readLine = !sorted && lastRead && Number.isFinite(Date.parse(lastRead)) ? tr('Read {when}', { when: relativeTime(lastRead) }) : '';
   const score = anilistNumbers(series.yomi?.anilist)?.score ?? null;
-  const body = (
+  return (
     <div className={`flex items-center gap-3 rounded-2xl border p-2 pe-3 transition-colors duration-200 lg:pointer-fine:pe-12 pointer-coarse:pe-14 ${
       selected ? 'border-accent/70 bg-accent/10' : 'border-ink-800/80 bg-ink-900/40 group-hover:border-ink-700 group-hover:bg-ink-850/70'}`}>
       <div style={tint} className="grad-border relative h-[4.5rem] w-12 shrink-0 overflow-hidden rounded-lg border border-ink-700/60">
-        <Img src={img.seriesThumb(series.id)} alt="" eager={eager} className={blurred ? BLURRED_COVER : "h-full w-full"} />
+        {cover}
         {selectable && (
           <span className={`absolute start-1 top-1 z-20 grid h-5 w-5 place-items-center rounded-full border text-[10px] font-bold ${
             selected ? 'border-accent bg-accent text-black' : 'border-white/50 bg-black/50 text-transparent'}`}>✓</span>
@@ -586,7 +654,7 @@ export function SeriesRow({ series, eager = false, selectable, selected, onToggl
       </div>
       <div className="min-w-0 flex-1">
         <p dir="auto" className="truncate text-sm font-medium leading-snug text-fog-100">{title}</p>
-        <TypeTag type={series.seriesType} libraryId={series.libraryId} className="mt-0.5" />
+        {series.id && <TypeTag type={series.seriesType} libraryId={series.libraryId} className="mt-0.5" />}
         <EditionLangs series={series} className="truncate text-xs font-semibold tracking-wide text-fog-600" />
         {sorted
           ? <NoteLine note={note} attr="data-sort-value" className="mt-0.5 flex min-w-0 items-center gap-1 text-xs leading-tight text-fog-500 tabular-nums" />
@@ -624,16 +692,6 @@ export function SeriesRow({ series, eager = false, selectable, selected, onToggl
           )}
         </span>
       </div>
-    </div>
-  );
-  if (selectable) {
-    return <button type="button" onClick={onToggle} onMouseDown={noShiftSelect} aria-pressed={!!selected} className="group block w-full text-start" onContextMenu={onSelectionMenu ? (e) => { e.preventDefault(); onSelectionMenu({ x: e.clientX, y: e.clientY }); } : undefined}>{body}</button>;
-  }
-  return (
-    <div className="group relative">
-      <Link prefetch={false} href={`/series/?id=${series.id}`} className="block" {...menu.bind}>{body}</Link>
-      <MoreKey menu={menu} title={title} className="absolute end-2.5 top-1/2 hidden -translate-y-1/2 lg:pointer-fine:grid pointer-coarse:grid pointer-coarse:size-10 pointer-coarse:opacity-100" />
-      {menu.element}
     </div>
   );
 }

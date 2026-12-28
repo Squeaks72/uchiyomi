@@ -189,7 +189,8 @@ const SLICES: [string, string, string, string][] = [
   ['components/UpdatesPopover.tsx', 'the Updates bell and its count', 'export function UpdatesBell(', 'export function UpdatesHost('],
   // UI refresh: the series page's chapter toolbar (keys: they act on the list), its pager, and the chapter rows' keys;
   // Home's phone header; Updates' header.
-  ['app/series/page.tsx', 'Series: the chapter toolbar', '<div data-chapter-toolbar', '{(group !== ALL_GROUPS || numMatch) && ('],
+  ['app/series/page.tsx', 'Series: the saved chapters toolbar', '<div data-chapter-toolbar', 'function SeriesInner('],
+  ['app/series/page.tsx', 'Series: the chapter toolbar', '<button onClick={markAllRead} className="btn-key max-sm:hidden">', '{(group !== ALL_GROUPS || numMatch) && ('],
   ['app/series/page.tsx', 'Series: the chapter pager', 'function ChapterPager(', 'function EditionChips('],
   ['app/page.tsx', "Home: the phone's header", '<header className="safe-top sticky top-0 z-30', '</header>'],
   ['components/UpdatesPopover.tsx', "Updates: the bubble's keys", '<h2 className="font-display', '</header>'],

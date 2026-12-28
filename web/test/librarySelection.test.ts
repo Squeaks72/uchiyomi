@@ -144,7 +144,7 @@ test('the page reads the selection, waits for the defaults, and counts only a pi
   // The grid must not ask for every library while the defaults are unknown: the hidden ones would flash on screen.
   assert.match(page, /const libsReady = libsKnown \|\| libraryFiltered\(libParam\) \|\| libParam === ALL_LIBRARIES;/);
   assert.match(page, /const libsKnown = allLibs !== undefined \|\| librariesFailed;/);
-  assert.match(page, /enabled: view === 'series' && libsReady,/);
+  assert.match(page, /enabled: view === 'series' && libsReady(?: && !onDevice)?,/);
   assert.match(page, /\(libraryFiltered\(libParam\) \? libSel\.length : 0\)/, 'a pick is not in the Filters badge');
   assert.match(page, /conditionFrom\(read, status, genres, lib, src, anysrc, author\)/);
   assert.match(page, /queryKey: \['library', active\.key, dir, read, status, genres\.join\(','\), lib,/, 'the selection is not in the query key');

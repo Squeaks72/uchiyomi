@@ -121,6 +121,7 @@ test('the 18+ filter hides named genres and sources, and nothing else', { skip }
   const app = Fastify();
   await app.register(jwt, { secret: process.env.JWT_SECRET! });
   await app.register((await import('../src/routes/catalog')).default);
+  await app.register((await import('../src/routes/downloads')).default);
   await app.register((await import('../src/routes/sources')).default);
   await app.register((await import('../src/routes/admin')).default);
   await app.ready();
@@ -132,6 +133,11 @@ test('the 18+ filter hides named genres and sources, and nothing else', { skip }
       payload: { query: 'Zzz AF', size: 100 } });
     assert.equal(r.statusCode, 200, `the listing failed: ${r.body}`);
     return SERIES.filter((sid) => r.body.includes(sid)).sort();
+  };
+  const saved = async (id: string) => {
+    const r = await app.inject({ method: 'POST', url: '/api/downloads/series-metadata?adult=1', headers, payload: { seriesIds: [id] } });
+    assert.equal(r.statusCode, 200, r.body);
+    return r.json().series[0];
   };
   const patch = async (body: Record<string, unknown>) => {
     const r = await app.inject({ method: 'PATCH', url: '/api/admin/settings', headers, payload: body });
@@ -292,6 +298,7 @@ test('the 18+ filter hides named genres and sources, and nothing else', { skip }
       await patch({ adultGenres: ['ZzzAF Spicy'], adultSources: [NAMED_SRC], adultHiding: false });
       const settings = await app.inject({ method: 'GET', url: '/api/admin/settings', headers });
       assert.equal(settings.json().adult_hiding, false, 'the switch is stored and read back');
+      assert.equal((await saved(TAGGED)).adultHiding, false, 'offline Library ignored the server switch');
       assert.deepEqual(await listed(), [...SERIES].sort(), 'a series with a genre on the list is listed without adult=1');
       const ids = async (url: string, h: Record<string, string> = headers) =>
         ((await app.inject({ method: 'GET', url, headers: h })).json().content as Array<{ id: string }>).map((s) => s.id);
